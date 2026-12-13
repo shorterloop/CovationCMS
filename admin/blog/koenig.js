@@ -2,7 +2,8 @@
 // vendored prebuilt in /admin/vendor/koenig-lexical-2.5.2/ with React 18.3.1 from /admin/vendor/react-18.3.1/ (see
 // SOURCE.txt in each). It loads only when a post is opened.
 //
-//   const body = writingEditor({ html, doc, onChange, placeholder, onWords });
+//   const body = writingEditor({ html, doc, onChange, placeholder, onWords, checkGrammar });
+//   checkGrammar   false for a second editor on the same page (the glossary definition): the first one checks the whole page
 //   body.el        the element to put on the page
 //   body.ready     resolves with true (the editor) or false (it fell back to the simple editor)
 //   getHTML, setHTML, focus, insertHTML, selectedText, replaceSelection   the same as richEditor() in rich.js
@@ -254,7 +255,7 @@ const e = (...a) => window.React.createElement(...a);
 const stateOf = editor => editor._pendingEditorState || editor.getEditorState();
 const rootOf = editor => stateOf(editor)._nodeMap.get('root');
 
-export function writingEditor({ html = '', doc = null, source = '', onChange = () => {}, placeholder = 'Begin writing…', onWords = null } = {}) {
+export function writingEditor({ html = '', doc = null, source = '', onChange = () => {}, placeholder = 'Begin writing…', onWords = null, checkGrammar = true } = {}) {
   const el = h(`<div class="kg"><div class="kg__loading" role="status"><span class="ai-spinner" aria-hidden="true"></span> Loading the editor…</div></div>`);
   let original = html || '', editor = null, kapi = null, fallback = null, root = null, grammar = null, baseline = null, touched = false;
   let readyResolve;
@@ -486,7 +487,7 @@ export function writingEditor({ html = '', doc = null, source = '', onChange = (
       links();      // warm the link search so the first search answers at once
       readyResolve(true);
       // Grammar (admin/grammar, Harper) underlines the title, the summary and the text being written, when it is there.
-      import('../grammar/index.js').then(m => {
+      if (checkGrammar) import('../grammar/index.js').then(m => {
         const paper = el.closest('.be__paper') || el;
         grammar = m.attachGrammar(paper, { doc: paper.ownerDocument });
       }).catch(() => {});

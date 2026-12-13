@@ -253,7 +253,7 @@ body.be-open { overflow: hidden; }
 html:has(body.be-open) { font-size: 62.5%; }
 /* Koenig, in the admin's colours and font: the brand where Ghost uses green or pink, Libre Franklin (var(--font)) everywhere */
 .be .koenig-lexical { --kg-accent-color: var(--brand); --green: var(--brand); --kg-font-body: var(--font); --kg-font-heading: var(--font);
-  --kg-font-body-scale: .92; --kg-font-heading-scale: .82; --kg-font-body-line-height: 1.7em;
+  --kg-font-body-scale: .92; --kg-font-heading-scale: .82; --kg-font-body-line-height: 1.6em;
   --grey-900: var(--text); --grey-800: var(--muted); --black: var(--text); --kg-breakout-adjustment: 0px; font-family: var(--font); }
 .be .koenig-lexical, .be .koenig-lexical * { font-family: var(--font); }
 .be .koenig-lexical :is(code, pre, kbd, samp, .font-mono, .font-mono *, .CodeMirror, .CodeMirror *, .cm-editor, .cm-editor *, [class*="font-mono"]) { font-family: var(--mono); }
@@ -283,6 +283,18 @@ html:has(body.be-open) { font-size: 62.5%; }
 /* The card menu and toolbars: the admin's surfaces, borders and shadow */
 .be .koenig-lexical [data-kg-card-menu] { border-radius: var(--radius); box-shadow: var(--shadow-lg); }
 .be .kg-prose > :first-child { margin-top: 0; }
+/* Koenig's own spacing is loose (32px between paragraphs, 48px before headings, 32px list lines): tighter, close to the
+   published page. Koenig's stylesheet loads after this one, so these carry one more class to win. */
+.be .koenig-lexical .kg-prose :where(p+p, blockquote+p, aside+p, ul+p, ol+p) { margin-top: 1.4rem; }
+.be .koenig-lexical .kg-prose :where(p+ul, p+ol, ul+ul, ul+ol, ol+ul, ol+ol, blockquote+ul, blockquote+ol, aside+ul, aside+ol) { margin-top: 1.4rem; }
+.be .koenig-lexical .kg-prose :where(p, blockquote, aside, ul, ol) + :where(h1, h2, h3, h4, h5, h6) { margin-top: 3.2rem; }
+.be .koenig-lexical .kg-prose :where(div+p, div+figure) { margin-top: 2.4rem; }
+.be .koenig-lexical .kg-prose :where(ul li, ol li) { line-height: var(--kg-font-body-line-height); margin-top: .6rem; }
+.be .koenig-lexical .kg-prose :where(ul li:first-child, ol li:first-child) { margin-top: 0; }
+/* The glossary definition: the same editor, a few lines tall */
+.be__def .kg { min-height: 0; }
+/* …and the explanation sits right under its label */
+.be .be__head:has(.be__def) + .be__body { margin-top: 10px; }
 
 /* Several pictures at once (galleries from the media library) */
 .kgm__bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
