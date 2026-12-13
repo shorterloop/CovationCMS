@@ -84,9 +84,35 @@ def db_settings():
     return d if d['name'] else None
 
 
+SETUP_DB = {}    # the configured connection (no password), when its database is missing: setup asks for it again
+
+
+def open_store():
+    """Open the database cms-config.py names. When it does not exist (dropped, or never made), the CMS starts without one and
+    never creates it on its own: /admin asks for the database (filled in from cms-config.py), and Connect there creates it
+    and its tables. Any other failure stops the start, with what to check."""
+    cfg = db_settings()
+    if not cfg:
+        return store.init(DATA, None)
+    try:
+        return store.init(DATA, cfg)
+    except dbsetup.mysql.Error as e:
+        if getattr(e, 'code', 0) != 1049:
+            sys.exit(f'Cannot open the database {cfg["name"]}: {dbsetup.failure(cfg, e)["message"]}\n'
+                     f'Check the settings in {CONFIG_FILE}.')
+    print(f'There is no database called {cfg["name"]}. Open /admin to enter the database to use.')
+    host = cfg['host'] or 'localhost'
+    if cfg['socket']:
+        host += ':' + cfg['socket']
+    elif cfg['port'] and cfg['port'] != '3306':
+        host += ':' + cfg['port']
+    SETUP_DB.update(name=cfg['name'], user=cfg['user'], host=host, prefix=cfg['prefix'] or 'cms_')
+    return store.init(DATA, None)
+
+
 move_legacy_files()
 store.SAVE_KEY = lambda key: save_config({'CMS_SECRET_KEY': key})
-store.init(DATA, db_settings())
+open_store()
 envfile.LOOKUP = store.secret
 
 TEXT_EXT = {'.html', '.htm', '.css', '.js', '.json', '.svg', '.txt', '.xml', '.md', '.webmanifest'}
@@ -2076,7 +2102,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def get_setup_status(self):
         self.json({'needed': not users(), 'database': store.backend.name, 'filesAllowed': files_allowed(),
-                   'codeNeeded': self.client_address[0] not in ('127.0.0.1', '::1'), 'siteName': settings()['siteName']})
+                   'codeNeeded': self.client_address[0] not in ('127.0.0.1', '::1'), 'siteName': settings()['siteName'],
+                   'db': SETUP_DB})
 
     def post_setup_test(self):
         """Try the connection; a database that does not exist yet is created with the same account when it may."""
