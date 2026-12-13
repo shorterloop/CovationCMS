@@ -1,0 +1,21 @@
+/* Team: invitations, roles matrix, activity; and the invitation page. */
+.invite h1 { margin-bottom: 8px; }
+.invite__role { margin: 12px 0; color: var(--muted); }
+.invite__message { margin: 0 0 16px; padding: 10px 12px; border-left: 3px solid var(--brand); background: var(--brand-tint); border-radius: 6px; white-space: pre-wrap; }
+.invite__google { width: 100%; justify-content: center; margin-top: 8px; }
+.invite__google-hint { margin-top: 6px; }
+.invite__submit { width: 100%; justify-content: center; margin-top: 4px; }
+.invite__foot { margin-top: 16px; }
+.invite__error { margin: 8px 0 12px; }
+.team-matrix { overflow-x: auto; }
+.team-matrix .table th, .team-matrix .table td { text-align: center; white-space: nowrap; }
+.team-matrix .table th:first-child, .team-matrix .table td:first-child { text-align: left; white-space: normal; min-width: 240px; }
+.team-yes { color: var(--ok, #15803d); font-weight: 700; }
+.team-no { color: var(--faint, #b5bccb); }
+.team-roles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); padding: 16px 18px; }
+.team-role { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.team-role strong { display: block; margin-bottom: 4px; }
+.team-link { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.team-link input { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.team-log td:first-child { white-space: nowrap; }
+.team-tabs { margin-top: 4px; }

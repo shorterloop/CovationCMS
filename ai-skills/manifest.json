@@ -1,0 +1,55 @@
+{
+  "generated": "2026-12-12T07:14:12+00:00",
+  "note": "The CMS recomputes these hashes at start; a changed hash uploads a new skill version.",
+  "groups": [
+    {
+      "id": "ui-ux-pro-max",
+      "title": "UI/UX Pro Max",
+      "source": "github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "licence": "MIT",
+      "skills": [
+        "ui-ux-pro-max"
+      ]
+    },
+    {
+      "id": "mobile-app-ui-design",
+      "title": "Mobile app UI design",
+      "source": "github.com/ceorkm/mobile-app-ui-design",
+      "licence": "MIT",
+      "skills": [
+        "mobile-app-ui-design"
+      ]
+    },
+    {
+      "id": "seo",
+      "title": "SEO (claude-seo)",
+      "source": "github.com/AgriciDaniel/claude-seo",
+      "licence": "MIT",
+      "skills": [
+        "seo"
+      ]
+    }
+  ],
+  "skills": {
+    "ui-ux-pro-max": {
+      "hash": "b2b7bc181e7980de",
+      "files": 49,
+      "bytes": 3421195
+    },
+    "mobile-app-ui-design": {
+      "hash": "672c01d9527335f3",
+      "files": 3,
+      "bytes": 17205
+    },
+    "seo": {
+      "hash": "b10dd3bdf7d4de16",
+      "files": 35,
+      "bytes": 201226
+    }
+  },
+  "guides": [
+    "content.md",
+    "design.md",
+    "seo.md"
+  ]
+}

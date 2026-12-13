@@ -1,0 +1,31 @@
+{
+  "name": "Shorter Loop",
+  "description": "The Shorter Loop homepage, with blocks and page layouts that use its colours and type.",
+  "version": "1.0",
+  "author": "Shorter Loop",
+  "blockStyles": [
+    "/blocks.css"
+  ],
+  "layouts": [
+    {
+      "name": "Blank page",
+      "file": "blank.html",
+      "description": "Header and footer, with an empty page between them."
+    },
+    {
+      "name": "Landing page",
+      "file": "landing.html",
+      "description": "Intro, three cards and a call to action."
+    },
+    {
+      "name": "Article",
+      "file": "article.html",
+      "description": "A blog post or guide."
+    },
+    {
+      "name": "Legal page",
+      "file": "legal.html",
+      "description": "Privacy, terms and other long text."
+    }
+  ]
+}

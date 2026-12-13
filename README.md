@@ -1,0 +1,484 @@
+# Covation Labs CMS
+
+By Covation Labs, a Shorter Loop company. The admin follows the Covation Labs brand guidelines: navy `#242E63` and magenta `#CB4F8A`, Libre Franklin, and the official logo files in `cms/admin/brand/` (cut from the guidelines PDF, never redrawn).
+
+An admin portal for a static website. People edit pages in the browser and press **Publish**. Publishing writes plain HTML files to `published/`, which any web host can serve.
+
+It needs only Python 3.9 or newer. There is nothing to install and no build step.
+
+## Run it
+
+```bash
+python3 cms/server.py
+```
+
+The first run creates the site from the built-in template and opens `http://localhost:8765/admin`, where setup walks you through:
+
+1. **Language.** The language the site is written in. Every page gets it as `<html lang>`.
+2. **Before getting started.** What you need: a MySQL database name (it doesn't have to exist yet), a MySQL username and password, and where MySQL runs.
+3. **Connect your database.** Database name, username, password, database host and table prefix (`cms_` by default). The host may carry a port or a socket: `localhost:3307`, `localhost:/tmp/mysql.sock`. **More options** has the port, the socket and encryption. **Connect** checks everything before anything is written, and says what to do when something is missing:
+   - **The database doesn't exist:** the CMS creates it when the user may (`CREATE DATABASE … utf8mb4_unicode_ci`). When the user may not, **Create it for me** asks once for a MySQL administrator (usually `root`; leave the password empty if it has none), creates the database, creates the user if needed, grants it the database, and forgets the administrator password straight away. The same SQL is shown to copy instead.
+   - **MySQL isn't running or isn't installed:** the steps for this computer (macOS with Homebrew or the installer, Windows, Debian/Ubuntu, Fedora/RHEL, Arch), each command with a Copy button, a one-line Docker alternative, a note for hosting companies, and **Check again**.
+   - **Wrong user or password:** said next to the button, with the administrator option.
+4. **Your site.** Site title, username, password (a strong one is suggested; a weak one must be confirmed), your name, your email, and **Keep the site out of search results for now**.
+5. **Your site is ready.** Sign in with the username or the email.
+
+Setup writes `cms-config.py` next to `site/`: the database connection and the key that encrypts saved keys, nothing else. Everything else goes into MySQL: people, settings, keys, the blog, forms, design, SEO, theme details, the R2 upload record, each person's spelling settings and the activity log. No JSON and no `.env` file is kept. There is no option to keep the data in files: a site that still does (made by an older version) asks its owner or an admin to connect a database the first time they sign in, then moves its data in.
+
+Opened from another computer, setup also asks for the setup code that the server prints in its terminal, so nobody else can claim a new install.
+
+The live site is served at `http://localhost:8765/`.
+
+| Option | What it does |
+|---|---|
+| `--port 8800` or `CMS_PORT=8800` | Uses another port. The default is 8765. |
+| `--host 0.0.0.0` | Listens on every network interface. The default is localhost only. |
+| `--no-browser` | Doesn't open a browser. |
+| `python3 cms/server.py adduser name@example.com` | Adds an admin, or resets their password. |
+| `CMS_HOME=/srv/mysite` | Keeps the site's files in another folder. The default is the folder above `cms/`. |
+
+## Where things live
+
+| Folder | What it holds |
+|---|---|
+| `site/` | Drafts. This is what the editor changes. |
+| `published/` | The live site. Publish writes it; serve or upload this folder. |
+| `published.previous/` | The publish before the last one. "Undo last publish" restores it. |
+| `environments/<id>/` | QA, staging and any other test environment, built like the live site |
+| `cms-config.py` | The connection settings: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` (`localhost`, `localhost:3307` or `localhost:/path/to/mysql.sock`), `TABLE_PREFIX`, `DB_TLS`, and `SECRET_KEY`, which encrypts the keys saved in the database. The CMS reads it without running it. Readable by its owner only, never served. Back it up: without `SECRET_KEY`, saved keys can't be read. `CMS_DB_…` and `CMS_SECRET_KEY` in the server's environment (Docker, systemd) win over it |
+| MySQL tables `cms_options`, `cms_users`, `cms_secrets`, `cms_documents`, `cms_activity`, `cms_password_reset` | Settings (one row each), people, saved keys (encrypted), every other record (blog posts, forms, parts, design, SEO, the admin logo…), the activity log, and an empty table for resetting a forgotten password |
+| `cms-data/` | Page history, trash, environment snapshots, uploaded themes and shared parts (files, not records) |
+| `cms-data/config.json` | Server settings. They can only be changed on the server, never through the web. |
+| `cms/templates/` | Built-in templates |
+
+Back up `site/`, `cms-data/`, `cms-config.py` and the database. `published/` can always be made again by publishing.
+
+## Database
+
+The CMS talks to MySQL 5.7+, 8.x or MariaDB directly; there is no driver to install. It signs in with `caching_sha2_password`, `sha256_password` or `mysql_native_password`, and uses TLS when the server offers it (**More options → Encryption** can require it or check the certificate).
+
+- **Settings → Database** shows the server, database, prefix and what it holds. It is set at installation; to point the site at another database, change `DB_…` in `cms-config.py` and restart.
+- **A site made before MySQL was required** (data in `cms-data/*.json`): the first owner or admin to sign in connects a database. Every record is copied in, read back over a new connection and compared; only then are the JSON files deleted (if anything differs, nothing changes here). A database that already holds this CMS's tables (a second server, or a restore) is used as it is, and the files here are deleted.
+- **Older installs:** the connection (`cms-data/db.json` or `.env`) and the encryption key (`cms-data/secret.key` or `.env`) move into `cms-config.py` at the next start. Email, R2, Claude and other keys in `.env` move into the database, encrypted; `.env` is deleted once each one reads back. Uploaded themes' `template.json` moves into the database, and each person's spelling settings move from their browser the next time they use the admin.
+- **Several sites in one database:** give each its own table prefix.
+- The database user needs `CREATE`, `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the database.
+- **The database is missing later** (dropped, or a new server): the admin shows the same connect screen, with **Create it for me** and the MySQL help, to an owner or admin.
+
+## The admin
+
+- **Addresses.** Every screen has its own address: `/admin/pages`, `/admin/media`, `/admin/seo/data`, `/admin/users/roles`, `/admin/leads?status=new` and so on. Reload, bookmark, share a link or use Back and Forward. Old `/admin#pages` links still open the right screen.
+- **Pages are named by their address, never by file name.** The home page is `/`, `about.html` and `about/index.html` are `/about`. The editor opens at `/admin/edit/` (home) and `/admin/edit/about`; an old `/admin/edit/about.html` link still works. Lists, the change list, history, activity and the code screen show `/about`. The page API (`page?path=`) takes either form.
+- **The left nav** has Overview, Pages, Media and Publish, then four folding groups: **Content** (blog, resources, glossary, FAQs), **Look** (themes, colours and fonts, components), **Grow** (leads, forms, Search & AI, analytics) and **Manage** (settings, people, cookies, AI, code, activity). A group stays as you left it on this computer; the group of the screen you are on always opens. Your account, Spelling and grammar, the live site and Sign out are in the menu under your name at the foot.
+- **Leads** (`/admin/leads`) is one inbox of everyone who sent a form, newest first: name, email, phone and company are picked out of each form, with what they wrote. Give each lead a status (New, Contacted, Qualified, Won, Lost), add notes only your team sees, email or call them, select several to change them at once, or download every lead as CSV. Spam stays in each form's messages. The nav shows how many leads are unread. People who can see form messages can use it; deleting needs the right to manage forms.
+- **Phones and tablets.** Below 900 pixels the sidebar folds into a menu button in a top bar; the menu closes with Esc, a tap outside or a choice. Tables become stacked rows.
+- **Look.** Calm slate indigo with a dusty rose accent taken from the Covation Labs mark; the logo keeps its own colours.
+- **The admin's logo** is always Covation Labs'.
+
+## Site logo
+
+**Settings → Site logo** is the published site's logo, kept in the database like the site's name: PNG, JPG, WebP or SVG up to 512 KB (a wide logo on a transparent background works best). Publishing writes it to `/_cms/logo.<ext>` and puts it in place of the theme's logo in the header, the navigation, the menu on phones and the footer: wherever the theme marks its logo with a `brand` or `logo` class (`.brand`, `.site-logo`, `.navbar-brand`, `.site-footer__brand`…), or a link labelled "home" that holds only a picture. The theme's logo element keeps its class and box, so the logo appears at the size and place the theme gives it, fitted without being stretched; the logo's links are labelled with the site name. Pictures anywhere else, like a row of customer logos, are never touched. The draft preview shows it at once; a new or removed logo is listed as a change until you publish. **Remove: use the theme's logo** goes back. SVGs with scripts, event handlers or outside links are refused.
+
+## Favicon, page titles, light and dark
+
+**Settings → Branding** holds the site logo (above) and three site-wide looks:
+
+- **Favicon.** A square PNG (512 × 512 is best), ICO or SVG, up to 512 KB, kept in the database. The upload is turned into `favicon.ico` (16, 32 and 48 pixels), 32, 180 (Apple touch icon), 192 and 512 pixel PNGs and a web manifest, in plain Python, when it is uploaded. Publishing writes them under `/_cms/` (and `/favicon.ico` and `/apple-touch-icon.png` when the theme has none) and puts their links in every page's `<head>` in place of the theme's own. An SVG covers browser tabs only; a PNG is needed for phones' home screens. SVGs with scripts or outside links, other types, pictures that are not square and files over 512 KB are refused. The card shows it in a browser tab and on a phone's home screen.
+- **Page titles.** Words before or after every page's title, with a separator ("About | Acme Studio"), in `<title>`, `og:title` and `twitter:title`, at publish and in the draft preview. A title that already holds the words never gets them twice; the home page can be left alone. The card shows a Google result for any page.
+- **Light and dark.** As the theme has it (the default), light only, dark only, follow the visitor's device, or let visitors switch (a button in the bottom corner, with `aria-pressed`, that remembers the choice in the browser). The theme's own dark colours are used when it has them (a `prefers-color-scheme` block, or `.dark`/`[data-theme=dark]` rules); otherwise a dark palette is made from its colour variables. A small script at the top of `<head>` picks the colours before anything is drawn, so a page never flashes the wrong ones. The card shows the home page light and dark.
+
+Each of these is listed as a change on Publishing until it is published (`_cms/site-settings.txt` follows the site-wide settings).
+
+## Language and social media
+
+- **Settings → Site → Site language** is written into every page as `<html lang>`. "Keep the theme's own" leaves the theme's.
+- **Settings → Social media** holds the site's profiles on 18 networks (Facebook, X, LinkedIn, Instagram, YouTube, TikTok, GitHub, Threads, Bluesky, Mastodon, Pinterest, Reddit, Discord, WhatsApp, Telegram, Dribbble, Behance, Medium). The theme's social icons (in its header and footer) link to them when you publish; the card marks the networks your theme has icons for. **Hide the theme's icons for networks left empty** removes the others. Links with their own words, like a video in a blog post, are never changed. The profiles are also added to the home page's Organization data (`sameAs`) for search engines.
+
+## Your account
+
+**Your account** (the menu under your name at the foot of the nav, `/admin/account`) is where each person looks after how they sign in:
+
+- **Name, username and email.** The name changes straight away. The username and the email need your current password. A new email moves everything kept under the old one: your role, your open sign-ins, your spelling settings, and the posts you wrote. The old email stops working at once.
+- **Password.** A strength meter and a checklist (10 characters at least; 14 or more, mixed case, a number and a symbol recommended; not your name, username, email or site name). **Suggest a strong password** makes a 20-character one with the browser's secure random generator, ready to copy into a password manager. A weak password must be confirmed. The server refuses the ones attackers try first: common passwords, keyboard runs like `qwerty` or `1234`, repeats, and passwords containing your own names. Saving a new password signs out your other browsers unless you untick it.
+- **Where you're signed in.** Every browser signed in to your account, with its address and when it signed in. Sign one out, or all but this one.
+- **Account protection.** A score of five checks at the top: password set, changed this year, username set, no other browsers, security emails on.
+
+Five wrong current passwords in a row pause changes for a minute. When email is set up, every change of password, username or email is followed by a notice to the account's address (and, for a new email, to both addresses). Passwords are kept only as salted PBKDF2-SHA256 hashes, 600,000 rounds for every password set from now on; older ones still work and are upgraded when changed.
+
+## Sign-in
+
+The sign-in page (`/admin`) names the site being signed in to, offers Google when it is set up, and warns when Caps Lock is on or when the connection is plain `http` on a public address. Five wrong passwords in a row pause sign-in for a minute.
+
+### Forgot password
+
+**Forgot password?** on the sign-in page never shows anything about the database. It offers:
+
+1. **Email me a reset link** (when email is set up in Settings → Keys and connections). The link works once, for 30 minutes, and the answer is the same whether or not the account exists. Choosing the new password at `/admin/reset?token=…` signs you in and signs out every other browser.
+2. **Ask an owner or admin:** **People → Set password**.
+3. **I run the server myself:** `python3 cms/server.py adduser you@example.com` sets a new password.
+
+**For whoever looks after the database** (documented here only): add one row to the `password_reset` table, with the site's table prefix in front:
+
+```sql
+INSERT INTO cms_password_reset (login, new_password) VALUES ('you@example.com', 'your-new-password');
+```
+
+`login` is the email or the username; the password needs 10 characters or more. The CMS reads the table at every sign-in and at start, turns the password into a salted hash, signs out that person's other browsers, records it in the activity log and deletes the row. A plain password never stays in the database.
+
+### Google sign-in
+
+Password sign-in is on by default. To use Google sign-in:
+
+1. In Google Cloud Console, open **APIs & Services → Credentials** and create an **OAuth client ID** of type *Web application*.
+2. Add the redirect URI that **Settings → Sign-in** shows in the admin. It is `<the address you sign in at>/api/auth/google/callback`, at the root and not under `/admin`, for example `https://www.example.com/api/auth/google/callback`. Add one for each address people sign in at.
+3. Put the client ID and secret in `cms-data/config.json`, or set the `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` environment variables.
+4. Say who may sign in. Use `allowedDomains` for a whole company or `allowedEmails` for specific people. You can also add people by email on the **People** page.
+
+```json
+{
+  "publicUrl": "https://cms.example.com",
+  "passwordLogin": true,
+  "google": {
+    "clientId": "123-abc.apps.googleusercontent.com",
+    "clientSecret": "…",
+    "allowedDomains": ["example.com"],
+    "allowedEmails": [],
+    "newUserRole": "editor"
+  },
+  "publish": { "command": "" }
+}
+```
+
+- Someone who isn't on the People page but matches `allowedDomains` or `allowedEmails` is added the first time they sign in, with the role in `newUserRole`.
+- Once Google sign-in works, set `"passwordLogin": false` to turn off passwords.
+- Restart the server after you edit `config.json`.
+
+### Roles
+
+| Role | Can do |
+|---|---|
+| **Owner** | Everything, including making and removing other owners |
+| **Admin** | Everything except making or removing owners: Code, Themes, People, Settings, putting work live |
+| **Designer** | Pages, design, code and themes; publishes to the first environment |
+| **Editor** | Pages, blocks, media and design; publishes to the first environment and moves work along, but can't put it live |
+| **Author** | Writes blog posts and uploads media; an editor publishes them |
+| **Reviewer** | Reads everything, changes nothing |
+
+The People page shows exactly what each role can do. Features add their own permissions, such as writing blog posts or managing forms.
+
+## Publishing
+
+**Publish…** first asks **where**: one card per environment, the next one in line preselected, with how many changes will go. Environments further along need **publish to any environment**. Pages can also be published on their own from the editor.
+
+Every build is minified: each page, stylesheet and script (the CMS's own included) becomes one line with comments and spaces out. `<pre>`, `<textarea>` and text inside scripts' strings keep their line breaks. JavaScript loses a line break only where that can't change what it does, and every file is checked after minifying; one that fails the check is published as written. The live site is served gzipped to browsers that accept it (a page of 48 KB travels as about 10 KB). **Search & AI → Speed** can switch each step off.
+
+A copyright year the theme leaves empty for its own script (`<span id="year"></span>`, or a class or id such as `current-year`) gets the current year when a page is built, so it shows without scripts and in the editor (`features/year.py`). A year you typed is never changed, and the saved page keeps the element empty.
+
+A resource whose download asks for a form first is never published: its own file stays in the site folder and people get a personal link that works for 24 hours (`features/_gate.py`). So links straight to that file from other pages would stop working. The resource editor lists those pages, posts and resources under **Before the download** as soon as a form is chosen (`GET /admin/api/blog/gate-links`).
+
+Publishing to production copies the drafts to `published/` and adds these files:
+
+- `sitemap.xml` and `robots.txt`, when the site's address is set in Settings
+- `CNAME`, when a custom domain is set (only GitHub Pages reads it)
+
+Every publish is logged with its note. The previous publish can be restored.
+
+### Hosting: automatic deploys
+
+Settings › Hosting and domain: pick the host, paste a token once, and every publish, move-on and going back deploys the environment to it by itself; each environment also has "Deploy now" (and "Retry" after a failure). Cloudflare Pages, Netlify, Vercel, Firebase Hosting, AWS S3 + CloudFront, GitHub Pages and FTP are built in (`features/_deploy_<host>.py`, run by `features/deploy.py`; plain HTTP to each host's API, no CLI or Node.js).
+
+- Every environment gets its own project on the host, made for you: `<project>` for production, `<project>-<environment>` for the others. Its address and domain show in a table with the last deploy.
+- Only files the host does not hold yet are uploaded. One deploy runs at a time per environment; others wait in line. A failed deploy leaves the live version as it was and sends one notification.
+- The production domain (and each environment's own domain) is added on the host, and checked every minute until the host says it is active. The DNS records the host asks for are shown with Copy buttons. When the domain's DNS is on Cloudflare, a Cloudflare DNS token (Zone › DNS › Edit) lets the CMS add them; it never changes a record it did not make unless you confirm that record by name.
+- An environment behind sign-in stays on this server unless you tick "Make it public on <host>" for it.
+- Tokens are saved encrypted; the admin shows only their last four characters. Removing a connection deletes nothing on the host.
+- Hand-made deploys still work: "Do it by hand" downloads the published site as a zip, and `publish.command` below still runs.
+
+To push the site somewhere on every publish, set `publish.command` in `config.json`. `{published}` is replaced with the folder's path. The command runs without a shell and is stopped after 15 minutes. Its output shows in the admin.
+
+```json
+"publish": { "command": "aws s3 sync {published} s3://my-bucket --delete" }
+```
+
+Other examples:
+
+```
+rsync -a --delete {published}/ deploy@host:/var/www/site/
+netlify deploy --prod --dir {published}
+wrangler pages deploy {published} --project-name my-site
+```
+
+## Environments
+
+Set them up in **Settings → Environments**. One click adds Development, QA, Staging, UAT or Beta; **Other…** adds any name. Use ↑ ↓ to set the order. Production, the live site, is always last.
+
+- **Publish** puts the drafts on the first environment. Each environment's card on the Overview then has a button to move what it holds on to the next one, exactly as it is. Nothing skips a step unless your role allows **publish to any environment**.
+- Signed-in people open an environment at `/admin/env/<id>/`, for example `/admin/env/qa/`. Its pages always carry `noindex`, and its `robots.txt` turns every crawler away.
+- Who may do what:
+  - editors publish to the first environment and move work along
+  - only owners and admins put work live (`promote.production`)
+- Behind the scenes:
+  - each environment is built into `environments/<id>/`; production goes to `published/`
+  - what each one holds, as written, is kept in `cms-data/environments/<id>/`, so changes are always compared like with like
+  - the version before the current live one is kept, for **Go back**
+- To copy an environment to another host after each publish, set a command for it in `config.json`:
+
+  ```json
+  "publish": {"commands": {"qa": "rsync -a --delete {folder}/ qa-host:/var/www/", "production": "…"}}
+  ```
+
+  `{folder}` is the environment's built folder, and `{env}` is its id.
+- With R2 set up (see below), every environment is also uploaded to its own folder in the bucket: `<R2_SITE_PREFIX>/<id>/`. Only changed files are sent, and only files this CMS uploaded are ever deleted. The upload runs in the background, and the Overview shows its progress.
+
+## Addresses without .html
+
+Always on. `about.html` is published as `about/index.html` and every link, canonical, sitemap entry and `og:url` points at `/about/`. The old `/about.html` stays as a small page that sends visitors and search engines on (and this server answers it with a 301), so existing links keep working. `404.html` stays where hosts expect it. The files on disk keep their `.html` names; the admin never shows them. The draft preview (`/admin/preview/`) shows page links the same way.
+
+## Addresses, canonicals, redirects and the sitemap
+
+Kept in step automatically, at build and publish, by `features/urls.py`. Each page (and each blog post, resource and glossary term) has a stable ID in a URL registry: its address, canonical, earlier addresses with dates, whether search engines may list it, whether it is in the sitemap, and its status. See and manage it in **Website health › URLs** (`/admin/health/urls`).
+
+- **Canonicals.** Every page search engines may list gets exactly one canonical to itself on the primary domain (the custom domain, else the site address), with no query string and the chosen trailing slash. `og:url` and the structured data match. Noindex pages get none. A canonical the owner set on purpose is kept, and flagged if it points at a missing or redirected page.
+- **Changing an address** (Pages › Change address) shows everything that will change first. The old address answers 301 to the new one (chains are shortened), links on other pages follow, the sitemap swaps them, and IndexNow is told about both. Changing only the title keeps the address.
+- **Deleting or unpublishing** takes the page out of the sitemap and answers 410 Gone on this server. Nothing is sent to the home page; give a replacement address if there is one. Pages that link to it are listed, their link text is never removed. Restoring a page undoes all of this.
+- **Changing the primary domain** recomputes canonicals, the sitemap, structured data and links to the old domain; this server sends the old domain on to the new one with a 301.
+- **Trailing slash:** `/about/` (default) or `/about`, with a preview first; the other form redirects.
+- **Your own redirects:** add, change or remove them; loops are refused and chains shortened.
+- **Other hosts** get their own redirect file at publish, for the host chosen in Settings › Domain: `_redirects` (Netlify, Cloudflare Pages), `vercel.json`, `firebase.json`. Those hosts can't answer 410 (a gone page is a 404 there). S3, GitHub Pages and other hosts get small pages that send visitors on and carry the canonical; they are not true 301s, and the URLs tab says so.
+- Every change is written to the activity log, can be rolled back from the URLs tab, and is safe to run twice.
+
+## Website health
+
+Admin › Grow › Website health (`features/health.py`, helpers `features/_health_*.py`, screens `admin/sections/health.js` and `admin/health/`). An audit is Claude with the Claude skills (see Claude skills below), and nothing else:
+
+- **No key, no audit.** Without a Claude key the Audit buttons are off and say "Add your Claude key in Settings › Advanced to audit the site."; the API refuses with 400. If the skills are not installed or Claude refuses them, the screens say why and offer Reinstall. No audit runs then: not by hand, not on the schedule, not after publishing. There is no audit without Claude.
+- **Evidence.** The crawler and the built-in checks (`_health_checks.py`, `_health_net.py`, the URL registry's `urls.*`) only collect evidence: the published pages' text, the live site's headers, link and redirect maps, measured facts, and PageSpeed once it is connected through `features/webmaster.py`. The live site is fetched when a site address or custom domain is set.
+- **Findings.** Claude reads the evidence, about five pages per request with one container kept for the whole audit (`features/_health_claude.py`), and reports the issues. Each finding has a category (UI/UX, mobile, SEO, performance, content, technical; security reported apart), a severity, the skill that raised it, the fix, the pages it covers and its evidence. Evidence is either a measured fact the crawl gave it, or a quote that is really on the page. A finding citing nothing real, or naming a skill that was not attached, is dropped and counted.
+- **Scores.** Scores come from the findings: each category starts from the weight of the evidence measured in it and loses each finding's severity weight. A category with no evidence is "Not measured" and left out.
+- **The report** says which skills ran and their versions, how many facts Claude read, its findings, how many were dropped, and the cost.
+
+Fixes are proposed, reviewed (diffs, sandboxed previews, a second confirmation for high-risk changes), applied to the drafts with a saved version, published, re-checked by the next audit and can be undone per fix or per batch. Reports: history, comparison, PDF, email (once per audit). Notifications: the bell, and `features.health.notify(kind, title, body, link)` for any feature. Other features add tabs with `registerHealthTab({ id, label, view, order, perm })` from `admin/sections/health.js`. Permissions: `health.view`, `health.audit`, `health.fix`, `health.manage`. Scheduled audits (off, weekly, monthly) and email settings are under Website health › Notifications.
+
+The live-site fetcher refuses private, loopback, link-local and cloud metadata addresses and re-checks every redirect. `CMS_CRAWL_ALLOW_PRIVATE=1` lifts the private-address rule (metadata stays refused) and exists for automated tests on one machine only: never set it on a server.
+
+## Claude skills
+
+The CMS bundles three Agent Skills in `ai-skills/`. Each is a trimmed copy with its own `LICENSE`, and `manifest.json` holds a hash per skill.
+
+- **UI/UX Pro Max** (`ui-ux-pro-max`, MIT, Next Level Builder). It keeps its data and search script.
+- **Mobile app UI design** (`mobile-app-ui-design`, MIT).
+- **SEO** (`seo`, MIT, AgriciDaniel/claude-seo). Its eight sub-skills sit inside it, each with its own `LICENSE`: `sub/seo-technical`, `seo-page`, `seo-content`, `seo-geo`, `seo-schema`, `seo-images`, `seo-sitemap` and `seo-hreflang`. Its `SKILL.md` tells Claude when to read each one.
+
+Only these three are installed and used.
+
+**Installing.** When a Claude key is saved or verified, the CMS installs the skills in that key's Claude workspace in the background. It also does this at start when the bundle changed (`features/_ai_skills.py`, routes in `features/aiskills.py`):
+
+- A missing skill is created, named `<skill> (Covation Labs CMS)`.
+- A changed skill gets a new version. An unchanged one is not uploaded again.
+- The API allows repeated names, so a same-named skill someone else made is left alone and the CMS makes its own. If a workspace refuses the repeat, the other skill is used as it is, never changed.
+- The CMS never deletes a skill. Skills it made earlier and no longer bundles (the separate `seo-*` skills of the first release) stay in the workspace, unused.
+
+The skill ids and the API's version ids are kept in the store; the key never is. Settings › Advanced › **Claude skills** shows each skill's state (installed with the date of its version, installing, failed and why) and has a Reinstall button. It also lists the recent AI requests: task, mode, skills, tokens, code runs and cost.
+
+**Using them.** Every Claude request goes through `features/ai.call(…, task=…)`, which picks the skills for the task:
+
+| Task | Skills |
+|---|---|
+| Designs, new sections, variations | UI/UX Pro Max and mobile app UI design |
+| Audits | All three |
+| Audit fixes, search text, schema, blog writing, quick rewrites in the editor | `seo` |
+
+Only the connection test runs without skills. Rewrites now start a container, so they take a few seconds longer. The switch "Use the skills in the editor, search and blog features" (on by default) can turn the skills off for generation. Audits and AI fixes always need them.
+
+**No fallback.** If a needed skill is not installed, the request is refused with the reason (409). If Claude refuses the skills, it says so (502). Nothing quietly runs without them.
+
+**Cost.** Skills run in Anthropic's code-execution container. It is billed by container time: at least 5 minutes each time a container starts, with 1,550 free hours a month per organisation, then $0.05 an hour. Tokens are billed as usual, and reading a skill adds input tokens. One container is reused within an audit or a request.
+
+Requests use the code execution tool `code_execution_20260521`, with no beta header. `CMS_AI_SKILLS_DIR` points at another bundle (tests only).
+
+## Search engines and crawlers
+
+These settings are in **Settings → Search engines and crawlers**.
+
+- **Let search engines list the live site.** When this is off:
+  - every live page gets a `noindex` tag
+  - `robots.txt` disallows everything
+  - no sitemap is written
+  - this server sends `X-Robots-Tag: noindex`
+- **Block AI training crawlers.** GPTBot, CCBot, Google-Extended and other training crawlers are added to `robots.txt`, and this server answers them with 403.
+  - Answer engines that fetch a page to cite it are still allowed: ChatGPT search, Perplexity and Claude search.
+
+Changes to these settings reach the live site at the next publish. Until then, Publishing lists `robots.txt` as a change.
+
+## Search & AI › Site-wide
+
+Defaults for pages that have none of their own (a page's own tags always win): a description, a picture for shared links (`og:image`, `twitter:image`) and a robots tag. Also: who runs the site (Organization or LocalBusiness data on the home page, with address and phone; the logo is the site logo unless another is given; `sameAs` lists the profiles in Settings › Social media), the site's search address for the WebSite `SearchAction` (a search form on the site is found and offered), Google Search Console and Bing Webmaster Tools verification codes, "About this site" (the first lines of `llms.txt`), guidance on FAQ and how-to content, and, for admins only, code added at the end of every live page's `<head>` and `<body>`. Verification and code are added to the live site only, never to test environments or the preview.
+
+## Keys and integrations
+
+Enter keys in **Settings**: one card each for Email, Cloudflare R2, Claude (AI) and other keys, and **Sign-in** for Google. A saved key is encrypted in the database, takes effect at once and is never shown again: the field says `Saved ••••1234. Type to replace.` **Remove** deletes it (a key set in the server's environment is then used, if there is one). **Send test email** and **Test connection** check them.
+
+Keys can also come from the server's environment (for Docker or systemd); a key saved in Settings wins over them.
+
+| Key | For |
+|---|---|
+| `EMAIL_PROVIDER` (`zepto` or `sendgrid`), `ZEPTO_API_KEY`, `ZEPTO_EMAIL`, `ZEPTO_NAME`, `SENDGRID_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME` | Invitations, form notifications |
+| `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL`, `R2_SITE_PREFIX` | Uploading environments to Cloudflare R2 |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Claude for the AI actions in the editor and blog, and for website audits (with the Claude skills) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (Settings → Sign-in) |
+| `TURNSTILE_SECRET` | Cloudflare Turnstile on forms |
+| `PAGESPEED_API_KEY` | Optional; PageSpeed works without it at a lower quota |
+
+## Activity and undo
+
+**Activity** (under Site) lists who changed what and when: pages, settings, people, keys, blog posts, forms, parts, publishes. Filter by kind or person. **Details** shows each changed field before and after, with passwords and keys hidden. **Undo** puts that thing back as it was before the change; the undo is logged too, so it can be undone. Saving a key logs that it changed, never its value. Undo refuses anything that would leave the site without an owner, change your own access, or remove one of the site's own records.
+
+## Analytics
+
+**Analytics** (`/admin/analytics`, in Grow) counts the published site's visitors itself, without cookies, and shows them in the admin. Google Analytics, Clarity and the other outside tools are in its **Tracking tools** tab (`/admin/analytics/tools`); they work as before.
+
+**How it is collected.** Publishing adds one small script, `/_cms/s.js` (1,942 bytes as sent, about 1.2 KB gzipped, deferred, draws nothing, so it never moves the page), to every page of the environments chosen in **Analytics → Settings** (production by default). It sends with `navigator.sendBeacon` (or `fetch` with `keepalive`) to `/_cms/e` on this server: a page view; when the page is hidden or left, the time it was visible, how far it was scrolled and the page's Core Web Vitals measured in the visitor's browser (LCP, INP, CLS, FCP, TTFB, with `PerformanceObserver`, no library); outbound link clicks; file downloads; form submissions; clicks on anything with `data-cms-event="name"` (custom events); and pages that answered "not found" (the 404 page). Pages changed without a reload (`history.pushState`) count as new page views. When the site is hosted elsewhere (Cloudflare, Vercel, Firebase…), the script is published with the site and sends to this CMS's address: **Settings → Address that receives visits** (empty: the forms address, else the CMS's public address when the site is hosted elsewhere, else the same site). `/_cms/e` is a public endpoint like the forms endpoint, never the admin; it takes visits only from the site's own addresses (the CMS's address, the live address, the custom domain and environment domains, the forms' allowed sites and any added here).
+
+**Privacy.** No cookies and nothing stored in the visitor's browser. A visitor is a hash of the site's salt of the day, the IP address and the browser's user agent; the salt changes at midnight and yesterday's is deleted, so nobody can be followed from one day to the next, and the IP address and user agent are never stored (only the browser, system and device type read from it). The country comes from the host's header (`CF-IPCountry`, `X-Vercel-IP-Country`, `CloudFront-Viewer-Country`) or else from the browser's time zone (a table kept in `features/_stats_geo.py`; nothing is downloaded). Settings can honour Global Privacy Control and Do Not Track, and can count only visitors who accept analytics in the cookie banner (the banner then shows the Analytics choice).
+
+**What is not counted.** Requests from other sites, bigger than 4 KB, or more than 120 a minute from one visitor; known bots, crawlers, uptime checkers, headless and automated browsers (`navigator.webdriver`); impossible values; and, when the site is served by this server, people signed in to the admin.
+
+**Words.** A *visitor* is one person on one day: a range adds up each day's visitors (the hash changes daily). A *visit* is one visitor's page views with less than 30 minutes between them; the page it starts on is its *entry page*, the last its *exit page*. A *bounce* is a visit of one page view. *Visit duration* adds up the time each page of the visit was on screen. *Leads* are form submissions saved in Leads (not spam). A *goal* is a page visited or a custom event; its conversions are the visitors who reached it.
+
+**The screen.** Today, 7, 30 or 90 days, 12 months or any dates, compared with the period before; one environment or all. Headline figures, a chart (drawn by the screen itself, with a table of the same numbers and keyboard focus on each point), visitors right now (last 5 minutes) and their pages, then top, entry and exit pages; channels and sources (AI assistants such as ChatGPT, Perplexity, Gemini, Copilot and Claude are their own channel); campaigns (`utm_source`, `utm_medium`, `utm_campaign`); countries; devices, browsers, systems, screen sizes, languages; outbound links; downloads; pages not found (with a link to URL redirects); custom events and goals; Web Vitals (75th percentile over the last 28 days of the range, Google's good / needs improvement / poor bands, slowest pages first; INP is each visit's slowest interaction); and Search Console's clicks and queries when Google is connected in Website health. Click any row to filter everything by it. Every table downloads as CSV. A weekly or monthly summary can be emailed (Email must be set up), and the Overview shows this week's visitors.
+
+**Where it is kept.** In MySQL, in tables of their own: `<prefix>stats_events` (each page view and event, kept **Settings → Keep details for** days, 90 by default), `<prefix>stats_daily` (one row per day, environment, dimension and value) and `<prefix>stats_vitals` (Web Vitals as histograms per day and page), both kept **Keep totals for** months (25 by default). Once a day the finished days are added up into the daily tables, and what is older than the settings is deleted. Figures for any range come from the daily tables plus today's details, so a year reads a few hundred thousand small rows at most; a filtered view (one page, source, country…) reads the details, so it covers the days details are kept for (the screen says so). **Delete all analytics data** empties all three. Automated tests run without MySQL (`CMS_ALLOW_FILES=1`); the same figures then come from records in `cms-data/`.
+
+**Where leads came from.** When someone sends a form, the forms endpoint asks Analytics for the visit it is following for the same daily code (address and browser) and the same page: nothing is kept on their device and the form sends only its page's address (`_p`). The lead then keeps its channel, source, campaign (`utm_campaign` / `utm_source` / `utm_medium`), landing page, form page and the number of pages viewed before sending (`from` on the lead record, no IP address). It shows under **Where they came from** in the lead and as six columns of the Leads CSV. A lead whose visit was not counted (counting off, analytics not accepted in consent mode, Global Privacy Control or Do Not Track when honoured, signed in to the admin, or the visit began before counting) says "Not known". Analytics shows **Leads by source**: leads by channel, source, campaign and landing page beside the visitors (visits for landing pages) from there, the leads with no counted visit apart, each as CSV. A visit is followed in memory and rebuilt from the stored page views after a restart; it ends at midnight, like the visitor code.
+
+**A site hosted elsewhere needs an address.** When the site is hosted on another host (Settings › Hosting and domain, or a connected host in `features/deploy.py`) and none of this setting, the forms' address or the CMS's public address is filled in, the pages would send visits to the host, which does not keep them. Analytics then says so in one sentence on its screen and in Settings, with the field to fill, and publishing leaves the script out until it is filled in. When the admin is open at an https address visitors can reach (not localhost, a private address or the site's own domain), that address is offered as a one-click choice; it is never set without the click. The connected host's own project addresses (such as `my-site.pages.dev`) may send visits.
+
+**Permissions.** `analytics.view` (see the figures, download CSV) is given to every role that can see the site; settings, goals, emails and deleting need **Change site settings**; tracking tools keep `analytics.manage`. Code: `features/stats.py` (collection, API, schedule), `features/_stats_db.py` (storage and queries), `features/_stats_parse.py` (sources, browsers, bots), `assets/stats.js` (the script), `admin/sections/stats.js` and `admin/css/stats.css` (the screen).
+
+## Features
+
+Every file in `features/` adds to the CMS without changing the core: admin pages, editor tools, published pages, build steps. `features/__init__.py` lists what a feature can do. Its admin parts are in `admin/sections/`, `admin/editor-plugins/` and `admin/css/`, with one file per feature. A feature that fails to load is reported in **Settings → Integrations**. The rest of the CMS keeps working.
+
+## Custom domain
+
+**The custom domain is for the published static website only, never for the admin.** The admin, its API, the draft previews, test environments and sign-in (Google's too) stay at the address the CMS runs at, such as `cms.example.com/admin` or your Railway address. On the custom domain, on its `www.` or bare form, and on a test environment's domain, every `/admin…` address answers "not found". There is no setting to change this; an old "admin on the custom domain" setting is ignored.
+
+**Settings → Domain** walks through it:
+
+1. **Where will your live site be hosted?** This CMS server (the default: it serves the published site itself), Cloudflare Pages, Firebase Hosting, Vercel, Netlify, AWS S3 + CloudFront, GitHub Pages, or Other.
+2. **Your domain**, with or without `www`, and the address your host gives the site (for example `your-project.pages.dev`, `your-name.github.io`, `d1234.cloudfront.net`), where the host has one.
+3. **The DNS records to add**, each with a Copy button: a CNAME for `www.example.com`, and for `example.com` the host's documented values (GitHub Pages' four A records, Vercel's `76.76.21.21`, Netlify's `apex-loadbalancer.netlify.com`…). Values that can differ per site are marked "Check in your … dashboard"; Firebase's are always the ones its console shows. Then the steps to add the domain at the host.
+4. **How to get the site there:** download the published site as a zip (`/admin/api/export`), or the host's command (`wrangler pages deploy`, `firebase deploy`, `vercel deploy`, `netlify deploy`, `aws s3 sync`, `gh-pages`), ready to copy. The same command can run after every publish as `publish.command` in `config.json` (see Publishing).
+5. **Check DNS** looks the domain up, compares it with the host's address, then opens `https://<domain>/` like a visitor and says plainly whether the website answers there (and that the admin does not).
+
+Publishing writes a `CNAME` file with the domain; only GitHub Pages reads it (it does nothing elsewhere). For GitHub Pages it also writes `.nojekyll`, so the `/_cms/` folder is served. The settings keys are `hostingProvider`, `customDomain` and `cnameTarget`.
+
+### Addresses on the CMS's own address
+
+On the address the CMS runs at, this server answers both the published website and the admin, and tells them apart by path:
+
+| Address | What it serves |
+|---|---|
+| `/`, `/about`, `/contact`, `/blog/…`, every other path | The published website, exactly as published |
+| `/admin`, `/admin/`, `/admin/<anything>` | The admin app. Opening or refreshing `/admin/settings/domain` or `/admin/blog` opens that screen |
+| `/admin/api/…` | The admin's API |
+| `/admin/preview/…` | Drafts, for signed-in people only |
+| `/admin/env/<id>/` | An environment, for signed-in people only |
+| `/api/auth/google`, `/api/auth/google/callback` | Google sign-in. These stay at the root because Google has the address on record |
+
+The old paths `/api/…`, `/preview/…`, `/env/…` and `/theme-preview/…` still send people on to `/admin/…` here. On the custom domain they are ordinary website paths.
+
+### The admin is kept out of search engines
+
+Every admin answer carries:
+
+- `X-Robots-Tag: noindex, nofollow, noarchive`, on pages, the API, previews, scripts and errors alike
+- `<meta name="robots" content="noindex, nofollow, noarchive">` in the admin's pages
+- `Cache-Control: no-store`, so no proxy or CDN keeps a copy
+- `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: same-origin`
+
+The admin has none of the site's SEO: no canonical, no Open Graph, no structured data. `/admin` is never in `sitemap.xml`, and `robots.txt` does not name it.
+
+### When this CMS server hosts the site
+
+Point the domain at the machine that runs the CMS, behind a proxy for HTTPS, and add the domain to the proxy's config. The proxy must pass the visitor's `Host` header (Caddy does; in nginx add `proxy_set_header Host $host;`), because that is how the CMS knows a request is for the website only.
+
+```
+# Caddyfile: the custom domain shows the published site; the admin lives at cms.example.com
+www.example.com, example.com {
+    reverse_proxy 127.0.0.1:8765
+}
+cms.example.com {
+    reverse_proxy 127.0.0.1:8765
+}
+```
+
+## Hosts: Firebase, AWS, GitHub Pages, FTP
+
+Four of the hosts Hosting deploys to (`features/_deploy_firebase.py`, `_deploy_aws.py`, `_deploy_github.py`, `_deploy_ftp.py`; the contract is in `_deploy_http.py`). Pure Python: no SDK, no CLI. Each environment gets its own site, bucket, repository or folder: `<name>` for production, `<name>-<env>` for the others. Nothing is made public for an environment until it is deployed.
+
+- **Firebase Hosting**: paste a service-account JSON key whose account has the role *Firebase Hosting Admin*. The access token comes from a JWT signed here (RS256, `features/_rs256.py`). Each environment is a Hosting site in the project; a deploy sends only the files Firebase lacks (SHA-256 of the gzipped file), with clean addresses and trailing slashes as the CMS writes them. Custom domains go through the Hosting customDomains API, which gives the DNS records to add.
+- **AWS S3 + CloudFront**: an access key ID and secret for an IAM user with the policy shown under the field (S3 on the site's buckets only, CloudFront, ACM), and a region. Per environment: a private bucket (public access blocked) and, on its first deploy, a CloudFront distribution reading it through Origin Access Control, a CloudFront Function for clean addresses (`/about` → `/about/`, `.html` addresses redirected) and `404.html` as the not-found page. Deploys upload what changed (MD5 against the ETag), delete what went, set Content-Type and Cache-Control (a year for fingerprinted `/_cms/` files, revalidate for pages) and invalidate the changed addresses. A custom domain gets an ACM certificate in us-east-1 (DNS validation); once issued, the domain and certificate are put on the distribution. Requests are signed with Signature Version 4, checked against AWS's published examples.
+- **GitHub Pages**: a fine-grained personal access token (Contents: Read and write; Pages: Read and write; Administration: Read and write only if the CMS should create the repositories) and the owner. Each environment is a repository, pushed as one commit through the Git Data API (only blobs GitHub lacks are sent); the CNAME file always matches the environment's domain and `.nojekyll` is always there. Pages is switched on from `main`; the custom domain is set through the Pages API and HTTPS is enforced once GitHub's certificate is ready. An environment without a domain is not put on GitHub Pages: there the site would live under `https://<owner>.github.io/<repository>/`, where addresses starting with `/` do not resolve. Hosting shows that next to the environment instead, until it has a domain.
+- **Other (FTP or FTPS)**: FTPS (explicit TLS, certificate checked) by default; plain FTP only when Encryption says `plain-ftp-unencrypted`. Uploads are incremental through a manifest of hashes kept in the CMS's store per environment and server folder, never on the server. Without one it is rebuilt once: from a `.cms-deploy.json` an earlier version left in the folder (which is then deleted), else by listing the folder (MLSD) and comparing files of the same size, else everything is uploaded once. Only files the CMS put there are ever deleted. Files go up under a temporary name and are renamed. An optional deploy hook gets a POST with JSON after each deploy, signed with HMAC-SHA256 when a hook secret is set. FTP cannot set up a domain: the records to point it at the host's address are shown and checked in DNS.
+
+## Push the live site to GitHub
+
+Admin › GitHub (`features/github_push.py`, permission `githubpush.manage`): a copy of each environment's published site in a GitHub repository, whatever hosts the site. Connect with a fine-grained personal access token (Contents: Read and write; Administration: Read and write only to create the repository here), or use the GitHub Pages connection from Hosting. Pick or create a repository (private by default). Each environment pushes to its own branch (`main` for production, `env/<id>` for the others; changeable), after every publish of it (switchable per environment) and with Push now. The commit message is the publish note and who published. Pushes are listed with links to their commits; a failing push sends one notification (Website health) until a push works again. An environment that needs sign-in is not pushed to a public repository unless that is allowed for it. The token is saved encrypted; only its last four characters are shown.
+
+## Running it on a server
+
+Python's built-in web server is fine for a small team, but it doesn't handle HTTPS. Put a proxy such as Caddy or nginx in front of it.
+
+```
+# Caddyfile
+cms.example.com {
+    reverse_proxy 127.0.0.1:8765
+}
+```
+
+- Set `publicUrl` in `config.json` to the HTTPS address. Google's redirect URI is built from it, and sign-in cookies are marked Secure.
+- If the proxy sends `X-Forwarded-Proto: https`, or you set `CMS_SECURE=1`, cookies are marked Secure too.
+- Keep the CMS on `127.0.0.1` behind the proxy. Serve `published/` from a CDN or static host, or from the proxy directly.
+
+## Themes
+
+An admin can upload a whole website as a .zip on the **Themes** page. The folder structure inside the zip doesn't matter. The CMS:
+
+- finds the site's home page and its pages, styles, scripts, fonts and pictures
+- makes elements repeated on every page into shared parts: header, footer, nav and the like
+- turns each section of a page into a block in **+ Add**
+- turns each page into a layout for new pages
+
+You can keep several themes, preview one before using it, and switch between them.
+
+Using a theme replaces the draft pages. The live site doesn't change until you publish. The template guide for theme authors is [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md).
+
+## Purge
+
+**Settings → Purge templates** (an owner; an admin when the site has no owner) deletes for good every uploaded template and what came with it:
+
+- the templates, and the template's pages, styles, scripts and pictures in `site/`. The drafts are left with one empty page;
+- the shared parts taken from the template, page history and trash, the theme kit and performance results.
+
+What the CMS itself provides is **kept**: the blog, resources and glossary; forms and their messages; FAQs; saved blocks and the section library; design settings and uploaded fonts; cookie, analytics and SEO settings; people, settings, keys and the database. Two choices go further:
+
+- **Also delete the Media library**: every uploaded picture and file, with their originals and conversions. Blog posts and forms that show them lose their pictures.
+- **Also take down the published site**: the live site's files and every test environment. Copies already uploaded to Cloudflare R2 or another host are not touched.
+
+You confirm by typing the site's name. The purge is written to Activity, and it can't be undone.
+
+## Safety
+
+- Sessions use HttpOnly cookies. Every change needs a custom header, so other sites can't post to the CMS.
+- Sign-in locks for a minute after five wrong passwords.
+- Passwords are stored as PBKDF2 hashes.
+- Uploaded zips are checked for paths that escape their folder, and for size and file count.
+- SVG files are served with a sandbox policy.
+- In the editor, scripts and `on…` attributes in pages don't run. They are kept as written and run on the live site.
+- Every save keeps the earlier version: the last 100 per file, in History. Deleted pages and files go to `cms-data/trash/`.
+
+## Not covered
+
+- Drag and drop moves a block among its siblings. To move a block into a different section, use Cut and Paste.
+- Theme import uses rules of thumb. A site with an unusual structure may need its shared parts marked by hand (see the template guide).
+- No scheduled publishing, comments or approvals.

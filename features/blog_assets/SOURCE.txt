@@ -1,0 +1,12 @@
+Published-page styles for posts written with the blog's older block editor (bodies with <!-- wp:… --> comments
+or wp-block-* classes). features/blog.py serves them, scoped to .cms-blocks, only on pages whose body has such blocks.
+
+  @wordpress/block-library 9.24.0 (GPL-2.0-or-later, LICENSE-block-library.md)
+    sha512-OLzrWgst6l1xMo4I5/HtU2HBFFtvVyJy4Kg9D7byj6TS0Lm8RyBVs9uso1XIq90mZTb4d/ZHjjKrSRG9BdGmhA==
+    build-style/<block>/style.css and theme.css are the source of blocks-front.css, rewritten by make-front-css.py
+    (python3 -I make-front-css.py <unpacked package dir> > blocks-front.css): scoped to .cms-blocks, colours and
+    buttons deferring to the site template, and every wp- class renamed to cms-. features/blog.py renames the classes in
+    stored HTML the same way when it renders a page (neutral_classes), so stored posts are never rewritten.
+
+Moved here from admin/vendor/gutenberg-2.31.0/ when the writing editor became Koenig (admin/vendor/koenig-lexical-2.5.2/).
+New posts use the cms-card classes styled in features/blog.py's CSS and need none of this file.

@@ -1,0 +1,26 @@
+/* AI: the Claude dialog, the editor's Write with AI tab, the SEO button and the AI section. */
+.ai-box { display: grid; gap: 4px; }
+.ai-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-chip { border-radius: 999px; }
+.ai-ask { width: 100%; resize: vertical; min-height: 72px; }
+.ai-result { margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.ai-result__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; background: var(--sunken); border-bottom: 1px solid var(--border); }
+.ai-result__body { padding: 0; }
+.ai-preview { display: block; width: 100%; height: 320px; border: 0; background: #fff; }
+.ai-text { width: 100%; border: 0; border-radius: 0; min-height: 140px; resize: vertical; }
+.ai-json { margin: 0; padding: 12px; max-height: 320px; overflow: auto; font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+.ai-busy { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.ai-busy[hidden], .ai-result[hidden], .ai-setup[hidden] { display: none; }
+.ai-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--brand); animation: ai-spin .8s linear infinite; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-spinner { animation-duration: 2.4s; } }
+.ai-setup { margin-bottom: 10px; }
+.ai-add { display: grid; gap: 10px; }
+.ai-add textarea { width: 100%; resize: vertical; }
+.ai-add .ai-presets .ai-chip { white-space: normal; text-align: left; height: auto; min-height: 28px; padding: 4px 10px; }
+.ai-seo { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 12px 0 4px; }
+.ai-facts { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 6px 12px; margin: 0 0 12px; }
+.ai-facts dt { color: var(--muted); }
+.ai-facts dd { margin: 0; }
+.ai-test { margin-top: 12px; align-items: center; gap: 10px; }
+.ai-where { margin: 0 0 10px; padding-left: 18px; display: grid; gap: 6px; }

@@ -1,0 +1,68 @@
+/* Cookie banner. Fixed in place, so it never moves the page (no layout shift).
+   Colours and fonts come from the template (the --cms-* bridge) unless set in Cookies; buttons carry the template's own
+   button classes, so the template styles them. Every look here is in :where(), which the template always beats. */
+.cmsc { --cmsc-bg: var(--cms-bg, #fff); --cmsc-text: var(--cms-text, #111827); --cmsc-accent: var(--cms-accent, #111827); --cmsc-accent-text: var(--cms-on-accent, #fff);
+  position: fixed; z-index: 2147483000; }
+:where(.cmsc) { font-family: var(--cms-font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); font-size: 15px; line-height: 1.5; color: var(--cmsc-text); }
+.cmsc *, .cmsc *::before, .cmsc *::after { box-sizing: border-box; }
+:where(.cmsc__box) { background: var(--cmsc-bg); color: var(--cmsc-text); box-shadow: 0 12px 40px -8px rgb(0 0 0 / .28), 0 0 0 1px rgb(0 0 0 / .06); }
+:where(.cmsc__title) { font-weight: 700; font-size: 1.05em; margin: 0 0 .25em; font-family: var(--cms-heading-font, inherit); }
+:where(.cmsc__body) { margin: 0; opacity: .85; }
+:where(.cmsc__link) { color: inherit; text-decoration: underline; white-space: nowrap; }
+.cmsc__actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.cmsc__btn { cursor: pointer; text-align: center; }
+:where(.cmsc__btn:focus-visible, .cmsc__link:focus-visible, .cmsc input:focus-visible, .cmsc-reopen:focus-visible) { outline: 2px solid var(--cmsc-accent); outline-offset: 2px; }
+.cmsc__detail { display: grid; gap: .6rem; margin: .9rem 0; max-height: 45vh; overflow: auto; }
+.cmsc__cat { display: flex; gap: .7rem; align-items: flex-start; cursor: pointer; }
+:where(.cmsc__cat) { padding: .6rem .75rem; border-radius: var(--cms-card-radius, 8px); background: color-mix(in srgb, var(--cmsc-text) 5%, transparent); }
+.cmsc__cat input { width: 1.15em; height: 1.15em; margin: .2em 0 0; flex: none; accent-color: var(--cmsc-accent); }
+.cmsc__cat strong { display: block; }
+:where(.cmsc__cat small) { display: block; opacity: .75; font-size: .9em; }
+/* bottom bar */
+.cmsc--bar { left: 0; right: 0; bottom: 0; }
+.cmsc--bar .cmsc__box { padding: 1rem clamp(1rem, 4vw, 2.5rem); display: flex; flex-wrap: wrap; gap: .75rem 2rem; align-items: center; }
+.cmsc--bar .cmsc__main { flex: 1 1 420px; }
+.cmsc--bar .cmsc__detail { flex-basis: 100%; order: 2; margin: 0; }
+.cmsc--bar .cmsc__actions { order: 3; }
+/* top bar */
+.cmsc--top { left: 0; right: 0; top: 0; }
+.cmsc--top .cmsc__box { padding: .6rem clamp(1rem, 4vw, 2.5rem); display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; }
+:where(.cmsc--top .cmsc__box) { font-size: .93em; }
+.cmsc--top .cmsc__main { flex: 1 1 380px; display: flex; gap: .5rem; flex-wrap: wrap; align-items: baseline; }
+:where(.cmsc--top .cmsc__title) { margin: 0; font-size: 1em; }
+.cmsc--top .cmsc__detail { flex-basis: 100%; order: 2; margin: 0; }
+.cmsc--top .cmsc__actions { order: 3; }
+/* corner card */
+.cmsc--card { bottom: 1rem; left: 1rem; right: 1rem; }
+.cmsc--card .cmsc__box { padding: 1.25rem; max-width: 400px; }
+:where(.cmsc--card .cmsc__box) { border-radius: calc(var(--cms-card-radius, 8px) * 1.5); }
+.cmsc--card.cmsc--right .cmsc__box { margin-left: auto; }
+.cmsc--card .cmsc__actions { margin-top: 1rem; }
+.cmsc--card .cmsc__btn--main { flex: 1 1 0; }
+.cmsc--card .cmsc__btn--choose { flex-basis: 100%; order: 3; }
+/* centered box */
+.cmsc--modal { inset: 0; display: grid; place-items: center; padding: 1rem; }
+.cmsc__backdrop { position: fixed; inset: 0; background: rgb(15 23 42 / .5); }
+.cmsc--modal .cmsc__box { position: relative; padding: 1.75rem; max-width: 520px; width: 100%; }
+:where(.cmsc--modal .cmsc__box) { border-radius: calc(var(--cms-card-radius, 8px) * 2); }
+:where(.cmsc--modal .cmsc__title) { font-size: 1.3em; }
+.cmsc--modal .cmsc__actions { margin-top: 1.25rem; }
+.cmsc--modal .cmsc__btn--main { flex: 1 1 0; }
+.cmsc--modal .cmsc__btn--choose { order: 3; flex-basis: 100%; }
+/* minimal pill */
+.cmsc--pill { left: 50%; bottom: 1rem; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); }
+.cmsc--pill .cmsc__box { border-radius: 999px; padding: .45rem .5rem .45rem 1.25rem; display: flex; gap: .75rem; align-items: center; }
+:where(.cmsc--pill .cmsc__box) { font-size: .92em; }
+.cmsc--pill .cmsc__title { display: none; }
+.cmsc--pill.cmsc--open .cmsc__box { border-radius: 16px; flex-wrap: wrap; padding: 1rem; max-width: 460px; }
+.cmsc--pill.cmsc--open .cmsc__detail { flex-basis: 100%; }
+@media (max-width: 560px) {
+  .cmsc--pill .cmsc__box { border-radius: 16px; flex-wrap: wrap; padding: .9rem; }
+  .cmsc--bar .cmsc__btn, .cmsc--top .cmsc__btn { flex: 1 1 0; }
+  .cmsc--bar .cmsc__btn--choose, .cmsc--top .cmsc__btn--choose { flex-basis: 100%; order: 3; }
+  .cmsc--bar .cmsc__actions, .cmsc--top .cmsc__actions { width: 100%; }
+}
+.cmsc-reopen { position: fixed; bottom: 1rem; z-index: 2147482999; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
+  display: grid; place-items: center; background: var(--cmsc-bg, var(--cms-bg, #fff)); color: var(--cmsc-text, var(--cms-text, #111827)); box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
+.cmsc-reopen--left { left: 1rem; }
+.cmsc-reopen--right { right: 1rem; }

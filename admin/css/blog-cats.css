@@ -1,0 +1,79 @@
+/* Blog and Resources: the Categories and Home page tabs (admin/blog/categories.js), and the category picker in the editor. */
+
+/* ---- the tabs under the header: list, categories, home page */
+.bc__nav { margin: -4px 0 16px; overflow-x: auto; scrollbar-width: none; }
+.bc__nav .tab { text-decoration: none; white-space: nowrap; }
+.bc__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- categories */
+.bc { overflow: hidden; }
+.bc__explain { padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.bc__explain summary { cursor: pointer; font-weight: 500; color: var(--brand-text); }
+.bc__explain p { margin-top: 8px; max-width: 760px; }
+.bc__list { list-style: none; margin: 0; padding: 0; }
+.bc__row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 130px auto; gap: 14px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.bc__row:last-child { border-bottom: 0; }
+.bc__row.is-dragging { opacity: .55; background: var(--brand-tint); }
+.bc__grip { width: 28px; height: 32px; border: 0; background: none; color: var(--faint); cursor: grab; border-radius: var(--radius-sm); letter-spacing: -3px; font-weight: 700; }
+.bc__grip:hover, .bc__grip:focus-visible { background: var(--hover); color: var(--text); }
+.bc__grip:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.bc__main { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.bc__thumb { width: 56px; height: 40px; object-fit: cover; border-radius: var(--radius-sm); flex: none; border: 1px solid var(--border); background: var(--sunken); }
+.bc__thumb--none { display: block; background: linear-gradient(135deg, var(--sunken), var(--brand-tint)); }
+.bc__text { min-width: 0; }
+.bc__name { font-weight: 600; color: var(--text); text-decoration: none; text-align: left; }
+.bc__name:hover { color: var(--brand-text); text-decoration: underline; }
+.bc__slug { overflow-wrap: anywhere; }
+.bc__desc { max-width: 560px; display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.bc__count strong { font-size: 15px; }
+.bc__badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.bc__actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.bc__list > .empty { border: 0; }
+.bc__moves { padding: 14px 16px 16px; border-top: 1px solid var(--border); background: var(--sunken); }
+.bc__h { font-size: 14px; font-weight: 600; margin: 18px 0 8px; color: var(--text); }
+.bc__moves .bc__h { margin-top: 0; }
+.bc__movelist { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
+
+/* ---- the edit drawer: a modal that slides in from the right */
+.modal-back.bc-drawer-back { place-items: stretch end; padding: 0; }
+.modal.bc-drawer { max-width: min(520px, 100vw); height: 100vh; height: 100dvh; max-height: none; border-radius: 0; animation: bc-in .22s cubic-bezier(.2, .7, .2, 1); }
+@keyframes bc-in { from { transform: translateX(40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .modal.bc-drawer { animation: none; } }
+.bc__cover img { display: block; width: 100%; aspect-ratio: 21/8; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-bottom: 8px; }
+.bc__cover .be__drop { aspect-ratio: 21/8; margin-bottom: 8px; }
+.bc__seo { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px 14px; margin: 4px 0 0; min-width: 0; }
+.bc__seo legend { font-weight: 600; font-size: 13px; padding: 0 6px; }
+.bc__seo .check { margin-bottom: 4px; }
+
+/* ---- home page */
+.bh__designs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.bh__design { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); cursor: pointer; color: var(--text); font: inherit; min-width: 0; }
+.bh__design:hover { border-color: var(--brand); }
+.bh__design[aria-checked="true"] { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand); background: var(--brand-tint); }
+.bh__design:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.bh__thumb { display: block; position: relative; aspect-ratio: 4/3; overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--sunken); margin-bottom: 6px; pointer-events: none; }
+.bh__thumb iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 960px; border: 0; transform: scale(var(--bh-scale, .2)); transform-origin: 0 0; }
+.bh__row { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; }
+.bh__feat { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.bh__featrow { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); min-width: 0; }
+.bh__featrow .grow { min-width: 0; overflow-wrap: anywhere; }
+.bh__num { width: 22px; height: 22px; border-radius: 50%; background: var(--brand-tint); color: var(--brand-text); display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: none; }
+.bh__add { margin-bottom: 8px; }
+.bh__formfield { margin-top: 12px; }
+.bh__links { margin-top: 12px; overflow-wrap: anywhere; }
+
+/* ---- the editor's category picker */
+.be__alsolabel { display: block; margin: 4px 0 6px; }
+.be__why { margin-top: 10px; }
+.be__why summary { cursor: pointer; }
+.be__why p { margin-top: 6px; }
+
+@media (max-width: 720px) {
+  .bc__row { grid-template-columns: 24px minmax(0, 1fr); gap: 8px 10px; }
+  .bc__count, .bc__actions { grid-column: 2; }
+  .bc__count { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .bc__actions { justify-content: flex-start; }
+  .bh__row { grid-template-columns: 1fr; }
+}
+.bh__current { margin: 0 0 10px; color: var(--muted); }
+.bh__pending { color: var(--brand-text); font-weight: 600; }

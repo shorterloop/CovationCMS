@@ -1,0 +1,41 @@
+/* GitHub: push the published site to a repository (sections/githubpush.js). */
+.ghp { display: grid; gap: 16px; max-width: 980px; }
+.ghp-card { display: grid; gap: 12px; padding: 20px 24px; }
+.ghp > .card + .card { margin-top: 0; }
+.ghp-card__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ghp-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); }
+.ghp-line { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.ghp-line code, .ghp-hist code { font-family: var(--mono); font-size: 12.5px; background: var(--sunken); padding: 1px 6px; border-radius: var(--radius-sm); }
+.ghp-muted { color: var(--muted); }
+.ghp-form { display: grid; gap: 12px; }
+.ghp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ghp-help summary { cursor: pointer; color: var(--brand-text); font-weight: 500; }
+.ghp-help summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.ghp-perms { margin: 8px 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text); }
+.ghp-repo { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: start; }
+.ghp-or { align-self: center; color: var(--muted); padding-top: 18px; }
+.ghp-new { display: grid; gap: 8px; margin: 0; }
+.ghp-inline { display: flex; gap: 8px; }
+.ghp-inline .input { flex: 1; min-width: 0; }
+.ghp-private { color: var(--muted); font-size: 13px; }
+.ghp-envs, .ghp-hist { list-style: none; margin: 0; padding: 0; }
+.ghp-env { display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(140px, 1fr) auto auto; gap: 8px 16px; align-items: center;
+  padding: 12px 0; border-top: 1px solid var(--border); }
+.ghp-env__name { min-width: 0; }
+.ghp-env__last { margin-top: 2px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.ghp-env__branch { margin: 0; }
+.ghp-env__public { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.ghp-hist__row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--border); }
+.ghp-hist__dot { width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--ok); }
+.ghp-hist__row--bad .ghp-hist__dot { background: var(--danger); }
+.ghp-hist__what { min-width: 0; overflow-wrap: anywhere; }
+.ghp-hist__when { text-align: right; font-size: 12.5px; white-space: nowrap; }
+@media (max-width: 760px) {
+  .ghp-card { padding: 16px; }
+  .ghp-repo { grid-template-columns: 1fr; gap: 8px; }
+  .ghp-or { padding: 0; }
+  .ghp-env { grid-template-columns: 1fr; }
+  .ghp-env__push { justify-self: start; }
+  .ghp-hist__row { grid-template-columns: 10px minmax(0, 1fr); }
+  .ghp-hist__when { grid-column: 2; text-align: left; white-space: normal; }
+}

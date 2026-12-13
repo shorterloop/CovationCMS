@@ -1,0 +1,31 @@
+Koenig, Ghost's writing editor (Lexical + React), for the body of blog posts, resources and glossary terms. Loaded only
+by admin/blog/koenig.js, on the post editor screen, with React 18.3.1 from ../react-18.3.1/.
+
+Where it comes from (npm registry tarball, checked against the registry's dist.integrity before use):
+
+  @tryghost/koenig-lexical 2.5.2 (MIT, LICENSE), published 2026-12-10
+    sha512-L8Yf+Yq7cGS+iyeVFmMfZUP5nRQxs68HALGIoduIHwW4WYE4sx4YIN+BGpzZcxl4IWCDae50GuNc0UagYkYLkg==
+    dist/koenig-lexical.js   (the ES module build; patched, see below)
+    dist/style.css           unchanged, sha256 b171c8b9fc948b8eae44529dbb8cbdfa7f6762d3c4c55fb06fffc04415d032c1
+
+Version 2.0.0 dropped the browser (UMD) build that bundled React; 2.x ships only an ES module that imports React.
+The one change to koenig-lexical.js: its first six lines, the imports of "react", "react/jsx-runtime", "react-dom" and
+"react-dom/client", point at the modules in ../react-18.3.1/esm/ instead (a browser cannot resolve bare names without
+an import map). The second change: the Button card's link placeholder, "https://yoursite.com/#/portal/signup/" (a
+link that only means something on the original platform), reads "/contact or https://…" instead. Nothing else is changed.
+
+  import * as e from "react";                                    -> "../react-18.3.1/esm/react.js"
+  import t, { Fragment as n, forwardRef as r, … } from "react";  -> "../react-18.3.1/esm/react.js"
+  import { Fragment as f, jsx as p, jsxs as m } from "react/jsx-runtime";  -> "../react-18.3.1/esm/jsx-runtime.js"
+  import * as h from "react-dom";                                -> "../react-18.3.1/esm/react-dom.js"
+  import { createPortal as g, flushSync as _ } from "react-dom"; -> "../react-18.3.1/esm/react-dom.js"
+  import { createRoot as v } from "react-dom/client";            -> "../react-18.3.1/esm/react-dom-client.js"
+
+  sha256 before ada124320036617b875b0c463a304bfde8dce75c6dc5103dae6973959f9b0022
+  sha256 after  654fea6a70506af7fa115cabff30d37dee1635baea92b82a09000eaa2dded41d
+
+The package also ships dist/assets/Inter.ttf. It is not copied: neither style.css nor the script refers to it, and the
+admin sets the editor's fonts to its own (var(--font), Libre Franklin) in admin/css/blog.css.
+The script's only dynamic import() is Pintura's image editor, used only when a pinturaConfig is given (it is not).
+
+Every big .js and .css has a .gz copy (gzip -9), which the server sends with Content-Encoding: gzip.
