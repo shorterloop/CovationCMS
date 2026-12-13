@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Covation Labs CMS (a Shorter Loop company): edit a static website at /admin, publish it as plain files.
 
-    python3 cms/server.py                      start (sets the site up from the template on first run)
+    python3 cms/server.py                      start (first run: a blank starter page; upload a theme in the admin)
     python3 cms/server.py adduser NAME|EMAIL   add an admin with a password (or reset one)
     python3 cms/server.py --host 0.0.0.0 --port 8765 --no-browser      on a server
 
@@ -772,20 +772,49 @@ def use_theme(theme_id, user):
 
 PURGE_RECORDS = ('design/themekit', 'perf/', 'seo/pagespeed', 'theme-meta/')   # records about the old template only
 BLANK_PAGE = """<!doctype html>
-<html lang="en">
-<head>
+<html lang="{lang}"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{name}</title>
+<meta name="description" content="">
+<link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<main>
-<h1>{name}</h1>
-<p>This site is empty. Upload a template in the admin under Themes.</p>
+<header data-part="header"><div class="wrap"><a class="brand" href="/">{name}</a></div></header>
+<main id="main">
+<section class="wrap">
+  <h1>{name}</h1>
+  <p>This is your first page. Open it in the admin to start building your site, or upload a theme.</p>
+</section>
 </main>
+<footer data-part="footer"><div class="wrap"><p>&copy; {name}</p></div></footer>
 </body>
 </html>
 """
+
+BLANK_CSS = """*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2433; background: #fff; }
+.wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+header, footer { padding: 20px 0; }
+header { border-bottom: 1px solid #e6e8ee; }
+footer { border-top: 1px solid #e6e8ee; color: #667085; font-size: 14px; }
+.brand { font-weight: 700; color: inherit; text-decoration: none; }
+main .wrap { padding-top: 64px; padding-bottom: 64px; }
+h1 { font-size: 40px; line-height: 1.15; margin: 0 0 16px; }
+a { color: #3b5bdb; }
+"""
+
+
+def write_blank_site():
+    """The starter site when there is no theme: one page with a header and footer (shared parts) and a small
+    stylesheet. Files already there are kept."""
+    SITE.mkdir(parents=True, exist_ok=True)
+    s = settings()
+    if not (SITE / 'index.html').exists():
+        (SITE / 'index.html').write_text(BLANK_PAGE.format(name=html.escape(s.get('siteName') or 'My website'),
+                                                           lang=html.escape(s.get('language') or 'en')), encoding='utf-8')
+    if not (SITE / 'styles.css').exists():
+        (SITE / 'styles.css').write_text(BLANK_CSS, encoding='utf-8')
 
 
 def can_purge(login):
@@ -857,8 +886,7 @@ def purge(login, media=False, live=False):
         if held.exists():
             shutil.copytree(held, SITE, dirs_exist_ok=True)
             shutil.rmtree(held, ignore_errors=True)
-        if not (SITE / 'index.html').exists():
-            (SITE / 'index.html').write_text(BLANK_PAGE.format(name=html.escape(settings().get('siteName') or 'New site')), encoding='utf-8')
+        write_blank_site()
         for name in ('history', 'trash', 'parts', 'perf') + (('media-history', 'media-originals') if media else ()):
             wipe(DATA / name, keep_folder=False)
         for key in store.keys(''):
@@ -903,14 +931,23 @@ def read_template(d):
 
 
 def init_site(template=None):
-    """Create site/ from a template (first run)."""
+    """Create site/ (first run): from a theme when one is installed or named, else one blank starter page.
+    No theme ships with the CMS: upload one in the admin (Themes) to start from it."""
     names = [t['id'] for t in all_themes()]
-    name = template or (names[0] if names else None)
-    d = template_dir(name)
-    if not d or not (d / 'site').is_dir():
-        sys.exit(f'No template called {name!r}. Templates: {", ".join(names) or "none"}')
     if SITE.exists() and any(SITE.iterdir()):
         sys.exit('site/ already has files. Move them away first.')
+    name = template or (names[0] if names else None)
+    if not name:
+        write_blank_site()
+        s = load_json(DATA / 'settings.json', {})
+        s.pop('template', None)
+        save_json(DATA / 'settings.json', s)
+        seed_parts(reset=True)
+        print('Set up site/ with a blank starter page.')
+        return
+    d = template_dir(name)
+    if not d or not (d / 'site').is_dir():
+        sys.exit(f'No theme called {name!r}. Themes: {", ".join(names) or "none"}')
     shutil.copytree(d / 'site', SITE, dirs_exist_ok=True)
     s = load_json(DATA / 'settings.json', {})
     s['template'] = d.name
