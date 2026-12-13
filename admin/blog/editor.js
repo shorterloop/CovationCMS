@@ -84,8 +84,11 @@ export async function openEditor(coll, id, onClose = () => {}) {
   const setFocus = on => { el.classList.toggle('be--focus', on); if (on) setSide(false); };
   let def = null;
   if (coll === 'glossary') {
-    def = richEditor({ html: item.definition, placeholder: 'A short definition', onChange: () => touch(), minHeight: 70 });
-    def.el.classList.add('rte--small');
+    // The same writing editor as the body (Koenig), compact; people who can only read it get the simple editor.
+    def = canEdit
+      ? writingEditor({ html: item.definition, placeholder: 'A short definition', onChange: () => touch(), checkGrammar: false })
+      : richEditor({ html: item.definition, placeholder: 'A short definition', onChange: () => touch(), minHeight: 70 });
+    def.el.classList.add(canEdit ? 'kg--small' : 'rte--small');
     $('.be__def').append(def.el);
   }
   title.value = item.title || '';
@@ -500,6 +503,7 @@ export async function openEditor(coll, id, onClose = () => {}) {
     removeEventListener('popstate', onNav);
     document.removeEventListener('keydown', keys, true);
     if (body.destroy) body.destroy();
+    if (def && def.destroy) def.destroy();
     el.remove();
     document.body.classList.remove('be-open');
   }
