@@ -12,7 +12,7 @@ It needs only Python 3.9 or newer. There is nothing to install and no build step
 python3 cms/server.py
 ```
 
-The first run creates the site from the built-in template and opens `http://localhost:8765/admin`, where setup walks you through:
+The first run creates a blank starter page (no theme ships with the CMS: upload one under Themes) and opens `http://localhost:8765/admin`, where setup walks you through:
 
 1. **Language.** The language the site is written in. Every page gets it as `<html lang>`.
 2. **Before getting started.** What you need: a MySQL database name (it doesn't have to exist yet), a MySQL username and password, and where MySQL runs.
@@ -49,7 +49,6 @@ The live site is served at `http://localhost:8765/`.
 | MySQL tables `cms_options`, `cms_users`, `cms_secrets`, `cms_documents`, `cms_activity`, `cms_password_reset` | Settings (one row each), people, saved keys (encrypted), every other record (blog posts, forms, parts, design, SEO, the admin logo…), the activity log, and an empty table for resetting a forgotten password |
 | `cms-data/` | Page history, trash, environment snapshots, uploaded themes and shared parts (files, not records) |
 | `cms-data/config.json` | Server settings. They can only be changed on the server, never through the web. |
-| `cms/templates/` | Built-in templates |
 
 Back up `site/`, `cms-data/`, `cms-config.py` and the database. `published/` can always be made again by publishing.
 

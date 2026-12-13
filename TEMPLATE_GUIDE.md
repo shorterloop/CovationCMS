@@ -166,4 +166,4 @@ description: Three plans side by side
 - [ ] Every layout has `{{title}}` in the `<title>`, and `{{description}}`.
 - [ ] Uploading the zip gives no warnings in the import report.
 
-The built-in Shorter Loop template in `cms/templates/shorterloop/` is a working example of all of the above.
+No template ships with the CMS. A zip laid out as above (`template.json`, `site/`, `layouts/`, `blocks/`) is a complete example once uploaded under Themes.
