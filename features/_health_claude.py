@@ -90,9 +90,10 @@ def _prompt(batch, pages, fact, by_page, site_text, first, names):
                     f'{"yes" if p.get("in_sitemap") else "no"}; noindex: {"yes" if p.get("noindex") else "no"}{live}\n'
                     'Measured facts on this page:\n' + ('\n'.join(f'{fid}: {_fact_text(fact[fid])}' for fid in fids) or 'none') + '\n</page>')
     cats = ' | '.join(CATS)
-    return (f'{F.DATA_RULES}\n\nYou audit a website for its owner, who is not technical. Judge it with the attached skills: {", ".join(names)} '
-            '(seo, with its sub-skills in sub/, for search, content, structured data, images, sitemaps and answer engines; ui-ux-pro-max for UI/UX; '
-            'mobile-app-ui-design for how it works on a phone). The evidence below was collected by a crawler: page text and measured facts. '
+    from . import _ai_skills as S
+    roles = '; '.join(f'{n} for {S.SKILL_ROLES[n]}' if n in S.SKILL_ROLES else n for n in names)
+    return (f'{F.DATA_RULES}\n\nYou audit a website for its owner, who is not technical. Judge it with the attached skills: '
+            f'{roles}. The evidence below was collected by a crawler: page text and measured facts. '
             'Report the problems that matter most, ranked by how much they hurt visitors and search. Merge facts that are one problem into one finding.\n\n'
             + '\n\n'.join(rows) +
             '\n\nAnswer with one JSON object and nothing else: {"findings": [...]}, at most 30 findings, each '
@@ -162,7 +163,7 @@ def review(res, facts, pages, targets, live_info, psi, settings, progress, cance
     ok, why, _ = gate()
     if not ok:
         raise ValueError(why)
-    names = S.TASKS[TASK][0]
+    names = S.audit_skills()
     fact, by_page, site_text = evidence(res, facts, pages, targets, live_info, psi, settings)
     order = (['/'] if '/' in targets else []) + [u for u in targets if u != '/' and u in pages]
     order = [u for u in order if u in pages]

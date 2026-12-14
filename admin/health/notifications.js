@@ -49,7 +49,10 @@ export async function notificationsTab(body, ctx) {
         <div class="hl-radios">${[['off', 'Off'], ['weekly', 'Every week'], ['monthly', 'Every month']].map(([v, l]) => `<label class="check"><input type="radio" name="schedule" value="${v}"${s.schedule === v ? ' checked' : ''}> ${l}</label>`).join('')}</div>
         <span class="hint">Published pages are always checked right after they go live.</span></fieldset>
       <fieldset class="hl-fieldset"><legend>Claude review</legend>
-        <span class="hint">Every audit is Claude reviewing the evidence the crawler collects, with three skills: seo, ui-ux-pro-max and mobile-app-ui-design; only its findings are reported. Scheduled and after-publish audits run only while a Claude key is saved and the skills are installed. ${d.claude && !d.claude.ok ? esc(d.claude.reason) : 'Each audit uses AI credits and code-execution time.'}</span></fieldset>
+        <span class="hint">Every audit is Claude reviewing the evidence the crawler collects, with every skill that judges a website: seo, ui-ux-pro-max and mobile-app-ui-design, plus Impeccable, Taste, Unslop, GEO optimizer and the E-E-A-T content audit when they are installed (up to 8 at a time); only its findings are reported. Scheduled and after-publish audits run only while a Claude key is saved and the skills are installed. ${d.claude && !d.claude.ok ? esc(d.claude.reason) : 'Each audit uses AI credits and code-execution time.'}</span></fieldset>
+      <fieldset class="hl-fieldset"><legend>SE Ranking data</legend>
+        <label class="check"><input type="checkbox" name="seRanking"${s.seRanking ? ' checked' : ''}> Also run the SE Ranking technical audit after each full audit</label>
+        <span class="hint">${d.seRanking ? 'It runs as an SEO skill with live SE Ranking data, linked from the audit report, and uses SE Ranking credits each time.' : 'SE Ranking is not connected. <a href="/admin/seoskills/connections">Connect it in SEO skills</a> first.'}</span></fieldset>
       <fieldset class="hl-fieldset"><legend>Email reports</legend>
         ${d.mail ? '' : '<p class="notice notice-warn">Email is not set up. Add an email provider in Settings › Advanced › Keys and connections.</p>'}
         <div class="field"><label for="hs-to">Send to</label><input class="input" id="hs-to" name="recipients" type="text" autocomplete="off" placeholder="you@example.com, team@example.com"><span class="hint">Separate addresses with commas. Up to 20.</span></div>
@@ -70,7 +73,7 @@ export async function notificationsTab(body, ctx) {
     btn.disabled = true;
     try {
       const out = await api('health/settings', { method: 'POST', json: {
-        schedule: f.schedule.value,
+        schedule: f.schedule.value, seRanking: f.seRanking.checked,
         email: { recipients: f.recipients.value, mode: f.mode.value, summary: f.summary.value, fixAlerts: f.fixAlerts.checked, submissionAlerts: f.submissionAlerts.checked },
       } });
       d.settings = out;

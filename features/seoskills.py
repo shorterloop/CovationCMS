@@ -18,6 +18,12 @@ health fix plan, reviewed with diffs and previews, applied with a saved version,
 (steps and code from Claude, a link to the page in the editor, marked fixed or ignored). Exports: the report as Markdown,
 HTML or PDF, every file, the findings as CSV, everything as a ZIP.
 
+Every finished run has a next step (features/_seo_act.py): Fix N problems, or Turn into fixes and drafts, which files a
+report's recommendations as findings, blog drafts Claude writes, and tasks outside the site. Runs repeat weekly or monthly,
+are compared with the previous run, and SEO skills › Tracking keeps rankings, traffic and links over time
+(features/_seo_track.py). Rankings (features/_seo_ranks.py), Keywords (features/_seo_explore.py), AI search
+(features/_seo_aivis.py) and Reports (features/_seo_client.py) cover the rest of what Semrush and Ahrefs sell.
+
 Storage: 'seoskills/runs' (the list), 'seoskills/run/<id>' (one run, its findings and file list), 'seoskills/file/<id>/<n>'
 (one file's text). The SE Ranking key is a secret (store.set_secret), never sent to the browser or to Claude.
 """
@@ -39,6 +45,14 @@ from . import _markdown as MD
 from . import _seo_catalog as CAT
 from . import _seo_page as PG
 from . import _seranking as SR
+from . import _seo_act as ACT
+from . import _seo_track as T
+from . import _seo_ranks as RK
+from . import _seo_explore as KX
+from . import _seo_aivis as AV
+from . import _seo_client as CR
+
+KITS = {RK.SKILL: RK, KX.SKILL: KX, AV.SKILL: AV}      # runs that report structured data: TOOL, prompt, parse, noted, done
 
 CTX = None
 PERMS = {'seoskills.run': 'Run SEO skills (uses Claude and SE Ranking credits)',
@@ -75,6 +89,10 @@ def on_start(ctx):
                     run.update(status='failed', error='The server restarted during the run.', finished=_now())
                     _put(RUN + r['id'], run)
                     _index(run)
+    import sys
+    CR._S = sys.modules[__name__]
+    T.EXTRA_TICKS[:] = [RK.tick, AV.tick, CR.tick]
+    T.start_loop(sys.modules[__name__])     # schedules, tracking, rank and AI checks, monthly reports
 
 
 def _get(k, d=None):
@@ -92,6 +110,11 @@ def _now():
 
 def conf():
     return {**DEFAULTS, **(_get(SETTINGS, {}) or {})}
+
+
+def _self():
+    import sys
+    return sys.modules[__name__]
 
 
 # ---------------------------------------------------------------- the site and its own pages
@@ -179,6 +202,8 @@ def catalogue():
     s = AS.state()
     out = []
     for n, m in CAT.SKILLS.items():
+        if m.get('hidden'):
+            continue
         r = s['skills'].get(n) or {}
         out.append({'id': n, **{k: m.get(k) for k in ('group', 'title', 'summary', 'needs', 'fields', 'modes', 'with')},
                     'fixes': bool(m.get('fixes')), 'writes': bool(m.get('writes')),
@@ -191,7 +216,7 @@ def overview(login):
     rows = (_get(RUNS, []) or [])[:50]
     return {'groups': [{'id': g, 'title': t, 'summary': d} for g, t, d in CAT.GROUPS], 'skills': catalogue(),
             'fields': {'labels': CAT.FIELD_LABELS, 'hints': CAT.FIELD_HINTS}, 'connections': connections(), 'runs': rows,
-            'site': {'domain': site_domain(), 'hosts': sorted(site_hosts())}, 'settings': conf(),
+            'site': {'domain': site_domain(), 'hosts': sorted(site_hosts())}, 'settings': conf(), 'schedules': T.schedules(_self()),
             'skillsState': {k: AS.state().get(k) for k in ('status', 'running', 'error', 'lastSync')},
             'can': {'run': CTX.can(login, 'seoskills.run'), 'manage': CTX.can(login, 'seoskills.manage'), 'fix': CTX.can(login, 'health.fix')}}
 
@@ -203,6 +228,11 @@ def _index(run):
     row['files'] = len(run.get('files') or [])
     row['findings'] = len(run.get('findings') or [])
     row['open'] = sum(1 for f in run.get('findings') or [] if f.get('status') == 'open')
+    row['fixable'] = sum(1 for f in run.get('findings') or [] if f.get('status') == 'open' and f.get('page'))
+    row['acted'] = bool(run.get('acted'))
+    row['drafts'] = sum(1 for d in run.get('drafts') or [] if d.get('status') in ('proposed', 'failed'))
+    row['tasks'] = sum(1 for t in run.get('tasks') or [] if t.get('status') == 'open')
+    row['schedule'] = run.get('schedule') or ''
     with _lock:
         idx = _get(RUNS, []) or []
         for i, r in enumerate(idx):
@@ -227,7 +257,7 @@ def _clean_inputs(skill, b):
         v = b.get(f)
         if isinstance(v, list):
             v = '\n'.join(str(x) for x in v)
-        v = str(v or '').strip()[:4000 if f == 'notes' else 1500]
+        v = str(v or '').strip()[:4000 if f in ('notes', 'keywords') else 1500]
         if f == 'country':
             v = (v or conf()['country']).lower()[:2]
         if f == 'domain' and not v:
@@ -253,21 +283,29 @@ def start(login, b):
     if skill not in CAT.SKILLS:
         raise ValueError('No such skill')
     m = CAT.SKILLS[skill]
+    if m.get('direct'):                         # computed here from Search Console: no Claude, no SE Ranking credits
+        if not T.google_connected():
+            raise ValueError('Connect Search Console in Website health › Connections first.')
+        rid = secrets.token_hex(6)
+        run = {'id': rid, 'skill': skill, 'title': m['title'], 'status': 'running', 'time': _now(), 'by': login, 'inputs': {},
+               'target': site_domain(), 'files': [], 'findings': [], 'log': [], 'stage': 'Reading Search Console', 'seCalls': 0, 'fetches': 0,
+               'skills': [], 'schedule': str(b.get('schedule') or '')[:12]}
+        _put(RUN + rid, run)
+        _index(run)
+        job = CTX.jobs.start(m['title'], lambda j: T.opportunities_job(_self(), rid, j), login)
+        run['job'] = job.id
+        return run
     from . import ai
     if not ai.configured():
         raise ValueError('Add your Claude key in Settings › Advanced first.')
     if 'seranking' in m['needs'] and not SR.connected():
         raise ValueError('This skill needs SE Ranking data. Connect SE Ranking in SEO skills › Connections first.')
-    names = [skill] + [n for n in m.get('with') or [] if n in AS.SKILL_NAMES]
+    names = list(m['attach']) if m.get('attach') else [skill] + [n for n in m.get('with') or [] if n in AS.SKILL_NAMES]
     ok, why = AS.ready('skill', names[:AS.MAX_SKILLS])
     if not ok:
         raise ValueError(why)
     inputs = _clean_inputs(skill, b.get('inputs') or b)
     allow_writes = bool(b.get('allowWrites')) and bool(m.get('writes'))
-    with _lock:
-        running = [r for r in _get(RUNS, []) or [] if r.get('status') == 'running']
-        if len(running) >= RUNNING_MAX:
-            raise ValueError('Two skills are running already. Wait for one to finish.')
     limited = ai.allow(f'seoskills:{login}')
     if limited:
         raise ValueError(limited)
@@ -275,9 +313,13 @@ def start(login, b):
     target = inputs.get('url') or inputs.get('domain') or inputs.get('keywords', '').split('\n')[0] or inputs.get('brand') or ''
     run = {'id': rid, 'skill': skill, 'title': m['title'], 'status': 'running', 'time': _now(), 'by': login, 'inputs': inputs,
            'target': target[:200], 'allowWrites': allow_writes, 'files': [], 'findings': [], 'log': [], 'stage': 'Starting',
-           'seCalls': 0, 'fetches': 0, 'skills': names[:AS.MAX_SKILLS]}
-    _put(RUN + rid, run)
-    _index(run)
+           'seCalls': 0, 'fetches': 0, 'skills': names[:AS.MAX_SKILLS], 'schedule': str(b.get('schedule') or '')[:12]}
+    with _lock:                # the check and the record together, so the schedule loop and a click cannot both pass it
+        running = [r for r in _get(RUNS, []) or [] if r.get('status') == 'running']
+        if len(running) >= RUNNING_MAX:
+            raise ValueError('Two skills are running already. Wait for one to finish.')
+        _put(RUN + rid, run)
+        _index(run)
     ev = threading.Event()
     _cancel[rid] = ev
     job = CTX.jobs.start(f'SEO skill: {m["title"]}', lambda j: _run(rid, j, ev), login)
@@ -297,6 +339,9 @@ class Runner:
         self.results = {}                        # result id -> parsed answer (rtk_more)
         self.files = {}                          # path -> text
         self.findings = []
+        self.metrics = None                      # a tracking check's numbers (report_metrics)
+        self.data = None                         # what a KITS run reports (report_ranks, report_keywords, report_ai_visibility)
+        self.kit = KITS.get(run['skill'])
         self.lock = threading.Lock()
 
     def note(self, line):
@@ -329,6 +374,10 @@ class Runner:
                  'autofix': {'type': 'boolean', 'description': 'True when changing this page\'s HTML fixes it (tags, attributes, text, JSON-LD); false when it needs new content, a decision or work outside the page'}},
                  'required': ['title', 'severity', 'category', 'problem', 'fix']}}}, 'required': ['findings']}},
         ]
+        if self.run['skill'] == T.MONITOR:
+            out.append(T.METRICS_TOOL)
+        if self.kit:
+            out.append(self.kit.TOOL)
         try:
             from . import webmaster
             from . import _webmaster_google as G
@@ -347,6 +396,11 @@ class Runner:
                 for p in (AS.ROOT / n).rglob('*.md'):
                     wanted |= set(re.findall(r'\b((?:DATA|PROJECT)_[A-Za-z]+)\b', p.read_text(encoding='utf-8', errors='ignore')))
             wanted.add('DATA_getSubscription')
+            m = CAT.SKILLS[self.run['skill']]
+            if m.get('attach') and m.get('tools'):       # a CMS check: only the tools it names, not every one the attached skill mentions
+                wanted = set(m['tools']) | {'DATA_getSubscription'}
+            else:
+                wanted |= set(m.get('tools') or [])
             try:
                 self.se = SR.Session()
                 listed = self.se.tools()
@@ -378,6 +432,17 @@ class Runner:
             return self.save(args)
         if name == 'report_findings':
             return self.report(args)
+        if name == 'report_metrics' and self.run['skill'] == T.MONITOR:
+            with self.lock:
+                self.metrics = T.metrics_from(args if isinstance(args, dict) else {})
+            self.note(f'{len(self.metrics["keywords"])} keywords tracked')
+            return 'Recorded.', False
+        if self.kit and name == self.kit.TOOL['name']:
+            data = self.kit.parse(args if isinstance(args, dict) else {})
+            with self.lock:
+                self.data = data
+            self.note(self.kit.noted(data))
+            return 'Recorded.', False
         if name == 'site_pages':
             self.note('Listing this site\'s pages')
             return json.dumps(site_pages(), ensure_ascii=False, separators=(',', ':'))[:SR.RESULT_CHARS], False
@@ -491,24 +556,7 @@ class Runner:
         return f'Saved {path} ({len(content)} characters).', False
 
     def report(self, args):
-        items = args.get('findings') if isinstance(args.get('findings'), list) else []
-        out = []
-        for f in items[:MAX_FINDINGS]:
-            if not isinstance(f, dict):
-                continue
-            title = re.sub(r'\s+', ' ', str(f.get('title') or '')).strip()[:160]
-            if not title:
-                continue
-            page_in = str(f.get('page') or '').strip()
-            path = own_path(page_in) if page_in else ''
-            if page_in and path is None:
-                if re.match(r'^https?://', page_in):
-                    continue                          # another site's page: not a finding for this site
-                path = '/' + page_in.lstrip('/')
-            out.append({'id': 'f' + secrets.token_hex(4), 'title': title, 'severity': f.get('severity') if f.get('severity') in SEV else 'medium',
-                        'category': f.get('category') if f.get('category') in CATS else 'seo', 'page': path or '',
-                        'problem': str(f.get('problem') or '')[:1200], 'fix': str(f.get('fix') or '')[:1500],
-                        'evidence': str(f.get('evidence') or '')[:800], 'autofix': bool(f.get('autofix')) and bool(path), 'status': 'open'})
+        out = ACT.normalize_findings(_self(), args.get('findings'))
         with self.lock:
             self.findings = out
         self.note(f'{len(out)} finding{"s" if len(out) != 1 else ""} on this site')
@@ -546,6 +594,10 @@ def _system(runner):
 
 
 def _prompt(run):
+    if run['skill'] == T.MONITOR:
+        return T.monitor_prompt(_self(), run)
+    if run['skill'] in KITS:
+        return KITS[run['skill']].prompt(_self(), run)
     lines = [f'Run the skill {run["skill"]} now.', '', 'Inputs from the owner:']
     for k, v in run['inputs'].items():
         lines.append(f'- {CAT.FIELD_LABELS.get(k, k)}: ' + v.replace('\n', '; '))
@@ -613,6 +665,18 @@ def _run(rid, job, ev):
         _put(FILE + rid + '/' + str(i), content)
         run['files'].append({'n': i, 'path': path, 'bytes': len(content.encode('utf-8'))})
     run['main'] = main_file(run)
+    if run['status'] == 'done':
+        try:
+            if run['skill'] == T.MONITOR and r.metrics:
+                T.snapshot(_self(), run, r.metrics)
+            if r.kit and r.data is None:
+                run['status'], run['error'] = 'failed', 'Claude finished without reporting the numbers, so nothing was saved. Try again.'
+            elif r.kit:
+                r.kit.done(_self(), run, r.data)
+            run['compare'] = T.compare(_self(), run)
+        except Exception:
+            import traceback
+            traceback.print_exc()
     _put(RUN + rid, run)
     _index(run)
     try:
@@ -1012,6 +1076,8 @@ def get_run(h, login):
     except ValueError as e:
         return h.fail(str(e), 404)
     run['mainHtml'] = MD.to_html(file_text(run, run['main'])[1]) if run.get('main') and run.get('status') != 'running' else ''
+    sc = T.schedule_for(_self(), run['skill'], run.get('inputs') or {})
+    run['repeat'] = {'every': sc['every'], 'next': sc['next'], 'error': sc.get('error') or ''} if sc else {'every': 'off'}
     h.json(run)
 
 
@@ -1104,6 +1170,226 @@ def post_finding(h, login):
         h.fail(str(e), 400)
 
 
+def post_act(h, login):
+    rid = str(h.body_json().get('run') or '')
+    try:
+        run = load(rid)
+    except ValueError as e:
+        return h.fail(str(e), 404)
+    if run.get('status') != 'done':
+        return h.fail('The run has not finished.')
+    from . import ai
+    j = CTX.jobs.get(run.get('acting') or '')
+    if j and j.state == 'running':
+        return h.json({'job': j.id})        # already reading this report: follow that job
+    limited = ai.allow(f'seoskills:{login}')
+    if limited:
+        return h.fail(limited, 429)
+    job = CTX.jobs.start(f'Turning {run["title"]} into fixes', lambda j: ACT.act_job(_self(), login, rid, j), login)
+    with _lock:
+        r = load(rid)
+        r['acting'] = job.id
+        _put(RUN + rid, r)
+    h.json({'job': job.id})
+
+
+def post_write(h, login):
+    b = h.body_json()
+    rid = str(b.get('run') or '')
+    ids = {str(x) for x in b.get('drafts') or []}
+    try:
+        run = load(rid)
+    except ValueError as e:
+        return h.fail(str(e), 404)
+    if not CTX.can(login, 'seoskills.run'):
+        return h.fail('Your role does not run SEO skills.', 403)
+    from . import ai
+    limited = ai.allow(f'seoskills:{login}')
+    if limited:
+        return h.fail(limited, 429)
+    try:
+        ids = ACT.claim_drafts(_self(), rid, ids)
+    except ValueError as e:
+        return h.fail(str(e))
+    job = CTX.jobs.start('Writing blog drafts from an SEO skill run', lambda j: ACT.write_job(_self(), login, rid, ids, j), login)
+    h.json({'job': job.id})
+
+
+def post_item(h, login):
+    b = h.body_json()
+    kind = 'drafts' if b.get('kind') == 'draft' else 'tasks'
+    try:
+        h.json(ACT.set_item(_self(), str(b.get('run') or ''), kind, str(b.get('id') or ''), str(b.get('status') or '')))
+    except ValueError as e:
+        h.fail(str(e), 400)
+
+
+def post_schedule(h, login):
+    b = h.body_json()
+    try:
+        if b.get('stop'):
+            T.stop_schedule(_self(), str(b['stop']))
+            return h.json({'ok': True, 'schedules': T.schedules(_self())})
+        run = load(str(b.get('run') or ''))
+        h.json({'repeat': T.set_schedule(_self(), login, run['skill'], run.get('inputs') or {}, str(b.get('every') or 'off')) or {'every': 'off'}})
+    except ValueError as e:
+        h.fail(str(e), 400)
+
+
+def get_tracking(h, login):
+    out = T.tracking_view(_self())
+    out['connections'] = connections()
+    out['site'] = site_domain()
+    out['can'] = {'manage': CTX.can(login, 'seoskills.manage'), 'run': CTX.can(login, 'seoskills.run'), 'fix': CTX.can(login, 'health.fix')}
+    h.json(out)
+
+
+def post_tracking(h, login):
+    b = h.body_json()
+    try:
+        t = T.save_track(_self(), login, b)
+        run = T.start_monitor(_self(), login) if b.get('check') else None
+    except ValueError as e:
+        return h.fail(str(e), 400)
+    h.json({'track': t, 'run': run['id'] if run else ''})
+
+
+def post_tracking_check(h, login):
+    try:
+        run = T.start_monitor(_self(), login)
+    except ValueError as e:
+        return h.fail(str(e), 400)
+    h.json({'run': run['id']})
+
+
+def _can(login):
+    return {'manage': CTX.can(login, 'seoskills.manage'), 'run': CTX.can(login, 'seoskills.run'), 'fix': CTX.can(login, 'health.fix'),
+            'write': CTX.can(login, 'blog.write')}
+
+
+def _answer(h, fn, *a):
+    try:
+        return h.json(fn(*a))
+    except ValueError as e:
+        return h.fail(str(e), 400)
+
+
+def get_rankings(h, login):
+    h.json({**RK.view(_self()), 'connections': connections(), 'site': site_domain(), 'can': _can(login)})
+
+
+def post_rankings(h, login):
+    b = h.body_json()
+
+    def go():
+        c = RK.save(_self(), login, b)
+        return {'conf': c, 'run': RK.start(_self(), login)['id'] if b.get('check') else ''}
+    _answer(h, go)
+
+
+def post_rankings_check(h, login):
+    _answer(h, lambda: {'run': RK.start(_self(), login)['id']})
+
+
+def get_ai(h, login):
+    h.json({**AV.view(_self()), 'connections': connections(), 'site': site_domain(), 'can': _can(login)})
+
+
+def post_ai(h, login):
+    b = h.body_json()
+
+    def go():
+        c = AV.save(_self(), login, b)
+        return {'conf': c, 'run': AV.start(_self(), login)['id'] if b.get('check') else ''}
+    _answer(h, go)
+
+
+def post_ai_check(h, login):
+    _answer(h, lambda: {'run': AV.start(_self(), login)['id']})
+
+
+def post_ai_drafts(h, login):
+    b = h.body_json()
+    _answer(h, lambda: {'drafts': AV.add_drafts(_self(), str(b.get('run') or ''), [str(x) for x in b.get('gaps') or []][:20])})
+
+
+def get_explore(h, login):
+    rows = [r for r in _get(RUNS, []) or [] if r.get('skill') == KX.SKILL][:30]
+    h.json({'runs': rows, 'connections': connections(), 'country': conf()['country'], 'track': T.track(_self()).get('keywords') or [], 'can': _can(login)})
+
+
+def post_explore_drafts(h, login):
+    b = h.body_json()
+    _answer(h, lambda: {'drafts': KX.add_drafts(_self(), str(b.get('run') or ''), [str(x) for x in b.get('keywords') or []][:20])})
+
+
+def post_tracking_keywords(h, login):
+    """Add keywords to the tracked list (from the keyword explorer)."""
+    add = T._lines(h.body_json().get('add'), T.MAX_KEYWORDS)
+    with _lock:
+        t = T.track(_self())
+        if not t.get('domain'):
+            return h.fail('Set up tracking first: SEO skills › Tracking.')
+        have = {k.lower() for k in t.get('keywords') or []}
+        new = [k for k in add if k.lower() not in have]
+        room = T.MAX_KEYWORDS - len(t.get('keywords') or [])
+        if new and room <= 0:
+            return h.fail(f'Tracking holds {T.MAX_KEYWORDS} keywords. Remove some in Edit tracking first.')
+        t['keywords'] = (t.get('keywords') or []) + new[:room]
+        _put(T.TRACK, t)
+    h.json({'added': len(new[:room]), 'skipped': len(add) - len(new[:room]), 'keywords': len(t['keywords'])})
+
+
+def get_reports(h, login):
+    import mailer
+    c = CR.conf(_self())
+    can = _can(login)
+    if not can['manage']:
+        c = {k: v for k, v in c.items() if k not in ('emails', 'by')}
+    h.json({'conf': c, 'reports': CR.reports(_self()), 'email': mailer.status()['configured'], 'can': can, 'site': site_domain(),
+            'path': CR.PATH, 'sections': list(CR.SECTIONS)})
+
+
+def post_reports_settings(h, login):
+    _answer(h, lambda: {'conf': CR.save(_self(), login, h.body_json())})
+
+
+def post_reports_make(h, login):
+    send = bool(h.body_json().get('send'))
+    if send and not CTX.can(login, 'seoskills.manage'):
+        return h.fail('Only owners and admins email reports.', 403)
+    _answer(h, lambda: {'report': CR.make(_self(), login, send)})
+
+
+def get_reports_view(h, login):
+    q = h.query()
+    try:
+        row, body = CR.get(_self(), q.get('id', ''))
+    except ValueError as e:
+        return h.fail(str(e), 404)
+    csp = "default-src 'none'; style-src 'unsafe-inline'; img-src https: data: 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    if q.get('format') == 'pdf':
+        name = re.sub(r'[^a-z0-9]+', '-', row['title'].lower()).strip('-')[:80] + '.pdf'
+        return h.send(CR.pdf(_self(), row['id']), 'application/pdf', headers=[('Content-Disposition', f'attachment; filename="{name}"'), ('X-Content-Type-Options', 'nosniff')])
+    h.send(body['html'].encode('utf-8'), 'text/html; charset=utf-8', headers=[('Content-Security-Policy', csp), ('X-Content-Type-Options', 'nosniff'), ('Cache-Control', 'no-store')])
+
+
+def post_reports_share(h, login):
+    b = h.body_json()
+    _answer(h, lambda: {'report': CR.share(_self(), str(b.get('id') or ''), bool(b.get('on')))})
+
+
+def post_reports_send(h, login):
+    _answer(h, lambda: {'report': CR.email(_self(), str(h.body_json().get('id') or ''))})
+
+
+def post_reports_delete(h, login):
+    def go():
+        CR.remove(_self(), str(h.body_json().get('id') or ''))
+        return {'ok': True}
+    _answer(h, go)
+
+
 ROUTES = {
     ('GET', 'seoskills'): ('seoskills.run', get_overview),
     ('POST', 'seoskills/connect'): ('seoskills.manage', post_connect),
@@ -1119,4 +1405,29 @@ ROUTES = {
     ('POST', 'seoskills/fix'): ('health.fix', post_fix),
     ('POST', 'seoskills/suggest'): ('seoskills.run', post_suggest),
     ('POST', 'seoskills/finding'): ('seoskills.run', post_finding),
+    ('POST', 'seoskills/act'): ('seoskills.run', post_act),
+    ('POST', 'seoskills/write'): ('blog.write', post_write),
+    ('POST', 'seoskills/item'): ('seoskills.run', post_item),
+    ('POST', 'seoskills/schedule'): ('seoskills.run', post_schedule),
+    ('GET', 'seoskills/tracking'): ('seoskills.run', get_tracking),
+    ('POST', 'seoskills/tracking'): ('seoskills.manage', post_tracking),
+    ('POST', 'seoskills/tracking/check'): ('seoskills.run', post_tracking_check),
+    ('POST', 'seoskills/tracking/keywords'): ('seoskills.manage', post_tracking_keywords),
+    ('GET', 'seoskills/rankings'): ('seoskills.run', get_rankings),
+    ('POST', 'seoskills/rankings'): ('seoskills.manage', post_rankings),
+    ('POST', 'seoskills/rankings/check'): ('seoskills.run', post_rankings_check),
+    ('GET', 'seoskills/ai'): ('seoskills.run', get_ai),
+    ('POST', 'seoskills/ai'): ('seoskills.manage', post_ai),
+    ('POST', 'seoskills/ai/check'): ('seoskills.run', post_ai_check),
+    ('POST', 'seoskills/ai/drafts'): ('seoskills.run', post_ai_drafts),
+    ('GET', 'seoskills/explore'): ('seoskills.run', get_explore),
+    ('POST', 'seoskills/explore/drafts'): ('seoskills.run', post_explore_drafts),
+    ('GET', 'seoskills/reports'): ('seoskills.run', get_reports),
+    ('POST', 'seoskills/reports/settings'): ('seoskills.manage', post_reports_settings),
+    ('POST', 'seoskills/reports/make'): ('seoskills.run', post_reports_make),
+    ('GET', 'seoskills/reports/view'): ('seoskills.run', get_reports_view),
+    ('POST', 'seoskills/reports/share'): ('seoskills.manage', post_reports_share),
+    ('POST', 'seoskills/reports/send'): ('seoskills.manage', post_reports_send),
+    ('POST', 'seoskills/reports/delete'): ('seoskills.manage', post_reports_delete),
 }
+PUBLIC = {('GET', CR.PATH): CR.public}       # a shared client report: /_seo/report?t=<token>
