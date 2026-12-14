@@ -15,7 +15,7 @@ const GROUPS = {
 
 export async function integrationsCards() {
   const data = await api('integrations');
-  const out = [];
+  const out = [await import('./media/storage.js').then(m => m.storageCard(), () => h('<div hidden></div>'))];
   for (const [group, info] of Object.entries(GROUPS)) {
     const keys = data.keys.filter(k => k.group === group);
     if (!keys.length) continue;

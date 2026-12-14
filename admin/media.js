@@ -38,6 +38,7 @@ export function mediaView(container, { pick = false, kind = '', onPick } = {}) {
         <button class="btn btn-sm icon-btn" data-view="list" title="List" aria-label="List"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
       </div>
       <span class="ml__end"></span>
+      ${pick ? '' : '<button class="btn ml__storage" title="Where uploaded files go: this server or a storage bucket">Storage</button>'}
       ${pick ? '' : '<button class="btn ml__optimise" title="WebP settings and converting the site\'s JPEG and PNG pictures">Optimise pictures</button>'}
       <label class="btn btn-primary ml__upload"><input type="file" multiple accept="${ACCEPT}" hidden> Upload files</label>
     </div>
@@ -69,6 +70,13 @@ export function mediaView(container, { pick = false, kind = '', onPick } = {}) {
   container.querySelector('input[type=file]').addEventListener('change', e => { sendFiles([...e.target.files]); e.target.value = ''; });
   const opt = container.querySelector('.ml__optimise');
   if (opt) opt.onclick = () => import('./media/optimise.js').then(m => m.optimiseBox({ onChange: load })).catch(fail);
+  const stg = container.querySelector('.ml__storage');
+  if (stg) stg.onclick = () => import('./media/storage.js').then(async m => {
+    const info = await m.storageInfo(true);
+    if (info.canManage) return m.storageBox();
+    toast(info.mode === 'bucket' ? `Published pages load media from ${info.status.providerName}. An owner or admin can change this in Settings.`
+      : 'Files stay on this server. An owner or admin can move them to a storage bucket in Settings.');
+  }).catch(fail);
 
   let depth = 0;
   container.addEventListener('dragenter', e => { if (e.dataTransfer.types.includes('Files')) { depth++; container.classList.add('is-dropping'); } });
