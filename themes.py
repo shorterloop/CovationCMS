@@ -426,7 +426,7 @@ def convert(root, name, progress=None):
 
 def safe_extract(data, dest, progress=None):
     try:
-        z = zipfile.ZipFile(io.BytesIO(data))
+        z = zipfile.ZipFile(data if isinstance(data, pathlib.Path) else io.BytesIO(data))   # bytes, or a zip on disk
     except zipfile.BadZipFile:
         raise ValueError('That is not a zip file')
     infos = [i for i in z.infolist() if not i.is_dir()

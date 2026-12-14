@@ -692,10 +692,20 @@ async function themesPage(main) {
     progress.append(row);
     const bar = row.querySelector('.bar span'), note = row.querySelector('.hint');
     try {
-      const res = await upload('themes/upload?async=1&name=' + encodeURIComponent(file.name), file, p => {
+      // in parts of 32 MB: a proxy in front of the CMS (Cloudflare: 100 MB) refuses one big request
+      const PART = 32 * 1024 * 1024, parts = Math.max(1, Math.ceil(file.size / PART));
+      const shown = p => {
         bar.style.width = p * 50 + '%';            // sending is the first half, importing the second
         note.textContent = p >= 1 ? 'Uploaded. Importing…' : `Uploading ${Math.round(p * 100)}%`;
-      });
+      };
+      let id = '';
+      for (let i = 0; i < parts; i++) {
+        const blob = file.slice(i * PART, Math.min(file.size, (i + 1) * PART));
+        const r = await upload(`themes/upload/part?i=${i}${id ? '&upload=' + id : ''}`, blob, p => shown((i * PART + p * blob.size) / file.size));
+        id = r.upload;
+      }
+      shown(1);
+      const res = await api('themes/upload/done', { method: 'POST', json: { upload: id, name: file.name, size: file.size } });
       for (;;) {
         await new Promise(r => setTimeout(r, 400));
         const j = await api('jobs?id=' + encodeURIComponent(res.job));

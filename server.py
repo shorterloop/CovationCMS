@@ -2317,7 +2317,8 @@ class Handler(SimpleHTTPRequestHandler):
         ('GET', 'database'): 'settings.manage', ('POST', 'database/test'): 'settings.manage', ('POST', 'database/create'): 'settings.manage', ('POST', 'branding/logo'): 'settings.manage', ('POST', 'branding/logo/delete'): 'settings.manage', ('POST', 'database/connect'): 'settings.manage', ('GET', 'purge'): 'settings.manage', ('POST', 'purge'): 'settings.manage',
         ('GET', 'activity'): 'site.view', ('GET', 'activity/entry'): 'site.view', ('POST', 'activity/revert'): 'site.view',
         ('POST', 'parts/delete'): 'parts.manage',
-        ('POST', 'themes/upload'): 'themes.manage', ('POST', 'themes/use'): 'themes.manage', ('POST', 'themes/delete'): 'themes.manage',
+        ('POST', 'themes/upload'): 'themes.manage', ('POST', 'themes/upload/part'): 'themes.manage', ('POST', 'themes/upload/done'): 'themes.manage',
+        ('POST', 'themes/use'): 'themes.manage', ('POST', 'themes/delete'): 'themes.manage',
         ('POST', 'publish'): 'publish', ('POST', 'publish/promote'): 'promote', ('POST', 'publish/rollback'): 'promote.production',
         ('POST', 'discard'): 'pages.edit', ('POST', 'page'): 'pages.edit',
         ('POST', 'pages/new'): 'pages.manage', ('POST', 'pages/rename'): 'pages.manage', ('POST', 'pages/delete'): 'pages.manage',
@@ -2926,6 +2927,96 @@ class Handler(SimpleHTTPRequestHandler):
 
         def work(job):                          # the upload screen follows the job: unpacking, pages, parts, blocks
             theme_id, report = themes.install(data, name, THEMES, lambda msg, done=0, total=0: job.step(msg, done, total))
+            theme_meta(THEMES / theme_id)
+            job.step(f'Done: {len(report["pages"])} pages, {len(report["parts"])} shared parts, {report["blocks"]} blocks')
+            return {'id': theme_id, 'report': report}
+        self.json({'ok': True, 'job': jobs.start(f'Importing {name}', work, login).id})
+
+    # A big zip comes in parts: a proxy in front of the CMS (Cloudflare: 100 MB) refuses one large request. Each part is
+    # appended to a file of its own under cms-data/cache/uploads, and 'done' imports from that file, never all in memory.
+    UPLOAD_PART_MAX = 64 * 1024 * 1024
+
+    def _upload_file(self, login, upload_id):
+        if not re.fullmatch(r'[a-f0-9]{32}', upload_id or ''):
+            raise ValueError('Start the upload again')
+        d = DATA / 'cache' / 'uploads'
+        return d / f'{upload_id}.zip', d / f'{upload_id}.json'
+
+    def post_themes_upload_part(self, login):
+        q = self.query()
+        index = int(q.get('i') or 0)
+        n = int(self.headers.get('Content-Length') or 0)
+        if n <= 0 or n > self.UPLOAD_PART_MAX:
+            raise ValueError('Each part of the upload must be under 64 MB')
+        try:
+            self._upload_part(login, q, index, n)
+        except ValueError:
+            left = n                                      # read the refused part, so the browser gets the message
+            while left > 0:
+                got = self.rfile.read(min(left, 1 << 20))
+                if not got:
+                    break
+                left -= len(got)
+            raise
+
+    def _upload_part(self, login, q, index, n):
+        if index == 0:
+            upload_id = secrets.token_hex(16)
+            d = DATA / 'cache' / 'uploads'
+            d.mkdir(parents=True, exist_ok=True)
+            for old in d.glob('*'):                     # parts left by an upload that never finished
+                try:
+                    if time.time() - old.stat().st_mtime > 6 * 3600:
+                        old.unlink()
+                except OSError:
+                    pass
+            path, meta = self._upload_file(login, upload_id)
+            meta.write_text(json.dumps({'by': login, 'next': 0}), encoding='utf-8')
+            path.write_bytes(b'')
+        else:
+            upload_id = q.get('upload', '')
+            path, meta = self._upload_file(login, upload_id)
+        try:
+            m = json.loads(meta.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            raise ValueError('The upload expired. Start it again.')
+        if m.get('by') != login or m.get('next') != index:
+            raise ValueError('The parts arrived out of order. Start the upload again.')
+        if path.stat().st_size + n > themes.MAX_BYTES:
+            raise ValueError('The zip is larger than 800 MB')
+        left = n
+        with open(path, 'ab') as f:
+            while left:
+                chunk = self.rfile.read(min(left, 1 << 20))
+                if not chunk:
+                    raise ConnectionError('The connection dropped')
+                f.write(chunk)
+                left -= len(chunk)
+        m['next'] = index + 1
+        meta.write_text(json.dumps(m), encoding='utf-8')
+        self.json({'ok': True, 'upload': upload_id, 'received': path.stat().st_size})
+
+    def post_themes_upload_done(self, login):
+        b = self.body_json()
+        path, meta = self._upload_file(login, str(b.get('upload') or ''))
+        try:
+            m = json.loads(meta.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            raise ValueError('The upload expired. Start it again.')
+        if m.get('by') != login or not path.is_file():
+            raise ValueError('The upload expired. Start it again.')
+        if b.get('size') is not None and int(b['size']) != path.stat().st_size:
+            path.unlink(missing_ok=True)
+            meta.unlink(missing_ok=True)
+            raise ValueError('Part of the file did not arrive. Try again.')
+        meta.unlink(missing_ok=True)
+        name = re.sub(r'\.zip$', '', str(b.get('name') or '').strip(), flags=re.I) or 'Theme'
+
+        def work(job):
+            try:
+                theme_id, report = themes.install(path, name, THEMES, lambda msg, done=0, total=0: job.step(msg, done, total))
+            finally:
+                path.unlink(missing_ok=True)
             theme_meta(THEMES / theme_id)
             job.step(f'Done: {len(report["pages"])} pages, {len(report["parts"])} shared parts, {report["blocks"]} blocks')
             return {'id': theme_id, 'report': report}
