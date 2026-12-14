@@ -487,7 +487,7 @@ DOCS_ORIGIN = 'http://localhost:3000'
 |---|---|
 | `http://localhost:8765/` | The published site |
 | `http://localhost:8765/cms` | The admin |
-| `http://localhost:8765/preview` | The drafts. Opened on the computer the CMS runs on, no sign-in is needed; on a server, signed-in people only |
+| `http://localhost:8765/preview` | The drafts, after signing in (you come back to the preview) |
 | `http://localhost:8765/docs` | The docs, ready about 20 seconds after the server starts |
 
 When `DOCS_ORIGIN` is a local address and nothing answers there, the server runs `cms/devdocs.py` on that port and stops it when it stops. Its output goes to `cms-data/devdocs.log`. `devdocs.py` copies `docs/` into `.docs-local/docs/` with every page and link under `/docs`, because `mint dev` serves from the root. You can also run it by hand: `python3 cms/devdocs.py --port 3000`.
