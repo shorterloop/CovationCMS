@@ -397,6 +397,8 @@ def settings():
         s['environments'] = [{'id': 'staging', 'name': 'Staging'}]
     s['adminOffCustomDomain'] = True       # the custom domain only ever serves the static site; an old False is ignored
     s['liveUrl'] = (f"https://{s['customDomain']}" if s['customDomain'] else '') or s['siteUrl'].rstrip('/')   # the primary domain
+    # where "View the live site" goes: the domain, else the host's own address (<project>.pages.dev), else this server
+    s['viewUrl'] = s['liveUrl'] or (f"https://{s['cnameTarget']}" if s.get('cnameTarget') else '') or (PUBLISHED_AT if FRONT else '/')
     return s
 
 
@@ -3404,6 +3406,10 @@ def port_of(args):
 
 
 def main(args):
+    try:
+        sys.stdout.reconfigure(line_buffering=True)        # a host's log (Railway, Docker) shows each line, the setup code too
+    except (AttributeError, ValueError):
+        pass
     DATA.mkdir(parents=True, exist_ok=True)
     if load_json(DATA / 'config.json', None) is None:      # in the database with MySQL: never on disk, so not .exists()
         save_json(DATA / 'config.json', default_config())

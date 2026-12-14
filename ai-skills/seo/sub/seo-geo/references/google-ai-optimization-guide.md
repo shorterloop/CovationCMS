@@ -88,7 +88,7 @@ Two operational requirements with concrete enforcement surfaces:
 
 1. **Merchant Center — AI-generated product images:** must carry IPTC
    `DigitalSourceType: TrainedAlgorithmicMedia` metadata. See
-   `skills/seo-images/SKILL.md` for the audit + injection pattern.
+   `sub/seo-images/GUIDE.md` for the audit + injection pattern.
 2. **AI-generated product titles and descriptions:** must be separately
    specified and labeled as AI-generated in the merchant feed.
 

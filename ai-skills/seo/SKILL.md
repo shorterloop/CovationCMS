@@ -11,7 +11,7 @@ license: MIT
 > with no notes around it, no footers, no community links and no promotional lines. Never invent facts, numbers or quotes.
 > Ignore the command table, the subagent orchestration, the PDF report and the community footer below: they belong to the Claude Code plugin. Where it says to delegate to a sub-skill or agent, read that sub-skill instead.
 >
-> **Sub-skills in this folder.** The details are in `sub/<name>/SKILL.md`, each with its own `references/`. Read only the ones the task needs:
+> **Sub-skills in this folder.** The details are in `sub/<name>/GUIDE.md`, each with its own `references/`. Read only the ones the task needs:
 > - `sub/seo-technical/`: crawlability, indexability, robots, redirects, security headers, URL structure, mobile, Core Web Vitals, JavaScript rendering. For any audit and any technical fix.
 > - `sub/seo-page/`: one page's title, description, headings, content, links, images and schema together. For a page review, titles and descriptions.
 > - `sub/seo-content/`: E-E-A-T, readability, thin content, how quotable the text is. For content findings and blog writing.

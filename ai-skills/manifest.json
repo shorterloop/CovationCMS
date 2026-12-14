@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-14T05:42:30+00:00",
+  "generated": "2026-12-14T11:25:15+00:00",
   "note": "The CMS recomputes these hashes at start; a changed hash uploads a new skill version.",
   "groups": [
     {
@@ -118,9 +118,9 @@
       "bytes": 17205
     },
     "seo": {
-      "hash": "b10dd3bdf7d4de16",
+      "hash": "3dd5a73e18200971",
       "files": 35,
-      "bytes": 201226
+      "bytes": 201223
     },
     "seo-technical-audit": {
       "hash": "7344a9b035b927df",

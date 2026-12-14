@@ -195,6 +195,8 @@ def bundle():
         h, files, total = hashlib.sha256(), [], 0
         for p in _files(d):
             rel = p.relative_to(ROOT).as_posix()          # e.g. ui-ux-pro-max/SKILL.md: the skill folder is the top folder
+            if p.name == 'SKILL.md' and p.parent != d:     # the Skills API takes one SKILL.md per skill ("Multiple SKILL.md files found")
+                rel = rel[:-len('SKILL.md')] + 'GUIDE.md'
             data = p.read_bytes()
             h.update(rel.encode() + b'\0' + hashlib.sha256(data).digest())
             files.append((rel, p))
