@@ -3290,7 +3290,7 @@ def port_of(args):
 
 def main(args):
     DATA.mkdir(parents=True, exist_ok=True)
-    if not (DATA / 'config.json').exists():
+    if load_json(DATA / 'config.json', None) is None:      # in the database with MySQL: never on disk, so not .exists()
         save_json(DATA / 'config.json', default_config())
     if args[:1] == ['adduser']:
         return ask_new_admin(args[1] if len(args) > 1 else None)
