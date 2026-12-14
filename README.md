@@ -36,7 +36,7 @@ The live site is served at `http://localhost:8765/`.
 | `--no-browser` | Doesn't open a browser. |
 | `python3 cms/server.py adduser name@example.com` | Adds an admin, or resets their password. |
 | `CMS_HOME=/srv/mysite` | Keeps the site's files in another folder. The default is the folder above `cms/`. |
-| `DOCS_ORIGIN = 'https://<name>.mintlify.site'` in `cms-config.py`, or `CMS_DOCS_ORIGIN` (and `DOCS_PATH`, default `/docs`) | Serves a Mintlify docs site from the CMS's own address: `/docs`, `/_mintlify/*` and `/mintlify-assets/*` are forwarded as Mintlify's reverse-proxy guide asks, and `/` redirects to `/docs`. Set the same base path in Mintlify's dashboard (`cms/docsproxy.py`). The published site's custom domain is not affected. |
+| `DOCS_ORIGIN = 'https://<name>.mintlify.site'` in `cms-config.py`, or `CMS_DOCS_ORIGIN` (and `DOCS_PATH`, default `/docs`) | Serves a Mintlify docs site from the CMS's own address: `/docs`, `/_mintlify/*` and `/mintlify-assets/*` are forwarded as Mintlify's reverse-proxy guide asks. `/` redirects to `/docs` only while no home page is published; once one is, `/` shows the published site and the docs stay at `/docs`. Set the same base path in Mintlify's dashboard (`cms/docsproxy.py`). The published site's custom domain is not affected. |
 | `TRUST_PROXY = '1'` in `cms-config.py`, or `CMS_TRUST_PROXY=1` | How many proxies stand in front of the server (Railway, Render, Fly, a load balancer: 1; a Cloudflare Worker in front of one: 2). The visitor's address is then read from `X-Forwarded-For`, counted from the end, for sign-in and form limits and the activity log (`cms/clientip.py`). Unset, only a proxy on the same machine is believed. |
 | `ADMIN_PATH = '/cms'` in `cms-config.py`, or `CMS_ADMIN_PATH=/cms` | Moves the admin from `/admin` to another path. Old `/admin` links redirect. The code keeps writing `/admin`; `cms/apppath.py` translates it at the edges. |
 
@@ -444,6 +444,17 @@ cms.example.com {
 - If the proxy sends `X-Forwarded-Proto: https`, or you set `CMS_SECURE=1`, cookies are marked Secure too.
 - Keep the CMS on `127.0.0.1` behind the proxy. Serve `published/` from a CDN or static host, or from the proxy directly.
 
+## Credit line in the page source
+
+Every page the CMS publishes carries a short credit in its `<head>`, which visitors don't see on the page:
+
+```html
+<!--! Built with Covation Labs CMS: https://covationlabs.com -->
+<meta name="generator" content="Covation Labs CMS">
+```
+
+The generator tag is the usual way a site names the software that made it, and the comment links back to the project for anyone reading the source. The comment starts with `<!--!`, so the minifier keeps it. A page that has its own generator tag keeps it, nothing is added twice, and the editor's preview is left alone (`features/credit.py`).
+
 ## Themes
 
 An admin can upload a whole website as a .zip on the **Themes** page. The folder structure inside the zip doesn't matter. The CMS:
@@ -456,6 +467,29 @@ An admin can upload a whole website as a .zip on the **Themes** page. The folder
 You can keep several themes, preview one before using it, and switch between them.
 
 Using a theme replaces the draft pages. The live site doesn't change until you publish. The template guide for theme authors is [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md).
+
+## The covationlabs.com website
+
+`website/` is the site at covationlabs.com, kept as a theme this CMS publishes. It is plain HTML, CSS and JavaScript, using root paths:
+
+| Address | What it holds |
+|---|---|
+| `/` | The home page: the editor, a working three-step demo (edit, recolour, publish), features, hosts, Shorter Loop, contributing and questions |
+| `/features/` | The editor, themes, design, media, search and team, each with a real screenshot |
+| `/publishing/` | The seven hosts, test environments and what each build writes |
+| `/compare/` | Comparisons with WordPress, Wix, Webflow, Strapi and Sanity, each at `/compare/<name>/`, with when the other tool is the better pick |
+| `/questions/` | 34 questions in six topics |
+| `/contribute/` | Running from source, the code map and how to send a change |
+
+The shared footer shows one of six Shorter Loop ads, picked at random on each visit. Its links carry `utm_source=covationlabs&utm_medium=house-ad`, so shorterloop.com can count the visits they send.
+
+To publish it: zip the folder's contents, upload the zip on **Themes**, press **Use**, then **Publish**. With `ADMIN_PATH=/cms` and `DOCS_ORIGIN` set, the CMS's own address then serves the website at `/`, the admin at `/cms` and the docs at `/docs`.
+
+```bash
+cd website && zip -r ../covationlabs-website.zip . -x '.*' && cd ..
+```
+
+The comparison pages were written in December 2026 from each product's public documentation. When one is out of date, correct it in `website/compare/` and send a pull request.
 
 ## Purge
 
@@ -480,6 +514,17 @@ You confirm by typing the site's name. The purge is written to Activity, and it 
 - SVG files are served with a sandbox policy.
 - In the editor, scripts and `on…` attributes in pages don't run. They are kept as written and run on the live site.
 - Every save keeps the earlier version: the last 100 per file, in History. Deleted pages and files go to `cms-data/trash/`.
+
+## Contributing
+
+Bug reports, fixes, features and docs are welcome on [GitHub](https://github.com/shorterloop/covationlabs).
+
+1. Fork the repository and create a branch.
+2. Keep the server on the Python standard library and the admin on plain JavaScript: no packages and no build step.
+3. Run it (`python3 server.py`) and try the change in the admin, and on the published site when it touches publishing.
+4. Open a pull request that says what changed and why. For docs changes, run `mint broken-links` in `docs/` first.
+
+Report a security problem privately through **Security → Report a vulnerability** on the repository, not in a public issue. The developer guide is at `docs/developers/contributing.mdx`.
 
 ## Not covered
 

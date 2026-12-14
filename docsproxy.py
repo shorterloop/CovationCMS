@@ -60,7 +60,7 @@ def handles(path):
 
 
 def home_redirect(path):
-    """Where / goes: the docs, when they are set up."""
+    """Where / goes: the docs, when they are set up (server.py keeps / for a published home page instead)."""
     return BASE if ORIGIN and path == '/' else None
 
 
