@@ -7,6 +7,7 @@ only); what happened is in the core activity log (store.log, target 'team:<email
 the store itself as 'doc:users').
 """
 import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
+import clientip  # noqa: E402  (the visitor's address behind proxies: TRUST_PROXY)
 import hashlib
 import hmac
 import html
@@ -248,7 +249,7 @@ ROUTES = {
 # ---------------------------------------------------------------- public: the invited person
 
 def _ip(h):
-    return h.client_address[0]
+    return clientip.visitor(h)
 
 
 def _limited(h, limit=30, window=600):
