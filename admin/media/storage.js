@@ -50,6 +50,50 @@ export async function ensureStorageChoice() {
   return asking;
 }
 
+// Before a theme upload: a theme brings many pictures, so where they go is said every time they would not reach a
+// bucket (the storage is unset, set to this server, or chosen but missing its keys). Resolves true to go on, false to stop.
+export async function themeStorageCheck(file) {
+  let s;
+  try { s = await storageInfo(true); } catch { return true; }
+  if (s.mode === 'bucket' && s.configured) return true;
+  const mb = file && file.size ? ` (${(file.size / 1048576).toFixed(file.size < 10485760 ? 1 : 0)} MB)` : '';
+  return new Promise(resolve => {
+    let answered = false;
+    const done = v => { if (!answered) { answered = true; resolve(v); } };
+    const why = s.mode === 'bucket' ? 'The storage bucket is chosen, but its keys are missing.' : 'No storage bucket is set up.';
+    const body = h(`<div class="stg-choose">
+      <p>${esc(why)} The pictures, videos and documents in ${esc(file ? file.name : 'this theme')}${esc(mb)} would stay on this server and be published with the site.</p>
+      <p class="hint">For a live site, put them in Cloudflare R2, Amazon S3, Bunny or any S3-compatible storage. Pictures become WebP and load from your CDN address.</p>
+      ${s.canManage ? `<button type="button" class="stg-option" data-choice="bucket"><strong>Set up storage first <span class="badge badge-ok">For a live site</span></strong>
+        <span>Connect a bucket, then the theme uploads and its pictures go to the bucket.</span></button>` : ''}
+      <button type="button" class="stg-option" data-choice="local"><strong>Keep the files on this server</strong>
+        <span>${s.canManage ? 'Upload the theme now. You can move the files to a bucket later in Settings → Advanced.' : 'Upload the theme now. An owner or admin can set up storage later; the files move then.'}</span></button>
+    </div>`);
+    const m = modal({ title: 'Where will this theme’s pictures go?', body });
+    m.onClose = () => done(false);
+    body.querySelector('[data-choice="local"]').onclick = async () => {
+      try {
+        if (s.canManage && !s.mode) { await api('media-storage/mode', { method: 'POST', json: { mode: 'local' } }); known = { ...(known || {}), mode: 'local' }; }
+        done(true); m.close();
+      } catch (err) { fail(err); }
+    };
+    const b = body.querySelector('[data-choice="bucket"]');
+    if (b) b.onclick = () => { m.onClose = null; m.close(); storageBox({ onSaved: () => done(true), onCancel: () => done(false) }); };
+  });
+}
+
+// After a theme is put in use: its pictures go to the bucket now, with progress, instead of at the next background look.
+export async function uploadMediaNow() {
+  let s;
+  try { s = await storageInfo(true); } catch { return; }
+  if (s.mode !== 'bucket' || !s.configured || !s.canManage) return;
+  try {
+    const r = await api('media-storage/sync', { method: 'POST', json: {} });
+    toast(`Uploading the theme’s pictures to ${(s.status && s.status.providerName) || 'the storage'}…`);
+    followUpload(r.job);
+  } catch (err) { fail(err); }
+}
+
 function chooseBox(resolve) {
   let answered = false;
   const done = v => { if (!answered) { answered = true; resolve(v); } };
