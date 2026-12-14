@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Covation Labs CMS (a Shorter Loop company): edit a static website at /admin, publish it as plain files.
 
-    python3 cms/server.py                      start (sets the site up from the template on first run)
+    python3 cms/server.py                      start (first run: a blank starter page; upload a theme in the admin)
     python3 cms/server.py adduser NAME|EMAIL   add an admin with a password (or reset one)
     python3 cms/server.py --host 0.0.0.0 --port 8765 --no-browser      on a server
 
@@ -84,9 +84,35 @@ def db_settings():
     return d if d['name'] else None
 
 
+SETUP_DB = {}    # the configured connection (no password), when its database is missing: setup asks for it again
+
+
+def open_store():
+    """Open the database cms-config.py names. When it does not exist (dropped, or never made), the CMS starts without one and
+    never creates it on its own: /admin asks for the database (filled in from cms-config.py), and Connect there creates it
+    and its tables. Any other failure stops the start, with what to check."""
+    cfg = db_settings()
+    if not cfg:
+        return store.init(DATA, None)
+    try:
+        return store.init(DATA, cfg)
+    except dbsetup.mysql.Error as e:
+        if getattr(e, 'code', 0) != 1049:
+            sys.exit(f'Cannot open the database {cfg["name"]}: {dbsetup.failure(cfg, e)["message"]}\n'
+                     f'Check the settings in {CONFIG_FILE}.')
+    print(f'There is no database called {cfg["name"]}. Open /admin to enter the database to use.')
+    host = cfg['host'] or 'localhost'
+    if cfg['socket']:
+        host += ':' + cfg['socket']
+    elif cfg['port'] and cfg['port'] != '3306':
+        host += ':' + cfg['port']
+    SETUP_DB.update(name=cfg['name'], user=cfg['user'], host=host, prefix=cfg['prefix'] or 'cms_')
+    return store.init(DATA, None)
+
+
 move_legacy_files()
 store.SAVE_KEY = lambda key: save_config({'CMS_SECRET_KEY': key})
-store.init(DATA, db_settings())
+open_store()
 envfile.LOOKUP = store.secret
 
 TEXT_EXT = {'.html', '.htm', '.css', '.js', '.json', '.svg', '.txt', '.xml', '.md', '.webmanifest'}
@@ -746,20 +772,49 @@ def use_theme(theme_id, user):
 
 PURGE_RECORDS = ('design/themekit', 'perf/', 'seo/pagespeed', 'theme-meta/')   # records about the old template only
 BLANK_PAGE = """<!doctype html>
-<html lang="en">
-<head>
+<html lang="{lang}"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{name}</title>
+<meta name="description" content="">
+<link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<main>
-<h1>{name}</h1>
-<p>This site is empty. Upload a template in the admin under Themes.</p>
+<header data-part="header"><div class="wrap"><a class="brand" href="/">{name}</a></div></header>
+<main id="main">
+<section class="wrap">
+  <h1>{name}</h1>
+  <p>This is your first page. Open it in the admin to start building your site, or upload a theme.</p>
+</section>
 </main>
+<footer data-part="footer"><div class="wrap"><p>&copy; {name}</p></div></footer>
 </body>
 </html>
 """
+
+BLANK_CSS = """*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2433; background: #fff; }
+.wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+header, footer { padding: 20px 0; }
+header { border-bottom: 1px solid #e6e8ee; }
+footer { border-top: 1px solid #e6e8ee; color: #667085; font-size: 14px; }
+.brand { font-weight: 700; color: inherit; text-decoration: none; }
+main .wrap { padding-top: 64px; padding-bottom: 64px; }
+h1 { font-size: 40px; line-height: 1.15; margin: 0 0 16px; }
+a { color: #3b5bdb; }
+"""
+
+
+def write_blank_site():
+    """The starter site when there is no theme: one page with a header and footer (shared parts) and a small
+    stylesheet. Files already there are kept."""
+    SITE.mkdir(parents=True, exist_ok=True)
+    s = settings()
+    if not (SITE / 'index.html').exists():
+        (SITE / 'index.html').write_text(BLANK_PAGE.format(name=html.escape(s.get('siteName') or 'My website'),
+                                                           lang=html.escape(s.get('language') or 'en')), encoding='utf-8')
+    if not (SITE / 'styles.css').exists():
+        (SITE / 'styles.css').write_text(BLANK_CSS, encoding='utf-8')
 
 
 def can_purge(login):
@@ -831,8 +886,7 @@ def purge(login, media=False, live=False):
         if held.exists():
             shutil.copytree(held, SITE, dirs_exist_ok=True)
             shutil.rmtree(held, ignore_errors=True)
-        if not (SITE / 'index.html').exists():
-            (SITE / 'index.html').write_text(BLANK_PAGE.format(name=html.escape(settings().get('siteName') or 'New site')), encoding='utf-8')
+        write_blank_site()
         for name in ('history', 'trash', 'parts', 'perf') + (('media-history', 'media-originals') if media else ()):
             wipe(DATA / name, keep_folder=False)
         for key in store.keys(''):
@@ -877,14 +931,23 @@ def read_template(d):
 
 
 def init_site(template=None):
-    """Create site/ from a template (first run)."""
+    """Create site/ (first run): from a theme when one is installed or named, else one blank starter page.
+    No theme ships with the CMS: upload one in the admin (Themes) to start from it."""
     names = [t['id'] for t in all_themes()]
-    name = template or (names[0] if names else None)
-    d = template_dir(name)
-    if not d or not (d / 'site').is_dir():
-        sys.exit(f'No template called {name!r}. Templates: {", ".join(names) or "none"}')
     if SITE.exists() and any(SITE.iterdir()):
         sys.exit('site/ already has files. Move them away first.')
+    name = template or (names[0] if names else None)
+    if not name:
+        write_blank_site()
+        s = load_json(DATA / 'settings.json', {})
+        s.pop('template', None)
+        save_json(DATA / 'settings.json', s)
+        seed_parts(reset=True)
+        print('Set up site/ with a blank starter page.')
+        return
+    d = template_dir(name)
+    if not d or not (d / 'site').is_dir():
+        sys.exit(f'No theme called {name!r}. Themes: {", ".join(names) or "none"}')
     shutil.copytree(d / 'site', SITE, dirs_exist_ok=True)
     s = load_json(DATA / 'settings.json', {})
     s['template'] = d.name
@@ -2076,7 +2139,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def get_setup_status(self):
         self.json({'needed': not users(), 'database': store.backend.name, 'filesAllowed': files_allowed(),
-                   'codeNeeded': self.client_address[0] not in ('127.0.0.1', '::1'), 'siteName': settings()['siteName']})
+                   'codeNeeded': self.client_address[0] not in ('127.0.0.1', '::1'), 'siteName': settings()['siteName'],
+                   'db': SETUP_DB})
 
     def post_setup_test(self):
         """Try the connection; a database that does not exist yet is created with the same account when it may."""
