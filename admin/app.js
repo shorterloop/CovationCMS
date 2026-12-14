@@ -723,7 +723,8 @@ async function themesPage(main) {
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); [...e.dataTransfer.files].forEach(send); };
 
   async function load() {
-    const list = await api('themes').catch(fail) || [];
+    const all = await api('themes').catch(fail) || [];
+    const list = all.filter(t => !t.hidden), hiddenOnes = all.filter(t => t.hidden);
     grid.innerHTML = '';
     for (const t of list) {
       const card = h(`<section class="card"><div class="card__head"><h2>${esc(t.name)}</h2>${t.active ? '<span class="badge badge-ok row-end">In use</span>' : `<span class="badge row-end">${esc(t.source === 'uploaded' ? 'Uploaded' : t.source === 'built in' ? 'Built in' : t.source)}</span>`}</div>
@@ -734,7 +735,8 @@ async function themesPage(main) {
         <div class="card__foot"><a class="btn btn-sm" href="/admin/theme-preview/${esc(t.id)}/" target="_blank">Preview</a>
           ${t.report ? '<button class="btn btn-sm" data-report>Import report</button>' : ''}
           ${t.active ? '' : '<button class="btn btn-sm btn-primary" data-use>Use this theme</button>'}
-          ${t.source === 'uploaded' && !t.active ? '<button class="btn btn-sm btn-danger row-end" data-del>Remove</button>' : ''}</div></section>`);
+          ${t.active ? '' : t.source === 'uploaded' ? '<button class="btn btn-sm btn-danger row-end" data-del>Delete</button>'
+            : t.source === 'built in' ? '<button class="btn btn-sm row-end" data-hide>Hide</button>' : ''}</div></section>`);
       const rep = card.querySelector('[data-report]');
       if (rep) rep.onclick = () => reportBox(t.report, t.id);
       const use = card.querySelector('[data-use]');
@@ -749,10 +751,21 @@ async function themesPage(main) {
       };
       const del = card.querySelector('[data-del]');
       if (del) del.onclick = async () => {
-        if (!await confirmBox(`Remove ${t.name}?`, 'The theme is moved to the trash.', { ok: 'Remove', danger: true })) return;
-        try { await api('themes/delete', { method: 'POST', json: { id: t.id } }); load(); } catch (err) { fail(err); }
+        if (!await confirmBox(`Delete ${t.name}?`, `Its ${t.pages} page${t.pages === 1 ? '' : 's'}, styles, pictures and blocks are deleted for good, which frees their space. Your site does not use it, so nothing on the site changes. To have it back, upload its .zip again.`, { ok: 'Delete the theme', danger: true })) return;
+        try { await api('themes/delete', { method: 'POST', json: { id: t.id, source: 'uploaded' } }); toast(`Deleted ${t.name}`, 'ok'); load(); } catch (err) { fail(err); }
+      };
+      const hide = card.querySelector('[data-hide]');
+      if (hide) hide.onclick = async () => {
+        try { await api('themes/delete', { method: 'POST', json: { id: t.id } }); toast(`${t.name} is hidden. It comes with the CMS, so it can be shown again.`, 'ok'); load(); } catch (err) { fail(err); }
       };
       grid.append(card);
+    }
+    if (hiddenOnes.length) {
+      const more = h(`<p class="hint" style="grid-column:1/-1">${hiddenOnes.length} built-in theme${hiddenOnes.length === 1 ? ' is' : 's are'} hidden. <button class="btn btn-sm" data-show>Show ${hiddenOnes.length === 1 ? 'it' : 'them'}</button></p>`);
+      more.querySelector('[data-show]').onclick = async () => {
+        try { for (const t of hiddenOnes) await api('themes/delete', { method: 'POST', json: { id: t.id, show: true } }); load(); } catch (err) { fail(err); }
+      };
+      grid.append(more);
     }
   }
   load();

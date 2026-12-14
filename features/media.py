@@ -360,10 +360,26 @@ def rewrite_refs(ctx, old_rel, new_rel, user, note='media'):
 def usage_counts(ctx, items):
     """{path: [files that mention it]} for every media path, from one read of the text files."""
     texts = [(ctx.rel_of(f), ctx.read(f)) for f in ctx.walk(ctx.SITE, ctx.TEXT_EXT) if f.suffix.lower() != '.svg']
-    out = {}
+    out = {rel: [] for rel in items}
+    names = {}
     for rel in items:
-        name = pathlib.PurePosixPath(rel).name
-        out[rel] = [frel for frel, t in texts if name in t and frel != rel]
+        names.setdefault(pathlib.PurePosixPath(rel).name, []).append(rel)
+    exts = sorted({pathlib.PurePosixPath(n).suffix[1:] for n in names if '.' in n}, key=len, reverse=True)
+    if exts:                    # each text read once for the file names in it, not once per file: pages × files was slow
+        dot = re.compile(r'\.(?:' + '|'.join(map(re.escape, exts)) + r')(?![\w])', re.I)
+        stop = set('/\\ \t\r\n"\'()<>,;=?#*`|')
+        for frel, t in texts:
+            found = set()
+            for m in dot.finditer(t):              # from each extension back to where the name starts
+                j = m.start()
+                while j > 0 and t[j - 1] not in stop:
+                    j -= 1
+                found.add(t[j:m.end()])
+            found |= {urllib.parse.unquote(x) for x in found if '%' in x}
+            for n in found:
+                for rel in names.get(n, ()):
+                    if frel != rel:
+                        out[rel].append(frel)
     for fn in _hooks('media_uses'):                 # records that show pictures: blog posts, categories, authors…
         for rel, places in fn(list(items), ctx).items():
             out.setdefault(rel, []).extend(places)
@@ -477,6 +493,33 @@ def post_media_settings(handler, login):
     handler.json(media_settings(ctx))
 
 
+def replace_upload(handler, login, rel, ext):
+    """Replace Media › Replace file: a video, sound or document gets a new file under the same name. Pictures are not
+    replaced this way: they have WebP sizes and descriptions made for the old picture."""
+    ctx = handler.ctx
+    dest = ctx.site_path(rel)
+    if not dest or not dest.is_file():
+        raise ValueError('That file is not there any more')
+    if dest.suffix.lower() != ext:
+        raise ValueError(f'Choose a {dest.suffix.lower()} file: the new file must be the same type as the one it replaces')
+    if ext in IMAGE_EXT:
+        raise ValueError('To change a picture, upload the new one and choose it on the page')
+    before = dest.stat().st_size
+    tmp, n, head = read_upload(handler, dest.parent, MAX_UPLOAD)
+    try:
+        check_format(head, ext)
+        with ctx.lock:
+            os.replace(tmp, dest)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    rel = ctx.rel_of(dest)
+    log(ctx, 'replaced', rel, f'Replaced {dest.name} ({before} → {n} bytes)')
+    item = describe(ctx, dest)
+    item.update(ok=True, replaced=True, before=before)
+    handler.json(item)
+
+
 def post_media_upload(handler, login):
     """A file for the library. The browser has already turned JPEG and PNG pictures into WebP;
     from=<name>&before=<bytes> say what it was. A JPEG or PNG is converted here when the server can."""
@@ -485,6 +528,8 @@ def post_media_upload(handler, login):
     stem, ext = safe_name(q.get('name', ''))
     if ext not in ALLOWED:
         raise ValueError(f'{ext or "This file type"} cannot be uploaded. Allowed: {", ".join(sorted(ALLOWED))}')
+    if q.get('replace'):                       # a new file at the same address: every page that uses it keeps working
+        return replace_upload(handler, login, urllib.parse.unquote(q['replace']), ext)
     folder = ctx.site_path(q.get('folder') or 'media')
     if not folder:
         raise ValueError('Choose another folder')

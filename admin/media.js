@@ -1,6 +1,6 @@
 // Media library: one view for the admin page and for picking a file in the editor.
 // Pictures become WebP in the browser before they are uploaded (media/convert.js); SVG and GIF stay as they are.
-import { api, esc, h, size, ago, toast, fail, confirmBox, copyText, pageAddress } from './common.js';
+import { api, esc, h, size, ago, toast, fail, confirmBox, copyText, pageAddress, upload } from './common.js';
 const shownFile = f => /\.html?$/i.test(f) ? pageAddress(f) : f;   // a page by its address
 import { modal } from './common.js';
 import { uploadFile, EDITABLE } from './media/convert.js';
@@ -153,8 +153,10 @@ export function mediaView(container, { pick = false, kind = '', onPick } = {}) {
       <div class="field ml__field"><label for="ml-name">Name</label><div class="row"><input id="ml-name" class="input grow" value="${esc(m.name.replace(/\.[^.]+$/, ''))}"><span class="hint">.${esc(m.name.split('.').pop())}</span><button class="btn btn-sm ml__rename">Rename</button></div></div>
       <div class="field ml__field"><label for="ml-url">Address</label><div class="row"><input id="ml-url" class="input grow mono" readonly value="${esc(m.url)}"><button class="btn btn-sm copy">Copy</button></div></div>
       <div class="used hint">${m.usedIn ? (m.usedIn.length ? `Used in: ${m.usedIn.map(u => `<code>${esc(shownFile(u))}</code>`).join(', ')}` : 'Not used on any page.') : ''}</div>
+      ${m.size > 25 * 1024 * 1024 ? `<div class="notice notice-warn">Larger than 25 MB: Cloudflare Pages will not publish it.${isImg ? '' : ' Make the file smaller and press <strong>Replace file</strong>, or host it elsewhere.'}</div>` : ''}
       <div class="row">${pick ? '<button class="btn btn-primary use">Use this file</button>' : ''}
         ${canEdit(m) ? '<button class="btn btn-sm ml__edit">Edit picture</button>' : ''}
+        ${!pick && !isImg ? `<label class="btn btn-sm ml__replace" title="Upload a new ${esc(m.format.toUpperCase())} file at the same address: pages that use it keep working"><input type="file" accept=".${esc(m.name.split('.').pop())}" hidden> Replace file</label>` : ''}
         <a class="btn btn-sm" href="${src}" target="_blank" rel="noopener">Open</a><button class="btn btn-sm btn-danger del row-end">Delete</button></div>`;
     detail.querySelector('.copy').onclick = () => copyText(m.url).then(() => toast('Address copied'));
     if (pick) detail.querySelector('.use').onclick = () => choose(m);
@@ -171,6 +173,18 @@ export function mediaView(container, { pick = false, kind = '', onPick } = {}) {
         toast(`Renamed to ${got}.${r.changed.length ? ` ${r.changed.length} place${r.changed.length > 1 ? 's' : ''} now point at the new name.` : ''}`, 'ok');
         load(r.path);
       } catch (err) { fail(err); }
+    };
+    const rep = detail.querySelector('.ml__replace input');
+    if (rep) rep.onchange = async () => {
+      const file = rep.files[0]; rep.value = '';
+      if (!file) return;
+      const label = rep.parentElement;
+      try {
+        await upload(`media/upload?name=${encodeURIComponent(file.name)}&replace=${encodeURIComponent(m.path)}`, file,
+          p => { label.lastChild.textContent = ` Uploading ${Math.round(p * 100)}%`; });
+        toast(`Replaced ${m.name}: ${size(m.size)} → ${size(file.size)}`, 'ok');
+        load(m.path);
+      } catch (err) { label.lastChild.textContent = ' Replace file'; fail(err); }
     };
     const ed = detail.querySelector('.ml__edit');
     if (ed) ed.onclick = async () => {

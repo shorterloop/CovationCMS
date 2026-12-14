@@ -8,6 +8,28 @@ import os
 import re
 
 FILE_NAME = 'cms-config.py'
+# Where the file is kept: CMS_CONFIG_FILE when set; else on the persistent volume a host mounts (Railway sets
+# RAILWAY_VOLUME_MOUNT_PATH), so it is still there after a restart or a new deploy; else next to the cms folder.
+VOLUME_VARS = ('RAILWAY_VOLUME_MOUNT_PATH', 'CMS_VOLUME')
+
+
+def location(home):
+    import pathlib
+    if os.environ.get('CMS_CONFIG_FILE'):
+        return pathlib.Path(os.environ['CMS_CONFIG_FILE']).expanduser()
+    vol = next((os.environ[k] for k in VOLUME_VARS if os.environ.get(k)), '')
+    if vol:
+        path = pathlib.Path(vol).expanduser() / FILE_NAME
+        old = pathlib.Path(home) / FILE_NAME
+        if not path.exists() and old.is_file():          # a file written before the volume was added: moved onto it
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(old.read_bytes())
+                os.chmod(path, 0o600)
+            except OSError:
+                return old
+        return path
+    return pathlib.Path(home) / FILE_NAME
 # name in the file -> name the CMS uses inside
 NAMES = {'DB_NAME': 'CMS_DB_NAME', 'DB_USER': 'CMS_DB_USER', 'DB_PASSWORD': 'CMS_DB_PASSWORD',
          'TABLE_PREFIX': 'CMS_DB_PREFIX', 'DB_TLS': 'CMS_DB_TLS', 'SECRET_KEY': 'CMS_SECRET_KEY',

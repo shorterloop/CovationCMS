@@ -172,12 +172,12 @@ def sync_once():
 
 def _loop():
     while True:
-        time.sleep(EVERY)
         try:
             sync_once()
             state['error'] = ''
         except Exception as e:                                # the database is away for a moment: try again next pass
             state['error'] = str(e)[:300]
+        time.sleep(EVERY)
 
 
 def start(backend, home, roots, skip=()):
@@ -189,18 +189,32 @@ def start(backend, home, roots, skip=()):
     n = restore()
     if n:
         print(f'Restored {n} file{"s" if n != 1 else ""} from the database.', flush=True)
-    sync_once()                                               # what is on the disk and not yet in the database
-    state['thread'] = threading.Thread(target=_loop, name='files-to-db', daemon=True)
+    state['thread'] = threading.Thread(target=_loop, name='files-to-db', daemon=True)   # its first pass copies what is new
     state['thread'].start()
-    if threading.current_thread() is threading.main_thread():
-        def stop(signum, frame):
-            try:
-                sync_once()
-            except Exception as e:
-                print(f'The last copy of the files to the database failed: {e}', flush=True)
-            sys.exit(0)
-        signal.signal(signal.SIGTERM, stop)
     return True
+
+
+def last_copy():
+    """One more pass before the process ends, so a change made just before a deploy is kept."""
+    if not state['on']:
+        return
+    try:
+        stored, removed = sync_once()
+        print(f'Files kept in the database ({stored} copied, {removed} removed) before stopping.', flush=True)
+    except Exception as e:
+        print(f'The last copy of the files to the database failed: {e}', flush=True)
+
+
+def on_stop():
+    """From the main thread at start: a host stops the old deploy with SIGTERM; take the last copy, then end. It is set
+    even before the database is connected, since setup can turn the files on later from a request."""
+    def stop(signum, frame):
+        last_copy()
+        sys.exit(0)
+    try:
+        signal.signal(signal.SIGTERM, stop)
+    except ValueError:                                        # not the main thread
+        pass
 
 
 def status():

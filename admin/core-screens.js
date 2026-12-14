@@ -426,6 +426,7 @@ export async function setupWizard(root, status, done) {
 
   const dbStep = () => {
     at(1);
+    if (status.keepWarning) body.append(h(`<div class="notice notice-warn" style="margin-bottom:16px">${esc(status.keepWarning)}</div>`));
     body.append(databaseStep({
       code: status.codeNeeded, route: { test: 'setup/test', create: 'setup/create' }, title: 'Connect your database', button: 'Connect', values: status.db || {},
       lead: 'Enter where your database is. If it doesn\'t exist yet, or MySQL isn\'t running, this screen tells you exactly what to do.',

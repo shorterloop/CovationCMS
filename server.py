@@ -21,7 +21,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import cmsconfig, dbsetup, envfile  # noqa: E402,E401
 _HOME = pathlib.Path(os.environ.get('CMS_HOME') or pathlib.Path(__file__).resolve().parent.parent).resolve()
-cmsconfig.apply(_HOME / cmsconfig.FILE_NAME)          # like wp-config.php: how to reach MySQL, and the encryption key
+cmsconfig.apply(cmsconfig.location(_HOME))           # like wp-config.php: how to reach MySQL, and the encryption key
 if (_HOME / '.env').is_file():                        # older versions kept these in .env: used until moved (below)
     for _k, _v in envfile.parse((_HOME / '.env').read_text(encoding='utf-8', errors='replace')).items():
         os.environ.setdefault(_k, _v)
@@ -51,7 +51,8 @@ FRONT = front_site()
 PUBLISHED_AT = '/preview/'              # where the published site is, when FRONT has /
 TEMPLATES = CMS / 'templates'          # themes that ship with the CMS
 THEMES = HOME / 'cms-data' / 'themes'  # themes uploaded in the admin
-CONFIG_FILE = HOME / cmsconfig.FILE_NAME   # like wp-config.php: how to reach MySQL and the encryption key; never served
+CONFIG_FILE = cmsconfig.location(HOME)     # like wp-config.php: how to reach MySQL and the encryption key; never served
+                                           # (on the host's volume when there is one: it outlives a new deploy)
 LEGACY_ENV = HOME / '.env'                 # older versions: the connection, the key and service keys. Moved out at start
 DB_KEYS = ('host', 'port', 'name', 'user', 'password', 'prefix', 'socket', 'tls')
 LEGACY_DB_FILE = DATA / 'db.json'          # older versions: the connection
@@ -208,6 +209,19 @@ def config_from_db():
 def save_secret_key(key):
     save_config({'CMS_SECRET_KEY': key})
     config_to_db()
+
+
+def keep_warning():
+    """On a host that empties the disk on every deploy, with no volume and no connection of its own: what is entered in
+    setup would be lost at the next deploy. Says how to keep it."""
+    on = 'Railway' if os.environ.get('RAILWAY_PROJECT_ID') or os.environ.get('RAILWAY_ENVIRONMENT') else \
+        'Render' if os.environ.get('RENDER') else ''
+    if not on or platform_db() or os.environ.get('CMS_CONFIG_FILE') or any(os.environ.get(k) for k in cmsconfig.VOLUME_VARS):
+        return ''
+    how = ('add a Volume to this service (Settings › Volumes, mounted at /data) and redeploy' if on == 'Railway'
+           else 'add a Disk to this service and set CMS_VOLUME to its mount path')
+    return (f'{on} empties this server\'s disk on every deploy, so the database details entered here would be lost. '
+            f'First {how}: the CMS then keeps them there and reads them back after every restart.')
 
 
 def files_to_db():
@@ -842,6 +856,7 @@ move_theme_meta()
 
 def all_themes():
     out = []
+    hidden = set(settings().get('hiddenThemes') or [])
     for base, source in ((TEMPLATES, 'built in'), (THEMES, 'uploaded')):
         for d in sorted(base.iterdir()) if base.exists() else []:
             meta = None if d.name.startswith('.') or not d.is_dir() else theme_meta(d)
@@ -852,7 +867,7 @@ def all_themes():
                         'pages': len(walk(d / 'site', PAGE_EXT)), 'layouts': len(meta.get('layouts', [])),
                         'blocks': len(list((d / 'blocks').glob('*.html'))) if (d / 'blocks').exists() else 0,
                         'report': meta.get('imported'), 'active': d.name == settings().get('template'),
-                        'installed': mtime(d)})
+                        'installed': mtime(d), 'hidden': source == 'built in' and d.name in hidden})
     return out
 
 
@@ -1153,7 +1168,7 @@ def db_from_form(cfg):
     """Connection settings as the setup form gives them. The host may carry the port or socket:
     localhost:3307, or localhost:/tmp/mysql.sock."""
     cfg = {k: str(cfg.get(k) or '').strip() for k in DB_KEYS}
-    host = cfg['host']
+    host = re.sub(r'^[a-z][a-z0-9+.-]*://', '', cfg['host'], flags=re.I).rstrip('/')   # a pasted https://host:port
     if ':' in host and not host.startswith('['):
         host, _, rest = host.partition(':')
         if rest.startswith('/'):
@@ -2360,7 +2375,7 @@ class Handler(SimpleHTTPRequestHandler):
     def get_setup_status(self):
         self.json({'needed': not users(), 'database': store.backend.name, 'filesAllowed': files_allowed(),
                    'codeNeeded': self.client_address[0] not in ('127.0.0.1', '::1'), 'siteName': settings()['siteName'],
-                   'db': SETUP_DB})
+                   'db': SETUP_DB, 'keepWarning': keep_warning()})
 
     def post_setup_test(self):
         """Try the connection; a database that does not exist yet is created with the same account when it may."""
@@ -3131,17 +3146,27 @@ class Handler(SimpleHTTPRequestHandler):
         self.json({'ok': True})
 
     def post_themes_delete(self, login):
-        theme_id = slug(self.body_json().get('id', ''))
-        d = THEMES / theme_id
-        if not d.is_dir() or theme_meta(d) is None:
-            raise ValueError('Only uploaded themes can be removed')
+        """An uploaded theme the site does not use is deleted (its files, and its copy in the database). A built-in
+        theme is part of the CMS's code: it is hidden from the list instead, and can be shown again."""
+        b = self.body_json()
+        theme_id = slug(b.get('id', ''))
         if theme_id == settings().get('template'):
             raise ValueError('The site uses this theme. Switch to another theme first.')
-        dest = DATA / 'trash' / 'themes' / f'{now().strftime("%Y%m%d-%H%M%S")}__{theme_id}'
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(d), dest)
+        s = load_json(DATA / 'settings.json', {})
+        if (TEMPLATES / theme_id).is_dir() and b.get('source') != 'uploaded':
+            hidden = [x for x in s.get('hiddenThemes') or [] if x != theme_id]
+            if not b.get('show'):
+                hidden.append(theme_id)
+            s['hiddenThemes'] = hidden
+            save_json(DATA / 'settings.json', s)
+            return self.json({'ok': True, 'hidden': not b.get('show')})
+        d = THEMES / theme_id
+        if not d.is_dir() or theme_meta(d) is None:
+            raise ValueError('That theme is not there any more')
+        shutil.rmtree(d)
         store.delete('theme-meta/' + theme_id)
-        self.json({'ok': True})
+        store.log('deleted', 'theme:' + theme_id, f'Deleted the theme {theme_id}')
+        self.json({'ok': True, 'deleted': True})
 
     # ---- media
     def get_media(self, login):
@@ -3605,6 +3630,8 @@ def main(args):
         sys.stdout.reconfigure(line_buffering=True)        # a host's log (Railway, Docker) shows each line, the setup code too
     except (AttributeError, ValueError):
         pass
+    import filestore
+    filestore.on_stop()                                  # SIGTERM: the files' last copy into the database, then stop
     DATA.mkdir(parents=True, exist_ok=True)
     if load_json(DATA / 'config.json', None) is None:      # in the database with MySQL: never on disk, so not .exists()
         save_json(DATA / 'config.json', default_config())
@@ -3638,6 +3665,7 @@ def main(args):
     try:
         server.serve_forever()
     except KeyboardInterrupt:
+        filestore.last_copy()
         print('\nStopped.')
 
 

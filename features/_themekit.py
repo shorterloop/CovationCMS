@@ -414,20 +414,29 @@ def build_kit(rules, buttons, inputs, heads):
             simple.append((tag, classes, d, n if not media else n + 100000, s))
     styled_classes = {c for _, cl, _, _, _ in simple for c in cl}
 
+    by_weight = sorted(simple, key=lambda x: (len(x[1]) + (1 if x[0] else 0), x[3]))   # sorted once, not per call
+    by_order = sorted(simple, key=lambda x: x[3])
+    merged_seen, element_seen = {}, {}
+
     def merged(classes, tag):
-        out = {}
-        for t, cl, d, order, s in sorted(simple, key=lambda x: (len(x[1]) + (1 if x[0] else 0), x[3])):
-            if not cl or not cl <= classes or (t and t not in (tag, '*')):
-                continue
-            out.update(d)
-        return out
+        key = (frozenset(classes), tag)
+        if key not in merged_seen:
+            out = {}
+            for t, cl, d, order, s in by_weight:
+                if not cl or not cl <= classes or (t and t not in (tag, '*')):
+                    continue
+                out.update(d)
+            merged_seen[key] = out
+        return dict(merged_seen[key])
 
     def element_rule(tag):
-        out = {}
-        for t, cl, d, order, s in sorted(simple, key=lambda x: x[3]):
-            if t == tag and not cl:
-                out.update(d)
-        return out
+        if tag not in element_seen:
+            out = {}
+            for t, cl, d, order, s in by_order:
+                if t == tag and not cl:
+                    out.update(d)
+            element_seen[tag] = out
+        return dict(element_seen[tag])
 
     def looks_like_button(d):
         bg = bg_color(d)
