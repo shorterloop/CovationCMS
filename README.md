@@ -9,7 +9,7 @@ It needs only Python 3.9 or newer. There is nothing to install and no build step
 ## Run it
 
 ```bash
-python3 cms/server.py
+python3 server.py
 ```
 
 The first run creates a blank starter page (no theme ships with the CMS: upload one under Themes) and opens `http://localhost:8765/admin`, where setup walks you through:
