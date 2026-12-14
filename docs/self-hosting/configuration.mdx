@@ -17,6 +17,7 @@ TABLE_PREFIX = 'cms_'
 DB_TLS = 'preferred'     # preferred, required, verify or off
 SECRET_KEY = '…'         # encrypts the keys saved in Settings
 ADMIN_PATH = '/admin'    # optional: where the admin lives, such as '/cms'
+TRUST_PROXY = '1'        # optional: how many proxies stand in front of the server
 ```
 
 The CMS reads it without running it. It's readable by its owner only and never served.
@@ -25,9 +26,21 @@ The CMS reads it without running it. It's readable by its owner only and never s
   Back it up. Without `SECRET_KEY`, the keys saved in Settings can't be read.
 </Warning>
 
-Environment variables win over the file, which suits Docker and systemd: `CMS_DB_NAME`, `CMS_DB_USER`, `CMS_DB_PASSWORD`, `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_SOCKET`, `CMS_DB_PREFIX`, `CMS_DB_TLS`, `CMS_SECRET_KEY` and `CMS_ADMIN_PATH`.
+Environment variables win over the file, which suits Docker and systemd: `CMS_DB_NAME`, `CMS_DB_USER`, `CMS_DB_PASSWORD`, `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_SOCKET`, `CMS_DB_PREFIX`, `CMS_DB_TLS`, `CMS_SECRET_KEY`, `CMS_ADMIN_PATH` and `CMS_TRUST_PROXY`.
 
-### The admin's address
+## Behind a proxy
+
+Set `TRUST_PROXY` to how many proxies stand in front of the server:
+
+| Setup | `TRUST_PROXY` |
+|---|---|
+| Caddy or nginx on the same machine | not needed |
+| Railway, Render, Fly, a load balancer, or Caddy/nginx on another machine | `1` |
+| A Cloudflare Worker or CDN in front of one of those | `2` |
+
+Each proxy adds the address it got the request from to the end of `X-Forwarded-For`, so the CMS reads the visitor's address that many places from the end and ignores anything a visitor could have sent. Sign-in and password-reset limits, form spam limits and the activity log use it. Without it, every visitor behind a hosted proxy looks like the same address, and one person's failed sign-ins or form posts can block everyone. Setup always asks for the setup code unless the request comes from the server's own machine.
+
+## The admin's address
 
 The admin lives at `/admin` unless `ADMIN_PATH` says otherwise, for example `ADMIN_PATH = '/cms'`. Use one word of letters, numbers, `-` or `_`; `/api`, `/preview`, `/env`, `/staging`, `/theme-preview`, `/media` and `/fonts` are taken. Restart after changing it.
 
