@@ -17,6 +17,7 @@ The rules, for every request and for every redirect hop:
 CMS_CRAWL_ALLOW_PRIVATE=1 lets the fetcher reach private and loopback addresses (127.0.0.1) and any port of an allowed
 host. It is for automated tests only: never set it on a server.
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import http.client
 import ipaddress
 import os
@@ -109,7 +110,7 @@ class Fetcher:
         if port not in self.ports and not allow_private():
             raise Blocked(f'port {port} is not fetched')
         path = (u.path or '/') + (f'?{u.query}' if u.query else '')
-        if path == '/admin' or path.startswith(('/admin/', '/admin?', '/api/', '/preview', '/env/', '/theme-preview/', '/staging')):
+        if apppath.is_app(path) or path.startswith(('/api/', '/preview', '/env/', '/theme-preview/', '/staging')):
             raise Blocked('admin, preview and environment addresses are never crawled')
         return u, host, port, path
 

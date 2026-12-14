@@ -9,6 +9,7 @@ Checks for the health audit are in features/_urls_check.py. The admin screen is 
 Takes over pages/new, pages/rename and pages/delete (same answers as before, plus what changed) and wraps
 POST settings (a domain change is noticed at once).
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import posixpath
 import re
 import secrets
@@ -524,7 +525,7 @@ def add_rule(rd, reg, b, login, rid=None, allow_page=None):
     frm = core.key_of(frm_raw) if (core.page_like(core.key_of(frm_raw)) or frm_raw.lower().endswith(('.html', '.htm'))) else frm_raw.split('?')[0]
     if frm == '/' and not allow_page:
         raise ValueError('The home page cannot redirect')
-    if frm == '/admin' or frm.startswith(('/admin/', '/api/', '/_')):
+    if apppath.is_app(frm) or frm.startswith(('/api/', '/_')):
         raise ValueError('That address belongs to the admin or the site\'s services')
     code = int(b.get('code') or 301)
     if code not in (301, 410):

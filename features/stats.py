@@ -7,6 +7,7 @@
 Privacy: a visitor is sha256(salt of the day | environment | IP | user agent); the salt is replaced at midnight (the old
 one is gone), and the IP and user agent are never stored. Storage and queries: _stats_db.py. Words: _stats_parse.py.
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import collections
 import csv
 import datetime
@@ -1161,7 +1162,7 @@ def send_summary(kind, to):
     sources = rows_out('source', breakdown('source', a, b, '', [], 5))
     site = ctx().settings().get('siteName') or 'Website'
     base = (ctx().config().get('publicUrl') or '').rstrip('/')
-    link = f'{base}/admin/analytics?from={iso(a)}&to={iso(b)}' if base else ''
+    link = f'{base}{apppath.APP}/analytics?from={iso(a)}&to={iso(b)}' if base else ''
     lines = [('Visitors', cur['visitors'], prev['visitors']), ('Page views', cur['pageviews'], prev['pageviews']),
              ('Visits', cur['visits'], prev['visits']), ('Leads', sm['leads']['count'] or 0, sm['leads']['prev'] or 0)]
     text = f'{site}: analytics, {title}\n\n' + '\n'.join(f'{k}: {v:,}{_pct(v, p)}' for k, v, p in lines)

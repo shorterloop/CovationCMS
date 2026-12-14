@@ -25,7 +25,7 @@ cmsconfig.apply(_HOME / cmsconfig.FILE_NAME)          # like wp-config.php: how 
 if (_HOME / '.env').is_file():                        # older versions kept these in .env: used until moved (below)
     for _k, _v in envfile.parse((_HOME / '.env').read_text(encoding='utf-8', errors='replace')).items():
         os.environ.setdefault(_k, _v)
-import features, jobs, mailer, r2, social, store, themes  # noqa: E402,E401
+import apppath, features, jobs, mailer, r2, social, store, themes  # noqa: E402,E401
 mimetypes.add_type('application/wasm', '.wasm')   # the grammar checker in the admin is WebAssembly
 
 CMS = pathlib.Path(__file__).resolve().parent
@@ -1692,7 +1692,7 @@ def google_allows(email):
 
 # ================================================================ HTTP
 
-APP = '/admin'                                   # the admin app, its API and its previews all live under here
+APP = apppath.APP          # the admin app, its API and its previews: /admin, or ADMIN_PATH in cms-config.py (apppath.py)
 LEGACY_APP_PATHS = ('/api/', '/preview', '/theme-preview/', '/staging', '/env/')   # older root addresses: platform host only
 OAUTH_PATHS = ('/api/auth/google', '/api/auth/google/callback')   # registered with Google: answered at the root on every host
 APP_HEADERS = (('X-Robots-Tag', 'noindex, nofollow, noarchive'), ('X-Frame-Options', 'SAMEORIGIN'),
@@ -1700,16 +1700,15 @@ APP_HEADERS = (('X-Robots-Tag', 'noindex, nofollow, noarchive'), ('X-Frame-Optio
 
 
 def shadowed_by_app(rel):
-    """A site page whose address the admin app takes (/admin, /admin/…): never listed in the sitemap."""
-    rel = rel.lstrip('/')
-    return rel in ('admin', 'admin.html', 'admin.htm') or rel.startswith('admin/')
+    """A site page whose address the admin app takes (/admin, /admin/…, or the chosen ADMIN_PATH): never in the sitemap."""
+    return apppath.is_app('/' + re.sub(r'\.html?$', '', rel.lstrip('/'), flags=re.I))
 
 
-def preview_html(text, prefix='/admin/preview/'):
+def preview_html(text, prefix=APP + '/preview/'):
     """Draft pages shown at /admin/preview/: point site-root links at the drafts too, and links to pages
     use the address people see (about.html -> about, index.html -> ./), as they will when published."""
     text = PAGE_HREF.sub(lambda m: m.group(1) + (m.group(3) or './' if m.group(4).lower() == 'index' else m.group(3) + m.group(4)) + (m.group(5) or ''), text)
-    return re.sub(r'(\s(?:src|href|poster|action|data-src)=["\'])/(?!/|preview/|theme-preview/|env/|admin/|api/|_forms/|_team/)',
+    return re.sub(r'(\s(?:src|href|poster|action|data-src)=["\'])/(?!/|preview/|theme-preview/|env/|admin/|' + re.escape(APP[1:]) + '/|api/|_forms/|_team/)',
                   lambda m: m.group(1) + prefix, text)
 
 
@@ -1795,14 +1794,14 @@ class Handler(SimpleHTTPRequestHandler):
         return list(headers) + [(k, v) for k, v in APP_HEADERS if k.lower() not in have]
 
     def json(self, data, status=200, headers=()):
-        self.send(json.dumps(data, ensure_ascii=False), 'application/json; charset=utf-8', status, headers)
+        self.send(json.dumps(apppath.data(data), ensure_ascii=False), 'application/json; charset=utf-8', status, headers)
 
     def fail(self, message, status=400):
         self.json({'error': message}, status)
 
     def redirect(self, to, headers=(), status=302):
         self.send_response(status)
-        self.send_header('Location', to)
+        self.send_header('Location', apppath.url(to))
         self.send_header('Content-Length', '0')
         headers = self.with_app_headers(headers)
         if getattr(self, 'is_app', False):
@@ -1885,6 +1884,8 @@ class Handler(SimpleHTTPRequestHandler):
             gz = p.with_name(p.name + '.gz')
             if gz.is_file() and 'gzip' in (self.headers.get('Accept-Encoding') or ''):
                 return self.send(gz.read_bytes(), ctype, headers=headers + [('Content-Encoding', 'gzip'), ('Vary', 'Accept-Encoding')])
+        elif apppath.MOVED and ADMIN in p.parents and p.suffix.lower() in ('.js', '.mjs', '.html', '.css', '.json'):
+            return self.send(apppath.text(p.read_text(encoding='utf-8')), ctype, headers=headers)
         self.send(p.read_bytes(), ctype, headers=headers)
 
     # ---- GET
@@ -1915,6 +1916,9 @@ class Handler(SimpleHTTPRequestHandler):
             return path
         if path == APP or path.startswith(APP + '/'):
             return path[len(APP):] or '/'
+        if apppath.MOVED and (path == apppath.BUILTIN or path.startswith(apppath.BUILTIN + '/')) and not self.customer_host():
+            rest = path[len(apppath.BUILTIN):] or '/'           # /admin… after ADMIN_PATH moved the app: an older link
+            return rest if rest.startswith('/api/') else 'moved:' + rest
         if any(path == x.rstrip('/') or path.startswith(x.rstrip('/') + '/') for x in LEGACY_APP_PATHS) and not self.customer_host():
             return 'legacy:' + path
         return None
@@ -1931,6 +1935,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send('Not found', 'text/plain; charset=utf-8', 404)
         if route in OAUTH_PATHS:
             return self.api('GET', route[len('/api/'):])
+        if route.startswith('moved:'):                   # /admin… while the app lives at ADMIN_PATH: go there
+            query = ('?' + self.path.split('?', 1)[1]) if '?' in self.path else ''
+            return self.redirect(APP + route[len('moved:'):] + query)
         if route.startswith('legacy:'):                  # an older bookmark or link: the same thing, under /admin
             old = route[len('legacy:'):]
             if old.startswith('/api/'):
@@ -3242,7 +3249,7 @@ def check_routing(domain, admin_off=False, timeout=6):
         return {'status': r.status if hasattr(r, 'status') else r.code, 'app': r.headers.get('X-Covation-App') == 'admin',
                 'robots': r.headers.get('X-Robots-Tag') or ''}
     for scheme in ('https', 'http'):
-        admin, site = ask(f'{scheme}://{domain}/admin/'), ask(f'{scheme}://{domain}/')
+        admin, site = ask(f'{scheme}://{domain}{APP}/'), ask(f'{scheme}://{domain}/')
         if 'error' not in admin or 'error' not in site:
             break
     out = {'scheme': scheme, 'admin': admin, 'site': site}
@@ -3253,14 +3260,14 @@ def check_routing(domain, admin_off=False, timeout=6):
         out['message'] = (('The website answers at ' + f'{scheme}://{domain}/.' if 'error' not in site and site.get('status', 0) < 400 else
                            f'{scheme}://{domain}/ does not show the website yet' + (f' ({site["error"]}).' if 'error' in site else f' (it answered {site.get("status")}).'))
                           + (' The admin is not on this domain, as it should be.' if not admin.get('app') else
-                             ' /admin still opens the admin on this domain: a proxy in front may be caching it.'))
+                             f' {APP} still opens the admin on this domain: a proxy in front may be caching it.'))
     elif admin.get('app') and not site.get('app'):
         out['ok'] = 'noindex' in admin.get('robots', '')
-        out['message'] = f'{scheme}://{domain}/admin opens this admin, and the rest of the domain is your website.'
+        out['message'] = f'{scheme}://{domain}{APP} opens this admin, and the rest of the domain is your website.'
     elif not admin.get('app'):
         out['ok'] = False
-        out['message'] = (f'{scheme}://{domain}/admin does not reach this admin: the domain points at a host that only has the '
-                          'published files. Point the domain at this server, or have that host pass /admin/* through to it.')
+        out['message'] = (f'{scheme}://{domain}{APP} does not reach this admin: the domain points at a host that only has the '
+                          f'published files. Point the domain at this server, or have that host pass {APP}/* through to it.')
     else:
         out['ok'], out['message'] = False, f'{scheme}://{domain}/ answers as the admin, not the website. Check your proxy settings.'
     return out
@@ -3303,17 +3310,17 @@ def main(args):
     if apply_db_resets():
         print('Applied a password reset from the database. Sign in with the new password.')
     if not users():
-        print(f'Not set up yet. Open http://localhost:{port_of(args)}/admin to choose the database and create the first account.\n'
+        print(f'Not set up yet. Open http://localhost:{port_of(args)}{APP} to choose the database and create the first account.\n'
               f'From another computer, the setup asks for this code: {SETUP_CODE}')
     host = args[args.index('--host') + 1] if '--host' in args else '127.0.0.1'
     port = port_of(args)
     try:
         server = Server((host, port), Handler)
     except OSError:
-        sys.exit(f'Port {port} is in use. Is the CMS already running? Open http://localhost:{port}/admin')
-    print(f'Live site: http://localhost:{port}/\nAdmin:     http://localhost:{port}/admin\n(Ctrl+C to stop)')
+        sys.exit(f'Port {port} is in use. Is the CMS already running? Open http://localhost:{port}{APP}')
+    print(f'Live site: http://localhost:{port}/\nAdmin:     http://localhost:{port}{APP}\n(Ctrl+C to stop)')
     if '--no-browser' not in args:
-        webbrowser.open(f'http://localhost:{port}/admin')
+        webbrowser.open(f'http://localhost:{port}{APP}')
     try:
         server.serve_forever()
     except KeyboardInterrupt:
