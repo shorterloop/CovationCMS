@@ -101,15 +101,31 @@ def _put(b, rel, p, size, mtime, sha):
     return parts
 
 
-def restore():
-    """Write back every file the database holds and the disk lacks. Returns how many were written."""
+def restore(replace=False):
+    """Write back every file the database holds and the disk lacks. Returns how many were written.
+    replace: the database's files win (setup took a database that already holds a site): a file on the disk that differs
+    is overwritten, and one the database does not hold is removed, so the fresh disk's starter pages never cover the site."""
     b = state['backend']
     index = _load_index(b)
     n, failed = 0, set()
+    if replace and index:
+        for rel in walk():
+            if rel not in index:
+                try:
+                    (state['home'] / rel).unlink()
+                except OSError:
+                    pass
     for rel, (size, mtime, sha, parts) in index.items():
         p = state['home'] / rel
         if p.exists():
-            continue
+            if not replace or not p.is_file():
+                continue
+            try:
+                if p.stat().st_size == size and _sha(p) == sha:
+                    os.utime(p, ns=(mtime, mtime))
+                    continue
+            except OSError:
+                pass
         if '..' in rel.split('/') or rel.startswith('/'):
             failed.add(rel)
             continue
@@ -180,13 +196,13 @@ def _loop():
         time.sleep(EVERY)
 
 
-def start(backend, home, roots, skip=()):
-    """Restore, then keep the database up to date in the background. backend: the MySQL store."""
+def start(backend, home, roots, skip=(), replace=False):
+    """Restore, then keep the database up to date in the background. backend: the MySQL store. replace: see restore."""
     if state['on'] or getattr(backend, 'name', '') != 'mysql' or not wanted():
         return False
     backend.x(table(backend.p))
     state.update(on=True, backend=backend, home=home, roots=list(roots), skip=list(skip))
-    n = restore()
+    n = restore(replace)
     if n:
         print(f'Restored {n} file{"s" if n != 1 else ""} from the database.', flush=True)
     state['thread'] = threading.Thread(target=_loop, name='files-to-db', daemon=True)   # its first pass copies what is new

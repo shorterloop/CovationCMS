@@ -59,9 +59,16 @@ LEGACY_DB_FILE = DATA / 'db.json'          # older versions: the connection
 
 
 def save_config(values):
-    """Set CMS_DB_* / CMS_SECRET_KEY / other settings in cms-config.py (owner-only), keeping the rest."""
+    """Set CMS_DB_* / CMS_SECRET_KEY / other settings in cms-config.py (owner-only), keeping the rest, then read the
+    file back: a value that did not reach the file fails here, not at the next deploy."""
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     cmsconfig.write(CONFIG_FILE, values)
+    have = cmsconfig.inside(cmsconfig.read(CONFIG_FILE))
+    for k, v in values.items():
+        if k in ('CMS_DB_HOST', 'CMS_DB_PORT', 'CMS_DB_SOCKET'):
+            continue
+        if v is not None and str(v) and have.get(k) != str(v):
+            raise ValueError(f'{k} could not be saved in {CONFIG_FILE}. Check that the CMS can write there.')
 
 
 def move_legacy_files():
@@ -211,12 +218,35 @@ def save_secret_key(key):
     config_to_db()
 
 
+RAILWAY_VARS = ('RAILWAY_PROJECT_ID', 'RAILWAY_SERVICE_ID', 'RAILWAY_ENVIRONMENT_ID', 'RAILWAY_ENVIRONMENT',
+                'RAILWAY_ENVIRONMENT_NAME', 'RAILWAY_DEPLOYMENT_ID', 'RAILWAY_REPLICA_ID')
+
+
+def wiping_host():
+    """The host's name when it empties the server's disk on every deploy."""
+    if any(os.environ.get(k) for k in RAILWAY_VARS):
+        return 'Railway'
+    return 'Render' if os.environ.get('RENDER') else ''
+
+
+def config_kept():
+    """Where the connection lives, and so whether the next deploy finds it: variables (the host's own), volume (the
+    file on the host's volume), file (CMS_CONFIG_FILE), disk (the file on a disk that stays), lost (the file on a disk
+    the host empties on every deploy)."""
+    if platform_db() or os.environ.get('CMS_DB_NAME') and not cmsconfig.read(CONFIG_FILE).get('DB_NAME'):
+        return 'variables'
+    if os.environ.get('CMS_CONFIG_FILE'):
+        return 'file'
+    if any(os.environ.get(k) for k in cmsconfig.VOLUME_VARS):
+        return 'volume'
+    return 'lost' if wiping_host() else 'disk'
+
+
 def keep_warning():
     """On a host that empties the disk on every deploy, with no volume and no connection of its own: what is entered in
     setup would be lost at the next deploy. Says how to keep it."""
-    on = 'Railway' if os.environ.get('RAILWAY_PROJECT_ID') or os.environ.get('RAILWAY_ENVIRONMENT') else \
-        'Render' if os.environ.get('RENDER') else ''
-    if not on or platform_db() or os.environ.get('CMS_CONFIG_FILE') or any(os.environ.get(k) for k in cmsconfig.VOLUME_VARS):
+    on = wiping_host()
+    if config_kept() != 'lost':
         return ''
     how = ('add a Volume to this service (Settings › Volumes, mounted at /data) and redeploy' if on == 'Railway'
            else 'add a Disk to this service and set CMS_VOLUME to its mount path')
@@ -224,11 +254,39 @@ def keep_warning():
             f'First {how}: the CMS then keeps them there and reads them back after every restart.')
 
 
-def files_to_db():
-    """The site's files in MySQL too, restored when the disk is empty (filestore.py)."""
+def files_to_db(replace=False):
+    """The site's files in MySQL too, restored when the disk is empty (filestore.py). replace: the database's files win."""
     if store.backend and store.backend.name == 'mysql':
         import filestore
-        filestore.start(store.backend, HOME, [SITE, PUBLISHED, PREVIOUS, ENVS, DATA], skip=[DATA / 'cache'])
+        filestore.start(store.backend, HOME, [SITE, PUBLISHED, PREVIOUS, ENVS, DATA], skip=[DATA / 'cache'], replace=replace)
+
+
+def adopt_saved_key(backend):
+    """Setup took a database that already holds a site: its saved keys (Claude, mail...) were encrypted with the key it
+    keeps, sealed, in its cms-config record. That key is used, unless the key this process has is the one that opens them."""
+    sealed = (backend.get('cms-config') or {}).get('CMS_SECRET_KEY')
+    if not sealed:
+        return
+    try:
+        key = store.decrypt(sealed, _config_seal())
+    except (ValueError, TypeError):
+        print('The encryption key saved in the database could not be opened: the database password changed. '
+              'Enter the saved keys again.', flush=True)
+        return
+    cur = os.environ.get('CMS_SECRET_KEY', '').strip()
+    if cur == key:
+        return
+    rows = [r['value'] for r in backend.secrets().values() if r.get('value')]
+
+    def opens(k):
+        try:
+            store.decrypt(rows[0], bytes.fromhex(k))
+            return True
+        except (ValueError, TypeError):
+            return False
+    if cur and rows and opens(cur) and not opens(key):
+        return
+    save_config({'CMS_SECRET_KEY': key})
 
 
 move_legacy_files()
@@ -1223,6 +1281,8 @@ def connect_database(cfg, mode):
                 raise RuntimeError('Not everything read back from MySQL' + (f' ({", ".join(bad[:3])})' if bad else '') +
                                    '. Nothing was changed here; empty the tables with this prefix, or use another prefix, and try again.')
         save_config({'CMS_DB_' + k.upper(): cfg.get(k, '') for k in DB_KEYS})
+        if mode == 'use':
+            adopt_saved_key(new)                # the key that opens the keys this database already holds
         store._key()                            # the encryption key goes into cms-config.py
         store.backend = new
         if files:                               # the records are in MySQL now (or, with 'use', MySQL's are the site's)
@@ -1234,8 +1294,8 @@ def connect_database(cfg, mode):
                     d.rmdir()
         move_env_keys()
         move_theme_meta()
-        config_to_db()
-        files_to_db()
+        config_from_db()                        # the database's own settings (front site, admin path), then ours into it
+        files_to_db(replace=mode == 'use')      # a site already there: its files, not this fresh disk's starter pages
     store.log('connected', 'database', f'Moved {len(moved)} records into MySQL {cfg["name"]}' if moved else f'Connected to MySQL {cfg["name"]}')
     return {**info, 'moved': len(moved)}
 
@@ -2375,7 +2435,8 @@ class Handler(SimpleHTTPRequestHandler):
     def get_setup_status(self):
         self.json({'needed': not users(), 'database': store.backend.name, 'filesAllowed': files_allowed(),
                    'codeNeeded': self.client_address[0] not in ('127.0.0.1', '::1'), 'siteName': settings()['siteName'],
-                   'db': SETUP_DB, 'keepWarning': keep_warning()})
+                   'db': SETUP_DB, 'keepWarning': keep_warning(), 'keptOn': config_kept(),
+                   'configFile': str(CONFIG_FILE) if not users() and config_kept() in ('volume', 'file') else ''})
 
     def post_setup_test(self):
         """Try the connection; a database that does not exist yet is created with the same account when it may."""

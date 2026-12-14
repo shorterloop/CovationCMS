@@ -139,8 +139,18 @@ def write(path, updates):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         f.write(render(out))
+        f.flush()
+        os.fsync(f.fileno())                    # on the disk before the host can stop the process
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
+    try:
+        dfd = os.open(path.parent, os.O_RDONLY)   # and the new name too
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
     for k, val in updates.items():
         if val is None:
             os.environ.pop(k, None)
