@@ -3378,7 +3378,10 @@ def main(args):
         server = Server((host, port), Handler)
     except OSError:
         sys.exit(f'Port {port} is in use. Is the CMS already running? Open http://localhost:{port}{APP}')
-    print(f'Live site: http://localhost:{port}/\nAdmin:     http://localhost:{port}{APP}\n(Ctrl+C to stop)')
+    docsproxy.start_local(CMS, DATA)                        # the local docs (DOCS_ORIGIN on localhost): mint dev, stopped with the server
+    print(f'Live site: http://localhost:{port}/\nAdmin:     http://localhost:{port}{APP}' +
+          (f'\nDocs:      http://localhost:{port}{docsproxy.BASE}' if docsproxy.ORIGIN else '') + '\nPreview:   ' +
+          f'http://localhost:{port}/preview\n(Ctrl+C to stop)')
     if '--no-browser' not in args:
         webbrowser.open(f'http://localhost:{port}{APP}')
     try:
