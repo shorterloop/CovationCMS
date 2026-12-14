@@ -8,6 +8,7 @@ Privacy: a visitor is sha256(salt of the day | environment | IP | user agent); t
 one is gone), and the IP and user agent are never stored. Storage and queries: _stats_db.py. Words: _stats_parse.py.
 """
 import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
+import clientip  # noqa: E402  (the visitor's address behind proxies: TRUST_PROXY)
 import collections
 import csv
 import datetime
@@ -270,6 +271,8 @@ def deployed_origins():
 
 def client_ip(h):
     """The visitor's address. A proxy's header is believed only when the request came from a private or local address."""
+    if clientip.hops():
+        return clientip.visitor(h)                  # TRUST_PROXY set: X-Forwarded-For, counted from the end
     peer = h.client_address[0]
     try:
         p = ipaddress.ip_address(peer)
