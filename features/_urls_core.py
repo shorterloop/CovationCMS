@@ -13,6 +13,7 @@ change (store.log) instead of a copy of the whole registry:
 A page's key is its address without the trailing slash and without .html ('/' for the home page, '/about', '/blog/x').
 Its path is the address as served, following the trailing-slash setting ('/about/' or '/about').
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import datetime
 import hashlib
 import html as htmllib
@@ -208,7 +209,7 @@ def resolve_key(href, base_rel, hosts):
         path_ = '/' + ('' if joined == '.' else joined)
     else:
         path_ = path
-    if path_ == '/admin' or path_.startswith(('/admin/', '/api/', '/_')):
+    if apppath.is_app(path_) or path_.startswith(('/api/', '/_')):
         return None
     return kind, h, key_of(path_), tail, path
 

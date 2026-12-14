@@ -6,6 +6,7 @@ Content lives in the CMS store (ctx.store: JSON files or MySQL): 'blog/posts/<id
 category, tag and author, feeds, a search index, /resources/ and /glossary/. They are framed by a page of the site
 (its head, shared header and footer), so they look like the rest of it, and are published like any other page.
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import datetime
 import html as htmllib
 import http.client
@@ -474,7 +475,7 @@ def clean_html(text):
     faithful = is_blocks(text)
     c = Cleaner(faithful)
     # the editor shows drafts' files from /admin/preview/… (or the older /preview/…); what is stored is the site's own address
-    text = re.sub(r'''(["'(=]\s*)/(?:admin/)?preview/''', r'\1/', str(text))
+    text = apppath.PREVIEW_IN_HTML.sub(r'\1/', str(text))
     try:
         c.feed(str(text))
         out = c.result()

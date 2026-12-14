@@ -36,6 +36,7 @@ The live site is served at `http://localhost:8765/`.
 | `--no-browser` | Doesn't open a browser. |
 | `python3 cms/server.py adduser name@example.com` | Adds an admin, or resets their password. |
 | `CMS_HOME=/srv/mysite` | Keeps the site's files in another folder. The default is the folder above `cms/`. |
+| `ADMIN_PATH = '/cms'` in `cms-config.py`, or `CMS_ADMIN_PATH=/cms` | Moves the admin from `/admin` to another path. Old `/admin` links redirect. The code keeps writing `/admin`; `cms/apppath.py` translates it at the edges. |
 
 ## Where things live
 

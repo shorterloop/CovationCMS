@@ -19,6 +19,7 @@ The Indexing API is never used: Google allows it only for JobPosting and Broadca
 
 GOOGLE_API_BASE (tests only) sends every one of these to a local stub instead.
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import base64
 import datetime
 import json
@@ -107,6 +108,7 @@ def start(h, login, upgrade=False, nxt=''):
     now = time.time()
     for k in [k for k, v in _pending.items() if v['expires'] < now]:
         _pending.pop(k, None)
+    nxt = apppath.internal(nxt)                        # the tab to return to, as the browser had it
     nxt = nxt if isinstance(nxt, str) and nxt.startswith('/admin/health/') and '//' not in nxt else '/admin/health/connections'
     _pending[state] = {'login': login, 'upgrade': upgrade, 'next': nxt, 'expires': now + 600}
     scope = ['openid', 'email', SCOPE_FULL if upgrade else SCOPE_READ]

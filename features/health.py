@@ -34,6 +34,7 @@ the settings are saved with store.put and so appear in Activity):
     health/notifications       the notification centre (300 kept, read state per person)
     health/mail                one entry per email sent (audit id or summary period): never sent twice
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import datetime
 import hashlib
 import json
@@ -108,7 +109,7 @@ def parse_time(iso):
 
 def admin_link(path):
     base = (CTX.config().get('publicUrl') or '').rstrip('/')
-    return f'{base}{path}' if base else ''
+    return f'{base}{apppath.url(path)}' if base else ''
 
 
 # ---------------------------------------------------------------- notifications
