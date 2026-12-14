@@ -12,7 +12,7 @@ It needs only Python 3.9 or newer. There is nothing to install and no build step
 python3 cms/server.py
 ```
 
-The first run creates a blank starter page (no theme ships with the CMS: upload one under Themes) and opens `http://localhost:8765/admin`, where setup walks you through:
+The first run creates the site from the built-in **Starter** template (home, about, contact and 404 pages, 24 blocks and 4 page layouts, in `cms/templates/starter/`) and opens `http://localhost:8765/admin`, where setup walks you through:
 
 1. **Language.** The language the site is written in. Every page gets it as `<html lang>`.
 2. **Before getting started.** What you need: a MySQL database name (it doesn't have to exist yet), a MySQL username and password, and where MySQL runs.

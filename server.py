@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Covation Labs CMS (a Shorter Loop company): edit a static website at /admin, publish it as plain files.
 
-    python3 cms/server.py                      start (first run: a blank starter page; upload a theme in the admin)
+    python3 cms/server.py                      start (first run: the site starts from the built-in Starter template)
     python3 cms/server.py adduser NAME|EMAIL   add an admin with a password (or reset one)
     python3 cms/server.py --host 0.0.0.0 --port 8765 --no-browser      on a server
 
@@ -930,9 +930,30 @@ def read_template(d):
             'blockStyles': meta.get('blockStyles', []), 'layouts': layouts, 'blocks': blocks}
 
 
+STARTER_NAME = 'Your company'      # the name in the Starter template's pages, until setup gives the real one
+
+
+def name_starter_site(name, lang=None):
+    """Put the site's name (and language) into pages that still carry the Starter template's placeholder."""
+    if settings().get('template') != 'starter':
+        return
+    changed = False
+    with lock:
+        for p in pages():
+            t = read(p)
+            new = t.replace(STARTER_NAME, html.escape(name, quote=False))
+            if lang and LANG.match(lang):
+                new = new.replace('<html lang="en">', f'<html lang="{lang}">', 1)
+            if new != t:
+                p.write_text(new, encoding='utf-8')
+                changed = True
+        if changed:
+            seed_parts(reset=True)
+
+
 def init_site(template=None):
-    """Create site/ (first run): from a theme when one is installed or named, else one blank starter page.
-    No theme ships with the CMS: upload one in the admin (Themes) to start from it."""
+    """Create site/ (first run): from the named theme, else the first built-in one (templates/starter), else one
+    blank starter page. Other themes can be uploaded and used later in the admin (Themes)."""
     names = [t['id'] for t in all_themes()]
     if SITE.exists() and any(SITE.iterdir()):
         sys.exit('site/ already has files. Move them away first.')
@@ -2194,6 +2215,7 @@ class Handler(SimpleHTTPRequestHandler):
             s['language'] = lang
         s['liveIndexing'] = not b.get('discourage')
         save_json(DATA / 'settings.json', s)
+        name_starter_site(s['siteName'], s.get('language'))
         store.set_actor(login)
         set_user(login, role='owner', password=password, name=str(b.get('name') or '').strip() or None, username=username or None)
         store.log('set up', 'site', f'Set up the CMS; {login} is the owner')
