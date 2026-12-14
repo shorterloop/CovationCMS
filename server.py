@@ -293,7 +293,10 @@ move_legacy_files()
 store.SAVE_KEY = save_secret_key
 open_store()
 config_from_db()
-files_to_db()
+READY = threading.Event()               # set once the files are back and the site is ready; until then: the starting page
+if __name__ != '__main__':              # imported (tests, tools): ready at once. Run as the server: main() opens the port
+    files_to_db()                       # first, then brings the files back while answering "starting"
+    READY.set()
 envfile.LOOKUP = store.secret
 
 TEXT_EXT = {'.html', '.htm', '.css', '.js', '.json', '.svg', '.txt', '.xml', '.md', '.webmanifest'}
@@ -547,6 +550,7 @@ def key_status():
             row['value'] = envfile.get(name)
         if s:
             row['updated'], row['by'] = s.get('updated'), s.get('by')
+            row['unreadable'] = store.secret_unreadable(name)   # saved under an encryption key this server no longer has
         out.append(row)
     return out
 
@@ -1976,6 +1980,35 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PUBLISHED), **kwargs)
 
+    def starting(self):
+        """While the CMS starts (its files coming back from the database after a deploy): 503 with a page that reloads
+        itself, so the port answers at once and the host never shows a bad gateway."""
+        if READY.is_set():
+            return False
+        import filestore
+        total, done = filestore.state.get('restore_total') or 0, filestore.state.get('restore_done') or 0
+        what = (f'Bringing the site\'s files back from the database: {done:,} of {total:,}.' if total else 'Starting up.')
+        path = urllib.parse.urlparse(self.path).path
+        if '/api/' in path:
+            body = json.dumps({'error': 'The CMS is starting. ' + what, 'starting': True}).encode()
+            ctype = 'application/json'
+        else:
+            body = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, '
+                    'initial-scale=1"><meta http-equiv="refresh" content="3"><meta name="robots" content="noindex"><title>Starting'
+                    '</title></head><body style="font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:20vh auto;padding:0 20px;'
+                    f'color:#242E63"><h1 style="font-size:22px">The site is starting</h1><p>{html.escape(what)}</p><p style="color:#666">'
+                    'This page reloads by itself.</p></body></html>').encode()
+            ctype = 'text/html; charset=utf-8'
+        self.send_response(503)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Retry-After', '3')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+        return True
+
     def log_message(self, fmt, *args):
         if self.command == 'POST' or (len(args) > 1 and str(args[1])[:1] == '5'):
             sys.stderr.write('%s %s\n' % (self.command, fmt % args))
@@ -2158,6 +2191,8 @@ class Handler(SimpleHTTPRequestHandler):
         return False
 
     def do_GET(self):
+        if self.starting():
+            return
         path = urllib.parse.urlparse(self.path).path
         if self.docs(path):
             return
@@ -2226,6 +2261,8 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send('Not found', 'text/plain; charset=utf-8', 404)
 
     def do_HEAD(self):
+        if self.starting():
+            return
         path = urllib.parse.urlparse(self.path).path
         if self.docs(path):
             return
@@ -2406,6 +2443,8 @@ class Handler(SimpleHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = do_OPTIONS = other_method
 
     def do_POST(self):
+        if self.starting():
+            return
         path = urllib.parse.urlparse(self.path).path
         if self.docs(path):
             return
@@ -3688,20 +3727,14 @@ def port_of(args):
     return int(args[args.index('--port') + 1]) if '--port' in args else int(os.environ.get('CMS_PORT', 8765))
 
 
-def main(args):
-    try:
-        sys.stdout.reconfigure(line_buffering=True)        # a host's log (Railway, Docker) shows each line, the setup code too
-    except (AttributeError, ValueError):
-        pass
-    import filestore
-    filestore.on_stop()                                  # SIGTERM: the files' last copy into the database, then stop
+def boot(args):
+    """What the server does before it serves: the files back from the database, a site to edit, the features."""
+    files_to_db()
     DATA.mkdir(parents=True, exist_ok=True)
     if load_json(DATA / 'config.json', None) is None:      # in the database with MySQL: never on disk, so not .exists()
         save_json(DATA / 'config.json', default_config())
-    if args[:1] == ['adduser']:
-        return ask_new_admin(args[1] if len(args) > 1 else None)
-    if args[:1] == ['init']:
-        return init_site(args[1] if len(args) > 1 else None)
+    if args[:1] in (['adduser'], ['init']):
+        return
     if not SITE.exists() or not any(SITE.iterdir()):
         init_site(args[args.index('--template') + 1] if '--template' in args else None)
     seed_parts()
@@ -3711,18 +3744,44 @@ def main(args):
     if not users():
         print(f'Not set up yet. Open http://localhost:{port_of(args)}{APP} to choose the database and create the first account.\n'
               f'From another computer, the setup asks for this code: {SETUP_CODE}')
+
+
+def main(args):
+    try:
+        sys.stdout.reconfigure(line_buffering=True)        # a host's log (Railway, Docker) shows each line, the setup code too
+    except (AttributeError, ValueError):
+        pass
+    import filestore
+    filestore.on_stop()                                  # SIGTERM: the files' last copy into the database, then stop
+    if args[:1] == ['adduser']:
+        boot(args)
+        return ask_new_admin(args[1] if len(args) > 1 else None)
+    if args[:1] == ['init']:
+        boot(args)
+        return init_site(args[1] if len(args) > 1 else None)
     host = args[args.index('--host') + 1] if '--host' in args else '127.0.0.1'
     port = port_of(args)
     try:
-        server = Server((host, port), Handler)
+        server = Server((host, port), Handler)            # the port first: the host sees the server up at once
     except OSError:
         sys.exit(f'Port {port} is in use. Is the CMS already running? Open http://localhost:{port}{APP}')
+
+    def ready():
+        try:
+            boot(args)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            print('Starting hit the error above; the CMS serves anyway.', flush=True)
+        finally:
+            READY.set()
+        at = f'http://localhost:{port}'
+        print((f'Website:   {at}/   ({FRONT})\nPublished: {at}{PUBLISHED_AT}   (what Publish makes)' if FRONT else
+               f'Live site: {at}/') + f'\nAdmin:     {at}{APP}' +
+              (f'\nDocs:      {at}{docsproxy.BASE}' if docsproxy.ORIGIN else '') +
+              f'\nDrafts:    {at}{APP}/preview/   (signed in)\n(Ctrl+C to stop)')
+    threading.Thread(target=ready, name='boot', daemon=True).start()
     docsproxy.start_local(CMS, DATA)                        # the local docs (DOCS_ORIGIN on localhost): mint dev, stopped with the server
-    at = f'http://localhost:{port}'
-    print((f'Website:   {at}/   ({FRONT})\nPublished: {at}{PUBLISHED_AT}   (what Publish makes)' if FRONT else
-           f'Live site: {at}/') + f'\nAdmin:     {at}{APP}' +
-          (f'\nDocs:      {at}{docsproxy.BASE}' if docsproxy.ORIGIN else '') +
-          f'\nDrafts:    {at}{APP}/preview/   (signed in)\n(Ctrl+C to stop)')
     if '--no-browser' not in args:
         webbrowser.open(f'http://localhost:{port}{APP}')
     try:

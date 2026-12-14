@@ -167,6 +167,18 @@ def conn_of(pid):
     return out
 
 
+def missing_key(pid, conn):
+    """A secret field the provider needs is empty: say why, instead of sending the host an empty key."""
+    prov = _mods[pid].PROVIDER
+    for f in prov.get('fields', []):
+        if f.get('secret') and f.get('required') and not conn.get(f['key']):
+            where = 'Settings › Hosting and domain'
+            if CTX.store.secret_unreadable(secret_name(pid, f['key'])):
+                raise http.DeployError(f'The saved {prov["name"]} {f["label"]} cannot be opened: it was saved with an encryption '
+                                       f'key this server no longer has. Enter the {f["label"]} again in {where}, then retry.')
+            raise http.DeployError(f'No {prov["name"]} {f["label"]} is saved. Enter it in {where}, then retry.')
+
+
 def dns_conn():
     tok = CTX.store.secret(DNS_SECRET)
     if not tok:
@@ -424,6 +436,7 @@ def deploy_once(job, pid, e, trigger, by):
 
     try:
         conn = conn_of(pid)
+        missing_key(pid, conn)
         folder = CTX.env_dir(e['id'])
         if not folder.is_dir() or not any(folder.iterdir()):
             raise http.DeployError(f'Nothing is published to {e["name"]} yet. Publish first.')
@@ -681,7 +694,8 @@ def _secret_view(pid):
     for f in _mods[pid].PROVIDER.get('fields', []):
         if f.get('secret'):
             s = status.get(secret_name(pid, f['key']))
-            out[f['key']] = {'set': bool(s), 'last4': (s or {}).get('last4') or ''}
+            out[f['key']] = {'set': bool(s), 'last4': (s or {}).get('last4') or '',
+                             'unreadable': bool(s) and CTX.store.secret_unreadable(secret_name(pid, f['key']))}
     return out
 
 

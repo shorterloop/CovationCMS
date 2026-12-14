@@ -736,7 +736,7 @@ async function themesPage(main) {
           ${t.report ? '<button class="btn btn-sm" data-report>Import report</button>' : ''}
           ${t.active ? '' : '<button class="btn btn-sm btn-primary" data-use>Use this theme</button>'}
           ${t.active ? '' : t.source === 'uploaded' ? '<button class="btn btn-sm btn-danger row-end" data-del>Delete</button>'
-            : t.source === 'built in' ? '<button class="btn btn-sm row-end" data-hide>Hide</button>' : ''}</div></section>`);
+            : t.source === 'built in' ? '<button class="btn btn-sm btn-danger row-end" data-hide>Delete</button>' : ''}</div></section>`);
       const rep = card.querySelector('[data-report]');
       if (rep) rep.onclick = () => reportBox(t.report, t.id);
       const use = card.querySelector('[data-use]');
@@ -756,12 +756,13 @@ async function themesPage(main) {
       };
       const hide = card.querySelector('[data-hide]');
       if (hide) hide.onclick = async () => {
-        try { await api('themes/delete', { method: 'POST', json: { id: t.id } }); toast(`${t.name} is hidden. It comes with the CMS, so it can be shown again.`, 'ok'); load(); } catch (err) { fail(err); }
+        if (!await confirmBox(`Delete ${t.name}?`, `It goes from your themes. Your site does not use it, so nothing on the site changes. ${t.name} comes with the CMS, so you can bring it back under the list of themes.`, { ok: 'Delete the theme', danger: true })) return;
+        try { await api('themes/delete', { method: 'POST', json: { id: t.id } }); toast(`Deleted ${t.name}`, 'ok'); load(); } catch (err) { fail(err); }
       };
       grid.append(card);
     }
     if (hiddenOnes.length) {
-      const more = h(`<p class="hint" style="grid-column:1/-1">${hiddenOnes.length} built-in theme${hiddenOnes.length === 1 ? ' is' : 's are'} hidden. <button class="btn btn-sm" data-show>Show ${hiddenOnes.length === 1 ? 'it' : 'them'}</button></p>`);
+      const more = h(`<p class="hint" style="grid-column:1/-1">Deleted built-in theme${hiddenOnes.length === 1 ? '' : 's'}: ${hiddenOnes.map(t => esc(t.name)).join(', ')}. <button class="btn btn-sm" data-show>Bring ${hiddenOnes.length === 1 ? 'it' : 'them'} back</button></p>`);
       more.querySelector('[data-show]').onclick = async () => {
         try { for (const t of hiddenOnes) await api('themes/delete', { method: 'POST', json: { id: t.id, show: true } }); load(); } catch (err) { fail(err); }
       };

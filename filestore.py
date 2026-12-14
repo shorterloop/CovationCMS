@@ -108,6 +108,7 @@ def restore(replace=False):
     b = state['backend']
     index = _load_index(b)
     n, failed = 0, set()
+    state['restore_total'], state['restore_done'] = len(index), 0
     if replace and index:
         for rel in walk():
             if rel not in index:
@@ -116,6 +117,7 @@ def restore(replace=False):
                 except OSError:
                     pass
     for rel, (size, mtime, sha, parts) in index.items():
+        state['restore_done'] += 1
         p = state['home'] / rel
         if p.exists():
             if not replace or not p.is_file():

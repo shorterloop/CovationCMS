@@ -35,13 +35,14 @@ function status(group, data) {
 
 export function keyField(k) {
   const id = 'k-' + k.name;
-  const src = k.source === 'saved' ? `<span class="badge badge-ok" title="Saved ${k.updated ? 'by ' + esc(k.by || '') : ''}">Saved</span>`
+  const src = k.unreadable ? '<span class="badge badge-warn" title="It was saved with an encryption key this server no longer has, so it cannot be used. Enter it again.">Enter again</span>'
+    : k.source === 'saved' ? `<span class="badge badge-ok" title="Saved ${k.updated ? 'by ' + esc(k.by || '') : ''}">Saved</span>`
     : k.source === 'environment' ? '<span class="badge" title="Set in the server\'s environment. Saving here takes over.">From the environment</span>' : '';
   let control;
   if (k.choices) control = `<select id="${id}" class="input" name="${k.name}"><option value="">${k.name === 'ZEPTO_HOST' ? 'api.zeptomail.in (India, default)' : 'Not set'}</option>${k.choices.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>`;
   else if (k.secret) control = `<div class="keyfield"><input id="${id}" class="input mono" name="${k.name}" type="password" autocomplete="new-password" spellcheck="false"
-      placeholder="${k.source ? `Saved ••••${esc(k.last4 || '')}. Type to replace.` : 'Paste the key'}"><button type="button" class="btn btn-sm btn-ghost" data-reveal aria-label="Show what you typed">Show</button></div>`;
-  else control = `<input id="${id}" class="input" name="${k.name}" type="text" spellcheck="false" placeholder="${esc(k.hint && !k.hint.includes('›') ? k.hint : '')}">`;
+      placeholder="${k.unreadable ? 'Saved with an old encryption key: paste it again' : k.source ? `Saved ••••${esc(k.last4 || '')}. Type to replace.` : 'Paste the key'}"><button type="button" class="btn btn-sm btn-ghost" data-reveal aria-label="Show what you typed">Show</button></div>`;
+  else control = `<input id="${id}" class="input" name="${k.name}" type="text" spellcheck="false" placeholder="${k.unreadable ? 'Saved with an old encryption key: enter it again' : esc(k.hint && !k.hint.includes('›') ? k.hint : '')}">`;
   const f = h(`<div class="field"><label for="${id}"><span>${esc(k.label)}</span><span class="row" style="gap:6px">${src}${k.source === 'saved' ? `<button type="button" class="btn-link" data-clear="${k.name}">Remove</button>` : ''}</span></label>${control}
     ${k.hint && k.hint.includes('›') ? `<span class="hint">${esc(k.hint)}</span>` : ''}</div>`);
   const input = f.querySelector('[name]');

@@ -137,7 +137,7 @@ function connectForm(ui) {
     const val = f.secret ? '' : ((saved && saved.fields[f.key]) || (f.key === 'project' ? s.project : ''));
     const input = f.multiline
       ? `<textarea id="${id}" data-field="${esc(f.key)}" rows="4" spellcheck="false" placeholder="${esc(sec && sec.set ? 'Saved. Leave empty to keep it.' : f.placeholder || '')}"></textarea>`
-      : `<input id="${id}" data-field="${esc(f.key)}" type="${f.secret ? 'password' : 'text'}" autocomplete="${f.secret ? 'new-password' : 'off'}" spellcheck="false" value="${esc(val)}" placeholder="${esc(sec && sec.set ? `Saved (ends ${sec.last4 || '••••'}). Leave empty to keep it.` : f.placeholder || '')}">`;
+      : `<input id="${id}" data-field="${esc(f.key)}" type="${f.secret ? 'password' : 'text'}" autocomplete="${f.secret ? 'new-password' : 'off'}" spellcheck="false" value="${esc(val)}" placeholder="${esc(sec && sec.unreadable ? 'Saved with an old encryption key: paste it again' : sec && sec.set ? `Saved (ends ${sec.last4 || '••••'}). Leave empty to keep it.` : f.placeholder || '')}">`;
     fields.append(h(`<div class="field${f.multiline ? ' hs-wide' : ''}"><label for="${id}">${esc(f.label)}${f.required ? '' : ' <span class="hint">optional</span>'}</label>${input}<span class="hint">${esc(f.help || '')}</span></div>`));
   }
   const projectHint = () => {
@@ -181,7 +181,7 @@ function connected(ui) {
   const c = s.connections[s.active];
   const keys = Object.entries(c.secrets).filter(([, v]) => v.set).map(([k, v]) => {
     const f = prov.fields.find(x => x.key === k);
-    return `<span class="hs-key">${esc(f ? f.label : k)} <code>••••${esc(v.last4 || '')}</code></span>`;
+    return `<span class="hs-key">${esc(f ? f.label : k)} <code>••••${esc(v.last4 || '')}</code>${v.unreadable ? ' <span class="badge badge-warn" title="It was saved with an encryption key this server no longer has. Edit the connection and paste it again.">Enter again</span>' : ''}</span>`;
   }).join('');
   const head = h(`<div class="hs-conn">
       <div class="hs-conn__main">

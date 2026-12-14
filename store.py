@@ -381,6 +381,21 @@ def secret(name):
         return None
 
 
+def secret_unreadable(name):
+    """The key is saved but cannot be opened: it was encrypted with another SECRET_KEY (one lost with an emptied disk)."""
+    try:
+        row = backend.secrets().get(name)
+    except Exception:
+        return False
+    if not row:
+        return False
+    try:
+        decrypt(row['value'])
+        return False
+    except Exception:
+        return True
+
+
 def set_secret(name, value):
     if value in (None, ''):
         backend.put_secret(name, None)
