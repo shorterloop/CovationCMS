@@ -184,6 +184,8 @@ Every publish is logged with its note. The previous publish can be restored.
 
 ### Hosting: automatic deploys
 
+Media storage (Settings › Advanced, or Storage in the media library): before the first upload the admin asks where files go. With a bucket (Cloudflare R2, Amazon S3, Bunny or any S3-compatible storage; `bucket.py`, run by `features/media_storage.py`), pictures, video, sound and PDFs are uploaded in the background under names that carry a hash of their content, and every build points the published pages and stylesheets at the bucket's public address (CNAME). Drafts and the preview keep the server's copy.
+
 Settings › Hosting and domain: pick the host, paste a token once, and every publish, move-on and going back deploys the environment to it by itself; each environment also has "Deploy now" (and "Retry" after a failure). Cloudflare Pages, Netlify, Vercel, Firebase Hosting, AWS S3 + CloudFront, GitHub Pages and FTP are built in (`features/_deploy_<host>.py`, run by `features/deploy.py`; plain HTTP to each host's API, no CLI or Node.js).
 
 - Every environment gets its own project on the host, made for you: `<project>` for production, `<project>-<environment>` for the others. Its address and domain show in a table with the last deploy.

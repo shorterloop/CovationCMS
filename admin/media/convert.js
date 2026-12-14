@@ -111,6 +111,8 @@ export async function makeVariants(path, c, s = DEFAULTS, onStep) {
 // Upload one file to the library: convert, upload, keep the original, make the sizes.
 // onStage(text, fraction) tells what is happening. Resolves with the library item and before/after sizes.
 export async function uploadFile(file, { folder = 'media', onStage } = {}) {
+  const { ensureStorageChoice } = await import('./storage.js');
+  if (!(await ensureStorageChoice())) throw new Error('Not uploaded: choose where uploaded files go first.');
   const { settings: s, serverConvert } = await mediaInfo();
   const raster = s.webp && RASTER_IN.test(file.name);
   if (raster) onStage && onStage('Converting to WebP…', 0.05);
