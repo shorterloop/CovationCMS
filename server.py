@@ -1881,13 +1881,6 @@ class Handler(SimpleHTTPRequestHandler):
         c = f'cms_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}'
         return c + '; Secure' if self.secure() else c
 
-    def on_this_computer(self):
-        """A visit from the computer the CMS runs on (http://localhost:8765), not through a proxy: it sees the drafts
-        at /preview without signing in. On a server people reach over the network, the drafts still need sign-in."""
-        host = (self.headers.get('Host') or '').rsplit(':', 1)[0].strip('[]').lower()
-        return (self.client_address[0] in ('127.0.0.1', '::1') and host in ('localhost', '127.0.0.1', '::1')
-                and not any(self.headers.get(h) for h in ('X-Forwarded-For', 'X-Forwarded-Host', 'X-Real-IP', 'Forwarded')))
-
     def user(self):
         token = self.cookie('cms_session') or ''
         with lock:
@@ -2126,7 +2119,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def preview(self, path, base=SITE, prefix=APP + '/preview/', env='preview'):
         """Draft site, a theme or a test environment, for signed-in people only."""
-        if not can(self.user(), 'site.view') and not self.on_this_computer():   # signed out on a server: sign in, then back here (admin/signin.js)
+        if not can(self.user(), 'site.view'):            # sign in, then come back to this page (admin/signin.js)
             here = urllib.parse.urlparse(self.path)
             back = here.path + ('?' + here.query if here.query else '')
             return self.redirect(APP + '/?next=' + urllib.parse.quote(back, safe='/'))
