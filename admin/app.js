@@ -687,6 +687,7 @@ async function themesPage(main) {
   main.append(drop, progress, grid);
   const send = async file => {
     if (!/\.zip$/i.test(file.name)) { toast('Upload a .zip file', 'error'); return; }
+    if (!(await import('./media/storage.js').then(m => m.ensureStorageChoice()))) return;
     const row = h(`<div class="upload-row"><span style="min-width:200px">${esc(file.name)}</span><div class="bar"><span></span></div><span class="hint">Uploading…</span></div>`);
     progress.append(row);
     const bar = row.querySelector('.bar span'), note = row.querySelector('.hint');
@@ -731,7 +732,9 @@ async function themesPage(main) {
         if (!await confirmBox(`Use ${t.name}?`, `The draft site starts again from this theme: its pages, styles, blocks and layouts.
           <br><br>Your current drafts are kept in the trash. The live site does not change until you publish.`, { ok: 'Use this theme', danger: true })) return;
         try { await api('themes/use', { method: 'POST', json: { id: t.id } }); toast(`The site now uses ${t.name}. Publish to put it live.`, 'ok'); load(); refreshChangeCount(); }
-        catch (err) { fail(err); }
+        catch (err) { fail(err); return; }
+        const pics = await api('media/convertible').catch(() => null);      // the theme's JPEG and PNG pictures become WebP
+        if (pics && pics.files && pics.files.length) import('./media/optimise.js').then(m => m.optimiseBox({ autoStart: true, onChange: refreshChangeCount }));
       };
       const del = card.querySelector('[data-del]');
       if (del) del.onclick = async () => {

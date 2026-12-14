@@ -6,6 +6,8 @@ icon: "image"
 
 The **Media** library holds every picture and file the site uses.
 
+Uploaded files can stay on this server or go to a storage bucket served from your CDN address: see [Media storage](/guides/media-storage).
+
 - **Pictures become WebP in your browser before they upload**, so the server needs nothing extra. If a JPEG or PNG still arrives (from an old browser or the API), the server converts it when `cwebp` or Pillow is available, and otherwise keeps it as it is.
 - **SVG, GIF, ICO, video, sound and PDF files** are stored exactly as sent. SVG files are served with a sandbox policy.
 - **Alt text and a focal point** are kept for each picture.
