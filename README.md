@@ -470,14 +470,31 @@ Using a theme replaces the draft pages. The live site doesn't change until you p
 
 ## Docs on your own computer
 
-To see the Mintlify docs at `http://localhost:8765/docs`, as on the live site:
+One command runs this project's website, the admin, the site the admin publishes and the Mintlify docs:
 
 ```bash
-npm i -g mint                      # once
-python3 cms/devdocs.py             # keep it running: the docs at http://localhost:3000/docs
+python3 cms/server.py
 ```
 
-and add `DOCS_ORIGIN = 'http://localhost:3000'` to `cms-config.py` (with `ADMIN_PATH = '/cms'` for the admin at `/cms`). `devdocs.py` copies `docs/` into `.docs-local/docs/` with every page and link under `/docs`, because `mint dev` itself serves from the root. Run it again after changing a page or `docs.json`.
+with these lines in `cms-config.py`, and the Mintlify CLI installed once (`npm i -g mint`):
+
+```python
+ADMIN_PATH = '/cms'
+DOCS_ORIGIN = 'http://localhost:3000'
+FRONT_SITE = 'website'
+```
+
+| Address | What it shows |
+|---|---|
+| `http://localhost:8765/` | The covationlabs.com website, straight from `cms/website/` |
+| `http://localhost:8765/cms` | The admin |
+| `http://localhost:8765/preview/` | The site the admin publishes, as it is after the last Publish. No sign-in needed |
+| `http://localhost:8765/cms/preview/` | The drafts, after signing in |
+| `http://localhost:8765/docs` | The docs, ready about 20 seconds after the server starts |
+
+`FRONT_SITE` is a folder of plain files served at `/` on the address the CMS runs at; a relative path starts at the folder `server.py` is in. The published site then moves to `/preview/`, with its links rewritten to stay there. Without `FRONT_SITE`, `/` is the published site, as before. The site's own domain always gets the published site at `/`.
+
+When `DOCS_ORIGIN` is a local address and nothing answers there, the server runs `cms/devdocs.py` on that port and stops it when it stops. Its output goes to `cms-data/devdocs.log`. `devdocs.py` copies `docs/` into `.docs-local/docs/` with every page and link under `/docs`, because `mint dev` serves from the root. You can also run it by hand: `python3 cms/devdocs.py --port 3000`.
 
 ## The covationlabs.com website
 

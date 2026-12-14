@@ -121,6 +121,9 @@ export async function signInScreen(root, { error = '', onSignedIn }) {
     try {
       await api('login', { method: 'POST', json: { username: form.username.value, password: form.password.value } });
       btn.querySelector('span').textContent = 'Signed in';
+      // came from a preview link (/preview, /admin/preview/…): go back there. Only a path on this site.
+      const next = new URLSearchParams(location.search).get('next') || '';
+      if (/^\/(?!\/)[^\\]*\/preview(\/|$|\?)/.test(next) || /^\/preview(\/|$)/.test(next)) { location.replace(next); return; }
       onSignedIn();
     } catch (err) {
       msg.innerHTML = `<div class="auth__error">${ic('warn')}<span>${esc(err.message)}</span></div>`;

@@ -1,7 +1,9 @@
 """Run the Mintlify docs on this computer under /docs, behind the CMS.
 
-    python3 devdocs.py            # builds .docs-local/ and runs `mint dev` on http://localhost:3000
-    CMS_DOCS_ORIGIN=http://localhost:3000 python3 server.py
+    python3 devdocs.py [--port 3000]   # builds .docs-local/ and runs `mint dev` on http://localhost:3000
+
+server.py runs this by itself when DOCS_ORIGIN is a local address (http://localhost:3000) and nothing answers
+there yet, and stops it when the server stops: `python3 cms/server.py` is then the one command.
 
 `mint dev` serves every page from the root (/quickstart), but the CMS forwards only /docs/* to the docs
 (docsproxy.py), so the site can keep /. This copies docs/ into .docs-local/docs/, prefixes every page in
@@ -61,6 +63,7 @@ def build():
 
 
 if __name__ == '__main__':
+    port = sys.argv[sys.argv.index('--port') + 1] if '--port' in sys.argv else '3000'
     build()
-    print(f'Built {OUT}. Starting mint dev: the docs answer at http://localhost:3000/docs', flush=True)
-    sys.exit(subprocess.call(['mint', 'dev', '--no-open'], cwd=OUT))
+    print(f'Built {OUT}. Starting mint dev: the docs answer at http://localhost:{port}/docs', flush=True)
+    sys.exit(subprocess.call(['mint', 'dev', '--no-open', '--port', port], cwd=OUT))
