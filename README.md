@@ -1,10 +1,108 @@
-# Covation Labs CMS
+<p align="center">
+  <a href="https://covationlabs.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="website/images/logo-white-magenta.svg">
+      <img src="website/images/logo-color.svg" alt="Covation Labs" width="200">
+    </picture>
+  </a>
+</p>
 
-By Covation Labs, a Shorter Loop company. The admin follows the Covation Labs brand guidelines: navy `#242E63` and magenta `#CB4F8A`, Libre Franklin, and the official logo files in `cms/admin/brand/` (cut from the guidelines PDF, never redrawn).
+<h1 align="center">Covation Labs CMS</h1>
 
-An admin portal for a static website. People edit pages in the browser and press **Publish**. Publishing writes plain HTML files to `published/`, which any web host can serve.
+<p align="center">
+  <b>The open-source CMS for static websites.</b><br>
+  Edit pages in the browser, press Publish, and get plain HTML files any host can serve.
+</p>
 
-It needs only Python 3.9 or newer. There is nothing to install and no build step.
+<p align="center">
+  <a href="https://covationlabs.com"><img alt="Website: covationlabs.com" src="https://img.shields.io/badge/website-covationlabs.com-B4597F"></a>
+  <a href="https://covationlabs.com/docs/quickstart"><img alt="Install guide" src="https://img.shields.io/badge/docs-install%20guide-242E63"></a>
+  <img alt="Python 3.9 or newer" src="https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white">
+  <img alt="No pip packages" src="https://img.shields.io/badge/pip%20packages-none-2E7D32">
+  <img alt="No build step" src="https://img.shields.io/badge/build%20step-none-2E7D32">
+  <a href="https://github.com/shorterloop/covationlabs/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/shorterloop/covationlabs?style=social"></a>
+</p>
+
+<p align="center">
+  <a href="https://covationlabs.com"><b>Website</b></a> ·
+  <a href="https://covationlabs.com/docs/quickstart">Install guide</a> ·
+  <a href="https://covationlabs.com/features/">Features</a> ·
+  <a href="https://covationlabs.com/publishing/">Publishing</a> ·
+  <a href="https://covationlabs.com/compare/">Compare</a> ·
+  <a href="https://covationlabs.com/questions/">Questions</a> ·
+  <a href="https://covationlabs.com/contribute/">Contribute</a>
+</p>
+
+<p align="center">
+  <a href="https://covationlabs.com">
+    <img src=".github/readme/covationlabs-home.webp" alt="The covationlabs.com home page: Open-source CMS for static websites, with the page editor below the headline" width="900">
+  </a>
+</p>
+
+## Why Covation Labs CMS
+
+- **Plain HTML out.** Publish writes ordinary HTML, CSS and JavaScript to `published/`. Nothing renders on request, so any static host can serve the site, and you can leave the CMS whenever you like.
+- **Python standard library only.** Python 3.9 or newer and a MySQL database. No pip packages, no Node, no build step.
+- **Edit on the page.** Click any text to type. Double-click a picture to replace it. Changes stay drafts until you publish.
+- **Publishes where you host.** Cloudflare Pages, Firebase, Vercel, Netlify, AWS, GitHub Pages or FTP: every publish deploys by itself. It can also commit each publish to a GitHub repository.
+- **Fast by default.** Critical CSS inline, pictures as WebP with `srcset`, lazy loading with skeletons, deferred scripts and minified files.
+- **The rest is built in.** Blog, forms, SEO and AI-search settings, website health checks, analytics, test environments (QA, staging), themes and page history.
+
+## Quick start
+
+```bash
+git clone https://github.com/shorterloop/covationlabs.git cms
+python3 cms/server.py
+```
+
+The admin opens at `http://localhost:8765/admin` and walks you through setup. The steps are in [Run it](#run-it) below and in the [install guide](https://covationlabs.com/docs/quickstart).
+
+## A look inside
+
+<p align="center">
+  <img src="website/images/cms-editor.webp" alt="The page editor: the page on the left, its settings on the right, Publish at the top" width="900">
+  <br><sub><b>The editor.</b> Type on the page, pick a block to change it, see it on phone, tablet and desktop.</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="website/images/cms-pages.webp" alt="The Pages list: every page with its address, status and last change">
+      <br><sub><b>Pages.</b> Every page with its address and whether it is live or changed.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="website/images/cms-publish.webp" alt="Publish: the changes waiting, a note box and the Publish button, then the history">
+      <br><sub><b>Publish.</b> See what changed, add a note, publish. Undo the last publish in one click.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="website/images/cms-health.webp" alt="Website health: an audit of design, mobile, SEO, content, speed and security">
+      <br><sub><b>Website health.</b> Checks design, mobile, search, content and speed, and helps fix what it finds.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="website/images/cms-seo.webp" alt="Search and AI settings: description, picture for shared links and robots tag">
+      <br><sub><b>Search &amp; AI.</b> How Google, Bing and AI assistants find, read and quote the site.</sub>
+    </td>
+  </tr>
+</table>
+
+## How it compares
+
+| | Covation Labs CMS | WordPress | Wix, Webflow | Strapi, Sanity |
+|---|---|---|---|---|
+| What visitors get | Plain HTML written at publish; no code runs per visit | PHP builds each page from the database | Pages served from their own platform | Your own front end fetches the content |
+| Where the site is hosted | Any host: seven built in, or a zip | A PHP host you run, or WordPress.com | Their hosting (Webflow exports code on paid plans) | Your front end's host; content on your server, Strapi Cloud or Sanity's Content Lake |
+| Bring your own design | Upload any HTML site as a .zip theme | Convert it to a PHP theme | Start from their templates or rebuild it in their designer | Build a front end that renders the content |
+| Price | Free; you pay only for your own server | Free; hosting, premium themes and plugins cost extra | Monthly or yearly plans | Free tiers, then paid plans |
+
+The full comparisons: [WordPress](https://covationlabs.com/compare/wordpress/) · [Wix](https://covationlabs.com/compare/wix/) · [Webflow](https://covationlabs.com/compare/webflow/) · [Strapi](https://covationlabs.com/compare/strapi/) · [Sanity](https://covationlabs.com/compare/sanity/)
+
+## About
+
+Covation Labs CMS is made by [Covation Labs](https://covationlabs.com), a [Shorter Loop](https://shorterloop.com) company. The admin follows the Covation Labs brand guidelines: navy `#242E63` and magenta `#CB4F8A`, Libre Franklin, and the official logo files in `cms/admin/brand/` (cut from the guidelines PDF, never redrawn).
+
+The rest of this file is the full reference: setup, every screen of the admin, publishing, hosting and running it on a server.
 
 ## Run it
 
@@ -559,3 +657,11 @@ Report a security problem privately through **Security → Report a vulnerabilit
 - Drag and drop moves a block among its siblings. To move a block into a different section, use Cut and Paste.
 - Theme import uses rules of thumb. A site with an unusual structure may need its shared parts marked by hand (see the template guide).
 - No scheduled publishing, comments or approvals.
+
+---
+
+<p align="center">
+  <a href="https://covationlabs.com"><img src="website/images/mark-color.svg" alt="" width="36"></a><br>
+  <sub>Made by <a href="https://covationlabs.com">Covation Labs</a>, a <a href="https://shorterloop.com">Shorter Loop</a> company.<br>
+  If it helps you, <a href="https://github.com/shorterloop/covationlabs">star the repository</a> so others find it.</sub>
+</p>
