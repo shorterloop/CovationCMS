@@ -166,4 +166,4 @@ description: Three plans side by side
 - [ ] Every layout has `{{title}}` in the `<title>`, and `{{description}}`.
 - [ ] Uploading the zip gives no warnings in the import report.
 
-No template ships with the CMS. A zip laid out as above (`template.json`, `site/`, `layouts/`, `blocks/`) is a complete example once uploaded under Themes.
+The CMS ships with one template, **Starter**, in `cms/templates/starter/`. It is laid out as above and makes a good example to copy: its colours, fonts and spacing are CSS variables in `site/styles.css` that fall back from the `--lib-*` variables Design sets, so **Look → Colours and fonts** restyles the whole site. The name "Your company" in its pages is replaced by the site title at setup.

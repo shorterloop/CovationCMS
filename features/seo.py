@@ -3,6 +3,7 @@
 Settings are the store document 'seo/settings'; IndexNow pings go to the activity log (target 'seo:indexnow'). Structured data is added to every page at build time (and in /preview/),
 so the drafts in site/ stay as people wrote them.
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import html as htmllib
 import json
 import os
@@ -211,7 +212,7 @@ def resolve_local(base_rel, href):
     if not path:
         return None
     path = urllib.parse.unquote(path)
-    for pre in ('/admin/preview/', '/preview/'):         # a draft link opened in the admin
+    for pre in apppath.PREVIEW_PREFIXES:                # a draft link opened in the admin
         if path.startswith(pre):
             path = path[len(pre) - 1:]
             break

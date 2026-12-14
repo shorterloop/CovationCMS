@@ -9,6 +9,7 @@ score is 100 x (sum of the weights of the passes) / (sum of the weights of every
 the average of the categories that were measured. Security is shown on its own and is not part of the overall score.
 AI review findings never change a score.
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import binascii
 import colorsys
 import hashlib
@@ -404,7 +405,7 @@ def url_of(rel):
 
 
 def never_crawl(path):
-    return path == '/admin' or path.startswith('/admin/') or any(path.startswith(x) for x in NEVER_CRAWL[1:])
+    return apppath.is_app(path) or any(path.startswith(x) for x in NEVER_CRAWL[1:])
 
 
 class Build:

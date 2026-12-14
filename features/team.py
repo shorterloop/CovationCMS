@@ -6,6 +6,7 @@ added with the role, so Google sign-in lets them in). Invites are the store docu
 only); what happened is in the core activity log (store.log, target 'team:<email>'; changes to people are logged by
 the store itself as 'doc:users').
 """
+import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import hashlib
 import hmac
 import html
@@ -84,7 +85,7 @@ def _new_token(inv):
 
 
 def _link(handler, token):
-    return f'{handler.base_url()}/admin/invite?token={token}'
+    return f'{handler.base_url()}{apppath.APP}/invite?token={token}'
 
 
 def _email(handler, inv, link, inviter):

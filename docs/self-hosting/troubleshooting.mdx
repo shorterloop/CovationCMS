@@ -1,0 +1,37 @@
+---
+title: "Troubleshooting"
+description: "Fixes for the problems people run into most."
+icon: "wrench"
+---
+
+<AccordionGroup>
+  <Accordion title="can't open file '…/server.py'">
+    Run the command from the folder that **contains** `cms/`, not from inside it and not from another project:
+
+    ```bash
+    cd /path/to/your-site
+    python3 cms/server.py
+    ```
+  </Accordion>
+  <Accordion title="Port 8765 is in use">
+    Another program, often an older copy of the CMS, is already listening there. Open `http://localhost:8765/admin` to see which one it is, stop it, or start this one on another port with `--port 8800`. On macOS or Linux, `lsof -iTCP:8765 -sTCP:LISTEN` shows the process.
+  </Accordion>
+  <Accordion title="There is no database called …">
+    The database named in `cms-config.py` doesn't exist. The CMS starts anyway: open `/admin`, check the details it filled in, enter the password and press **Connect** to create it. See [Database](/self-hosting/database).
+  </Accordion>
+  <Accordion title="Cannot open the database: Nothing answered at localhost:3306">
+    MySQL isn't running, or listens somewhere else. Start it (for example `brew services start mysql` on macOS), or fix `DB_HOST` in `cms-config.py`.
+  </Accordion>
+  <Accordion title="MySQL did not accept the username …">
+    The user or password in `cms-config.py` is wrong, or the user doesn't exist yet. Fix them, or create the user with an administrator account.
+  </Accordion>
+  <Accordion title="I forgot my password">
+    Use **Forgot password?** on the sign-in page, ask an owner or admin, or run `python3 cms/server.py adduser you@example.com` on the server. See [Sign-in](/people/sign-in#forgot-password).
+  </Accordion>
+  <Accordion title="My changes don't show on the live site">
+    Changes are drafts until you publish, and **Publish** goes to the first environment when you have test environments. Move the work on to production from the Overview. If a host is connected, check its deploy status in **Settings → Hosting and domain**.
+  </Accordion>
+  <Accordion title="Analytics shows no visitors from my hosted site">
+    When the site is hosted elsewhere, its pages need an address that reaches the CMS. Set **Settings → Address that receives visits** and publish again.
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,15 @@
+---
+title: "Push the site to GitHub"
+description: "Keep a copy of each environment's published site in a GitHub repository."
+icon: "github"
+---
+
+**GitHub** in the admin keeps a copy of each environment's published site in a GitHub repository, whatever hosts the site.
+
+1. Connect with a fine-grained personal access token (Contents: Read and write; Administration: Read and write only to create the repository from the CMS), or use the GitHub Pages connection from [Hosting](/publish/hosting).
+2. Pick or create a repository. New repositories are private by default.
+3. Each environment pushes to its own branch: `main` for production and `env/<id>` for the others (both can be changed).
+
+Pushes happen after every publish of that environment (switchable per environment) and with **Push now**. The commit message is the publish note and who published. Pushes are listed with links to their commits, and a failing push sends one notification until a push works again.
+
+An environment that needs sign-in isn't pushed to a public repository unless you allow it. The token is saved encrypted; only its last four characters are shown.

@@ -1,0 +1,26 @@
+---
+title: "Publishing"
+description: "What Publish does, what it adds to your site, and how to go back."
+icon: "upload"
+---
+
+**Publish…** first asks **where**: one card per [environment](/publish/environments), the next one in line preselected, with how many changes will go. A single page can also be published on its own from the editor.
+
+## What a build does
+
+- **Minifies** every page, stylesheet and script into one line, without comments or extra spaces. `<pre>`, `<textarea>` and text inside scripts' strings keep their line breaks, and every file is checked after minifying; one that fails the check is published as written. **Search & AI → Speed** can switch each step off.
+- **Serves gzipped** to browsers that accept it: a 48 KB page travels as about 10 KB.
+- **Fills in the copyright year** where the theme leaves an empty element for its own script (such as `<span id="year"></span>`), so it shows without scripts. A year you typed is never changed.
+- **Writes clean addresses**: `about.html` is published as `about/index.html`. See [Addresses and redirects](/publish/addresses-and-redirects).
+
+## What production gets
+
+Publishing to production copies the built site to `published/` and adds:
+
+- `sitemap.xml` and `robots.txt`, when the site's address is set in Settings
+- `CNAME`, when a custom domain is set (only GitHub Pages reads it)
+
+## Going back
+
+Every publish is logged with its note. **Undo last publish** restores the previous one.
+
