@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://covationlabs.com"><img alt="Website: covationlabs.com" src="https://img.shields.io/badge/website-covationlabs.com-B4597F"></a>
+  <a href="https://covationlabs.com"><img alt="Website: covationcms.app" src="https://img.shields.io/badge/website-covationlabs.com-B4597F"></a>
   <a href="https://covationlabs.com/docs/quickstart"><img alt="Install guide" src="https://img.shields.io/badge/docs-install%20guide-242E63"></a>
   <img alt="Python 3.9 or newer" src="https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white">
   <img alt="No pip packages" src="https://img.shields.io/badge/pip%20packages-none-2E7D32">
@@ -24,13 +24,13 @@
 </p>
 
 <p align="center">
-  <a href="https://covationlabs.com"><b>Website</b></a> ·
-  <a href="https://covationlabs.com/docs/quickstart">Install guide</a> ·
-  <a href="https://covationlabs.com/features/">Features</a> ·
-  <a href="https://covationlabs.com/publishing/">Publishing</a> ·
-  <a href="https://covationlabs.com/compare/">Compare</a> ·
-  <a href="https://covationlabs.com/questions/">Questions</a> ·
-  <a href="https://covationlabs.com/contribute/">Contribute</a>
+  <a href="https://covationcms.app"><b>Website</b></a> ·
+  <a href="https://covationcms.app/docs/quickstart">Install guide</a> ·
+  <a href="https://covationcms.app/features/">Features</a> ·
+  <a href="https://covationcms.app/publishing/">Publishing</a> ·
+  <a href="https://covationcms.app/compare/">Compare</a> ·
+  <a href="https://covationcms.app/questions/">Questions</a> ·
+  <a href="https://covationcms.app/contribute/">Contribute</a>
 </p>
 
 <p align="center">
@@ -56,7 +56,7 @@ git clone https://github.com/shorterloop/covationlabs.git cms
 python3 server.py
 ```
 
-The admin opens at `http://localhost:8765/admin` and walks you through setup. The steps are in [Run it](#run-it) below and in the [install guide](https://covationlabs.com/docs/quickstart).
+The admin opens at `http://localhost:8765/admin` and walks you through setup. The steps are in [Run it](#run-it) below and in the [install guide](https://covationcms.app/docs/quickstart).
 
 ## A look inside
 
@@ -97,11 +97,11 @@ The admin opens at `http://localhost:8765/admin` and walks you through setup. Th
 | Bring your own design | Upload any HTML site as a .zip theme | Convert it to a PHP theme | Start from their templates or rebuild it in their designer | Build a front end that renders the content |
 | Price | Free; you pay only for your own server | Free; hosting, premium themes and plugins cost extra | Monthly or yearly plans | Free tiers, then paid plans |
 
-The full comparisons: [WordPress](https://covationlabs.com/compare/wordpress/) · [Wix](https://covationlabs.com/compare/wix/) · [Webflow](https://covationlabs.com/compare/webflow/) · [Strapi](https://covationlabs.com/compare/strapi/) · [Sanity](https://covationlabs.com/compare/sanity/)
+The full comparisons: [WordPress](https://covationcms.app/compare/wordpress/) · [Wix](https://covationcms.app/compare/wix/) · [Webflow](https://covationcms.app/compare/webflow/) · [Strapi](https://covationcms.app/compare/strapi/) · [Sanity](https://covationcms.app/compare/sanity/)
 
 ## About
 
-Covation Labs CMS is made by [Covation Labs](https://covationlabs.com), a [Shorter Loop](https://shorterloop.com) company. The admin follows the Covation Labs brand guidelines: navy `#242E63` and magenta `#CB4F8A`, Libre Franklin, and the official logo files in `admin/brand/` (cut from the guidelines PDF, never redrawn).
+CovationCMS is made by [Shorter Loop](https://shorterloop.com). The admin follows the CovationCMS  brand guidelines: navy `#242E63` and magenta `#CB4F8A`, Libre Franklin, and the official logo files in `admin/brand/` (cut from the guidelines PDF, never redrawn).
 
 The rest of this file is the full reference: setup, every screen of the admin, publishing, hosting and running it on a server.
 
