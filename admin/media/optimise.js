@@ -6,7 +6,7 @@ import { previewUrl } from '../media.js';
 
 const enc = encodeURIComponent;
 
-export async function optimiseBox({ onChange } = {}) {
+export async function optimiseBox({ onChange, autoStart = false } = {}) {
   const body = h(`<div class="opt">
     <section class="opt__block"><h3>When pictures are uploaded</h3>
       <form class="opt__settings">
@@ -189,5 +189,6 @@ export async function optimiseBox({ onChange } = {}) {
   }
 
   await Promise.all([loadSettings(), loadList(), loadHistory()]).catch(fail);
+  if (autoStart && files.length && form.webp.checked) convertInBrowser(files);     // a new theme's pictures: straight to WebP
   return m;
 }
