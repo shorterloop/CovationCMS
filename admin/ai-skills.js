@@ -1,4 +1,4 @@
-// Settings › Advanced › Claude skills: the Agent Skills the AI features use (UI/UX Pro Max, Mobile app UI design, SEO),
+// Settings › Advanced › Claude skills: the Agent Skills the AI features use (every bundled group, the SE Ranking SEO skills too),
 // whether they are installed in the Claude workspace of the saved key, Reinstall, the "use skills" switch and recent AI requests.
 // The key is never shown here; the server never sends it.
 import { api, esc, h, toast, fail, ago } from './common.js';

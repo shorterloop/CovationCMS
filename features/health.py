@@ -524,6 +524,8 @@ def _after_audit(audit):
         fixes = _get('health/fixes', []) or []
         groups = {}
         for f in fixes:
+            if str(f.get('check', '')).startswith('skill.'):
+                continue                    # an SEO skill's finding: the audit does not measure it, so it cannot verify it
             if f.get('status') == 'published' and (f.get('url') in audited or ((not f.get('url') or f.get('rule')) and site_wide)) \
                     and (parse_time(f.get('publishedAt')) or datetime.datetime.min) <= (parse_time(audit.get('time')) or datetime.datetime.max):
                 groups.setdefault((f.get('batch'), f['check'], f.get('url')), []).append(f)
@@ -844,13 +846,14 @@ def apply_plan(user, plan_id, change_ids, confirm_high):
         shared = CTX.sync_parts(rel, new, user)
         page_texts[rel] = {'before': text, 'after': new, 'shared': shared}
         for c in cs:
-            left = F.still_there(CTX, c['check'], rel, new, CTX.settings())
+            # a finding of an SEO skill run (features/seoskills.py) has no built-in check to run again on the draft
+            left = None if str(c.get('check', '')).startswith('skill.') else F.still_there(CTX, c['check'], rel, new, CTX.settings())
             f = {'id': secrets.token_hex(6), 'batch': batch, 'plan': plan_id, 'auditId': plan['auditId'], 'issueKey': c['issueKey'], 'check': c['check'],
                  'title': c['title'], 'label': c['label'], 'url': c['url'], 'rel': rel, 'kind': c['kind'], 'risk': c['risk'], 'riskReasons': c['riskReasons'],
                  'confirmedHighRisk': c['risk'] == 'high', 'approvedBy': user, 'approvedAt': now(), 'status': 'applied', 'items': c.get('items', 1),
                  'countBefore': c.get('countBefore', 1), 'edits': F.with_context(text, c['edits']), 'previews': c.get('previews', []),
                  'draftCheck': None if left is None else {'left': left, 'result': 'the problem is gone from the draft' if left == 0 else f'the problem is still on the draft ({left})'},
-                 'sharedPages': shared}
+                 'sharedPages': shared, **({'source': c['source']} if c.get('source') else {})}
             fixes.append(f)
             applied.append({'id': c['id'], 'fix': f['id'], 'label': c['label']})
             c['applied'] = f['id']

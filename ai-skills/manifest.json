@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-12T07:14:12+00:00",
+  "generated": "2026-12-14T05:42:30+00:00",
   "note": "The CMS recomputes these hashes at start; a changed hash uploads a new skill version.",
   "groups": [
     {
@@ -28,6 +28,82 @@
       "skills": [
         "seo"
       ]
+    },
+    {
+      "id": "seranking",
+      "title": "SEO skills (SE Ranking)",
+      "source": "github.com/seranking/seo-skills",
+      "licence": "MIT",
+      "skills": [
+        "seo-technical-audit",
+        "seo-page",
+        "seo-schema",
+        "seo-images",
+        "seo-content-audit",
+        "seo-geo",
+        "seo-sxo",
+        "seo-hreflang",
+        "seo-sitemap",
+        "seo-local",
+        "seo-drift",
+        "seo-firecrawl",
+        "seo-google",
+        "seo-content-brief",
+        "seo-keyword-cluster",
+        "seo-keyword-niche",
+        "seo-competitor-gap-analysis",
+        "seo-competitor-pages",
+        "seo-agency-landing-page",
+        "seo-backlink-gap",
+        "seo-backlinks-profile",
+        "seo-ads",
+        "seo-subdomain",
+        "seo-ai-search-share-of-voice",
+        "seo-plan",
+        "client-onboarding-proposal",
+        "seo-ai-social-report",
+        "seo-api",
+        "seo-gaps-to-social-campaign",
+        "ai-search-gaps-to-social-campaign",
+        "site-audit-to-social-distribution",
+        "local-gmb-visibility"
+      ]
+    },
+    {
+      "id": "impeccable",
+      "title": "Impeccable",
+      "source": "github.com/pbakaus/impeccable",
+      "licence": "Apache-2.0",
+      "skills": [
+        "impeccable"
+      ]
+    },
+    {
+      "id": "taste",
+      "title": "Taste skill",
+      "source": "github.com/Leonxlnx/taste-skill",
+      "licence": "MIT",
+      "skills": [
+        "design-taste-frontend"
+      ]
+    },
+    {
+      "id": "unslop",
+      "title": "Unslop",
+      "source": "github.com/theclaymethod/unslop",
+      "licence": "MIT",
+      "skills": [
+        "unslop"
+      ]
+    },
+    {
+      "id": "geo-optimizer",
+      "title": "GEO optimizer (NotFair)",
+      "source": "github.com/nowork-studio/NotFair",
+      "licence": "MIT",
+      "skills": [
+        "geo-optimizer"
+      ]
     }
   ],
   "skills": {
@@ -45,6 +121,186 @@
       "hash": "b10dd3bdf7d4de16",
       "files": 35,
       "bytes": 201226
+    },
+    "seo-technical-audit": {
+      "hash": "7344a9b035b927df",
+      "files": 3,
+      "bytes": 28747
+    },
+    "seo-page": {
+      "hash": "df37b93277d5b6e7",
+      "files": 2,
+      "bytes": 15773
+    },
+    "seo-schema": {
+      "hash": "5c282b0811503b94",
+      "files": 8,
+      "bytes": 21114
+    },
+    "seo-images": {
+      "hash": "3d8761b15725a271",
+      "files": 6,
+      "bytes": 46079
+    },
+    "seo-content-audit": {
+      "hash": "c3e649937d9ce88c",
+      "files": 5,
+      "bytes": 32735
+    },
+    "seo-geo": {
+      "hash": "2c7a73de1dd203e7",
+      "files": 2,
+      "bytes": 11456
+    },
+    "seo-sxo": {
+      "hash": "9650b68f5e6b9d85",
+      "files": 4,
+      "bytes": 20498
+    },
+    "seo-hreflang": {
+      "hash": "1cfe9f9c3ba23371",
+      "files": 3,
+      "bytes": 22194
+    },
+    "seo-sitemap": {
+      "hash": "aa4661dd90062fd4",
+      "files": 2,
+      "bytes": 10244
+    },
+    "seo-local": {
+      "hash": "a711d556305798b6",
+      "files": 3,
+      "bytes": 27254
+    },
+    "seo-drift": {
+      "hash": "6288c23c0b7badc5",
+      "files": 3,
+      "bytes": 19569
+    },
+    "seo-firecrawl": {
+      "hash": "97a4aa6a454cb108",
+      "files": 3,
+      "bytes": 17762
+    },
+    "seo-google": {
+      "hash": "436020953dfcde42",
+      "files": 16,
+      "bytes": 72165
+    },
+    "seo-content-brief": {
+      "hash": "e3b4c5498a870436",
+      "files": 3,
+      "bytes": 20985
+    },
+    "seo-keyword-cluster": {
+      "hash": "ad0e95996687a3ad",
+      "files": 3,
+      "bytes": 17252
+    },
+    "seo-keyword-niche": {
+      "hash": "fff142e92b532691",
+      "files": 2,
+      "bytes": 13539
+    },
+    "seo-competitor-gap-analysis": {
+      "hash": "9cc1e4c0868ba54a",
+      "files": 2,
+      "bytes": 7394
+    },
+    "seo-competitor-pages": {
+      "hash": "aa64cad2c155b643",
+      "files": 2,
+      "bytes": 10471
+    },
+    "seo-agency-landing-page": {
+      "hash": "72f3878b1093e0e8",
+      "files": 2,
+      "bytes": 7393
+    },
+    "seo-backlink-gap": {
+      "hash": "bf1bef83fa2b1c48",
+      "files": 2,
+      "bytes": 6100
+    },
+    "seo-backlinks-profile": {
+      "hash": "867c307ee2f82a91",
+      "files": 2,
+      "bytes": 13211
+    },
+    "seo-ads": {
+      "hash": "1aa770f670306045",
+      "files": 2,
+      "bytes": 9388
+    },
+    "seo-subdomain": {
+      "hash": "db7ab0d105bc4157",
+      "files": 2,
+      "bytes": 9556
+    },
+    "seo-ai-search-share-of-voice": {
+      "hash": "c4ee772bb5fdb801",
+      "files": 2,
+      "bytes": 5639
+    },
+    "seo-plan": {
+      "hash": "7d3a377d038c3647",
+      "files": 2,
+      "bytes": 19046
+    },
+    "client-onboarding-proposal": {
+      "hash": "2bc21e60e0c82c24",
+      "files": 2,
+      "bytes": 8730
+    },
+    "seo-ai-social-report": {
+      "hash": "576131109f9142f6",
+      "files": 2,
+      "bytes": 8394
+    },
+    "seo-api": {
+      "hash": "053fbc5a056635a9",
+      "files": 6,
+      "bytes": 60748
+    },
+    "seo-gaps-to-social-campaign": {
+      "hash": "fe2c46f2d07f8f3e",
+      "files": 2,
+      "bytes": 12060
+    },
+    "ai-search-gaps-to-social-campaign": {
+      "hash": "8baffb8b6a81ebab",
+      "files": 2,
+      "bytes": 11797
+    },
+    "site-audit-to-social-distribution": {
+      "hash": "ca0ccd2ff5f6648a",
+      "files": 2,
+      "bytes": 11496
+    },
+    "local-gmb-visibility": {
+      "hash": "ae41c163a9966eb2",
+      "files": 2,
+      "bytes": 11476
+    },
+    "impeccable": {
+      "hash": "b5a94ca408b887ad",
+      "files": 52,
+      "bytes": 427236
+    },
+    "design-taste-frontend": {
+      "hash": "206874f78026fff4",
+      "files": 26,
+      "bytes": 503608
+    },
+    "unslop": {
+      "hash": "8bd883d8e9004f97",
+      "files": 52,
+      "bytes": 433590
+    },
+    "geo-optimizer": {
+      "hash": "2f22909ea5a11a0c",
+      "files": 4,
+      "bytes": 43408
     }
   },
   "guides": [

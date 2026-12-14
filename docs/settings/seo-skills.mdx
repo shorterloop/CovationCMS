@@ -1,0 +1,63 @@
+---
+title: "SEO skills"
+description: "Run 32 SEO skills from SE Ranking with Claude, export the results, and fix what they find on your pages."
+icon: "magnifying-glass-chart"
+---
+
+**Grow → SEO skills** runs the 32 open-source [SEO skills from SE Ranking](https://github.com/seranking/seo-skills) with Claude, on your own site.
+
+| Group | Skills |
+|---|---|
+| Audit and fix | Technical audit, page review, structured data, image SEO, content audit (E-E-A-T), AI citations (GEO), search experience (SXO), hreflang, sitemap, local SEO, SEO drift, crawl, Google data |
+| Keywords and content | Content brief, keyword clusters, long-tail niches, keyword gap, comparison pages, agency landing page |
+| Links and competitors | Backlink gap, backlink profile, paid search, subdomains |
+| AI search | Share of voice in ChatGPT, Perplexity, Gemini, AI Overviews and AI Mode |
+| Plans and reports | 90-day SEO plan, client proposal, monthly report, SE Ranking API recipes |
+| Social campaigns | Posts built from search data, as drafts to copy |
+
+## Connect
+
+1. Save your Claude key in **Settings → Advanced**. The skills install in your Claude workspace in the background.
+2. In **SEO skills → Connections**, paste an SE Ranking Data API key. The CMS checks it and shows the credits left. The key is stored encrypted, and it is never shown again or sent to Claude.
+3. Optional: connect Search Console and PageSpeed in **Website health → Connections** for the skills that use Google data.
+
+Skills marked **Works now** run without SE Ranking.
+
+## Run a skill
+
+Choose a skill, fill in the form (a domain, a page, keywords or competitors), and press **Run the skill**. It runs in the background, and you get a notification when it is done.
+
+- **Safe by default.** Claude can read SE Ranking data. It can create projects or tracked keywords in SE Ranking only when you tick the box for that run. It can never delete anything.
+- **Limits.** Each run has a maximum number of SE Ranking calls, pages fetched and minutes. Change them in **Connections**.
+- **Cost.** Each run shows what Claude cost and how many SE Ranking credits it used.
+
+## Results and exports
+
+Each run keeps its report, every file the skill writes (evidence, CSVs) and the problems it found on your pages.
+
+Download:
+
+- the report as **PDF**, **HTML** or **Markdown**;
+- the findings as **CSV**;
+- everything as a **ZIP**.
+
+## Fix what it finds
+
+<Steps>
+  <Step title="Fix automatically">
+    Select findings and press **Fix selected**. Claude writes exact edits to your draft pages. You review every change with a before and after and a preview, then apply it. Titles, canonicals, robots tags and the main heading need a second confirmation. Nothing reaches the live site until you publish, and every fix can be undone.
+  </Step>
+  <Step title="Fix by hand">
+    **How to fix by hand** gives the steps and code to paste. **Open in the editor** opens the page. Mark the finding **fixed** or **ignored** when you are done.
+  </Step>
+</Steps>
+
+<Note>
+  Edits that would add a script, an embedded frame, an event handler, a style block or invalid structured data are refused.
+</Note>
+
+## Permissions
+
+- **Run SEO skills** (`seoskills.run`): owners, admins, editors and designers.
+- **Connect SE Ranking and change the limits** (`seoskills.manage`): owners and admins.
+- **Automatic fixes** use the Website health fix permission.

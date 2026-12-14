@@ -8,17 +8,31 @@ With a Claude key saved in **Settings → Advanced**, the CMS uses Claude for AI
 
 ## Bundled skills
 
-The CMS bundles three Agent Skills in `cms/ai-skills/`, each with its own license:
+The CMS bundles 39 Agent Skills in `cms/ai-skills/`, each with its own license:
 
 - **UI/UX Pro Max** (MIT, Next Level Builder)
 - **Mobile app UI design** (MIT)
 - **SEO** (MIT, AgriciDaniel/claude-seo), with eight sub-skills: technical, page, content, GEO, schema, images, sitemap and hreflang
+- **Impeccable** (Apache-2.0, pbakaus/impeccable): design critique and polish
+- **Taste skill** (MIT, Leonxlnx/taste-skill): pages that don't look templated
+- **Unslop** (MIT, theclaymethod/unslop): removes AI writing patterns from text
+- **GEO optimizer** (MIT, nowork-studio/NotFair): visibility in AI answers
+- **32 SEO skills from SE Ranking** (MIT), run from [SEO skills](/settings/seo-skills)
 
-| Task | Skills used |
-|---|---|
-| Designs, new sections, variations | UI/UX Pro Max and Mobile app UI design |
-| Audits | All three |
-| Audit fixes, search text, schema, blog writing, quick rewrites in the editor | SEO |
+## Which skills a request gets
+
+Each task always gets its own skills. On top of those, the CMS adds at most two extra skills, and only when your request is about them. "Make the hero bolder" adds Impeccable and the taste skill. "So ChatGPT cites this page" adds GEO optimizer. Installing every skill costs nothing; each skill attached to a request does.
+
+| Task | Always | Added when the request is about them |
+|---|---|---|
+| Designs, new sections, variations | UI/UX Pro Max, Mobile app UI design | Impeccable, taste skill |
+| Audits | SEO, UI/UX Pro Max, Mobile app UI design | |
+| Search text | SEO | GEO optimizer, schema, images |
+| Blog writing | SEO, Unslop | GEO optimizer |
+| Quick rewrites in the editor | SEO | Unslop, GEO optimizer |
+| Audit fixes | SEO | GEO optimizer, schema, images |
+
+Every request also tells Claude to keep its own working notes terse and to filter long tool output, so you pay for fewer tokens. Text written for people (pages, posts, reports) is still written in full sentences.
 
 **Use the skills in the editor, search and blog features** (on by default) can turn the skills off for generation. Audits and AI fixes always need them.
 

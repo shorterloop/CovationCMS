@@ -46,6 +46,7 @@
 - **Edit on the page.** Click any text to type. Double-click a picture to replace it. Changes stay drafts until you publish.
 - **Publishes where you host.** Cloudflare Pages, Firebase, Vercel, Netlify, AWS, GitHub Pages or FTP: every publish deploys by itself. It can also commit each publish to a GitHub repository.
 - **Fast by default.** Critical CSS inline, pictures as WebP with `srcset`, lazy loading with skeletons, deferred scripts and minified files.
+- **SEO skills that fix what they find.** 32 SE Ranking SEO skills, run by Claude: audits, keyword research, briefs, backlinks, AI search share of voice and 90-day plans. Problems on your pages are fixed automatically, with a review, or by hand. Every result exports as PDF, HTML, Markdown, CSV or ZIP.
 - **The rest is built in.** Blog, forms, SEO and AI-search settings, website health checks, analytics, test environments (QA, staging), themes and page history.
 
 ## Quick start
@@ -362,15 +363,69 @@ Fixes are proposed, reviewed (diffs, sandboxed previews, a second confirmation f
 
 The live-site fetcher refuses private, loopback, link-local and cloud metadata addresses and re-checks every redirect. `CMS_CRAWL_ALLOW_PRIVATE=1` lifts the private-address rule (metadata stays refused) and exists for automated tests on one machine only: never set it on a server.
 
+## SEO skills
+
+Admin › Grow › **SEO skills** (`features/seoskills.py`, screen `admin/sections/seoskills.js`) runs the 32 SEO skills of [SE Ranking](https://github.com/seranking/seo-skills) (MIT) with Claude:
+
+- **Audit and fix:** technical audit, page review, schema, images, content (E-E-A-T), GEO, SXO, hreflang, sitemap, local, drift, crawl, Google data.
+- **Keywords and content:** brief, clusters, long-tail niches, keyword gap, comparison pages, agency landing page.
+- **Links and competitors:** backlink gap, backlink profile, paid search, subdomains.
+- **AI search:** share of voice across ChatGPT, Perplexity, Gemini, AI Overviews and AI Mode.
+- **Plans and reports:** 90-day plan, client proposal, monthly report, SE Ranking API recipes.
+- **Social campaigns:** posts built from search data, written as drafts.
+
+**Connecting.** The skills install in the Claude workspace with the others as soon as the Claude key is saved. Most need SE Ranking data: paste a Data API key in SEO skills › Connections.
+
+- The key is checked, then kept encrypted. It is never sent to the browser or to Claude.
+- The CMS is SE Ranking's MCP client (`features/_seranking.py`, `https://api.seranking.com/mcp`, the key in `X-Api-Key`). It offers SE Ranking's tools to Claude as its own.
+- Read tools are always offered. Tools that create things in SE Ranking are offered only when the run allows it. Delete tools are never offered.
+- Skills marked "Works now" run without SE Ranking.
+
+**A run** is a background job.
+
+| The skill expects | The CMS gives it |
+|---|---|
+| SE Ranking MCP | `DATA_*`/`PROJECT_*` tools, condensed answers |
+| WebFetch or Firecrawl | `fetch_page`, `site_pages` |
+| Google APIs | `pagespeed`, `google_search_console`, when Google insights is connected |
+| Planable | Drafts in `posts.csv`. Nothing is ever posted. |
+| Writing files | `save_file` |
+| Problems on this site's pages | `report_findings` |
+
+Limits per run: SE Ranking calls, pages fetched and minutes, set in Connections. Each run records its Claude cost and the SE Ranking credits used.
+
+**Results.** Each run keeps:
+
+- its report, shown in the admin;
+- every file the skill's output format names;
+- the findings on this site's pages;
+- a log.
+
+Exports:
+
+- the report as Markdown, HTML or PDF;
+- the findings as CSV;
+- everything as a ZIP.
+
+**Fixing.** Findings can be fixed two ways:
+
+- **Automatically** (`health.fix`). Claude proposes exact edits to the draft pages, and they become a Website health fix plan: diffs, sandboxed previews, a second confirmation for titles, canonicals, robots and the h1. They are applied with a saved version, published and undone there. An edit that adds a script, frame, event handler, style block or invalid JSON-LD is refused.
+- **By hand.** Steps and code to paste, a link to the page in the editor, and Mark fixed or Ignore.
+
+Permissions: `seoskills.run` (editors and designers too) and `seoskills.manage` (connect, limits).
+
 ## Claude skills
 
-The CMS bundles three Agent Skills in `ai-skills/`. Each is a trimmed copy with its own `LICENSE`, and `manifest.json` holds a hash per skill.
+The CMS bundles 39 Agent Skills in `ai-skills/`. Each is a trimmed copy with its own `LICENSE`, and `manifest.json` holds a hash per skill.
 
 - **UI/UX Pro Max** (`ui-ux-pro-max`, MIT, Next Level Builder). It keeps its data and search script.
 - **Mobile app UI design** (`mobile-app-ui-design`, MIT).
 - **SEO** (`seo`, MIT, AgriciDaniel/claude-seo). Its eight sub-skills sit inside it, each with its own `LICENSE`: `sub/seo-technical`, `seo-page`, `seo-content`, `seo-geo`, `seo-schema`, `seo-images`, `seo-sitemap` and `seo-hreflang`. Its `SKILL.md` tells Claude when to read each one.
-
-Only these three are installed and used.
+- **Impeccable** (`impeccable`, Apache-2.0, pbakaus/impeccable): design critique and polish. Its browser launcher is left out.
+- **Taste skill** (`design-taste-frontend`, MIT, Leonxlnx/taste-skill): rules against templated, AI-made pages. Its 37 MB of assets and its Chrome checks are left out.
+- **Unslop** (`unslop`, MIT, theclaymethod/unslop): removes AI writing patterns from prose and keeps the facts. It keeps its Python scanners.
+- **GEO optimizer** (`geo-optimizer`, MIT, nowork-studio/NotFair): visibility in AI answers.
+- **The 32 SE Ranking SEO skills** (MIT, seranking/seo-skills): see SEO skills below.
 
 **Installing.** When a Claude key is saved or verified, the CMS installs the skills in that key's Claude workspace in the background. It also does this at start when the bundle changed (`features/_ai_skills.py`, routes in `features/aiskills.py`):
 
@@ -381,13 +436,33 @@ Only these three are installed and used.
 
 The skill ids and the API's version ids are kept in the store; the key never is. Settings › Advanced › **Claude skills** shows each skill's state (installed with the date of its version, installing, failed and why) and has a Reinstall button. It also lists the recent AI requests: task, mode, skills, tokens, code runs and cost.
 
-**Using them.** Every Claude request goes through `features/ai.call(…, task=…)`, which picks the skills for the task:
+**Using them.** Every Claude request goes through `features/ai.call(…, task=…)`. A router (`route()` in `features/_ai_skills.py`) picks the skills for the request:
 
-| Task | Skills |
-|---|---|
-| Designs, new sections, variations | UI/UX Pro Max and mobile app UI design |
-| Audits | All three |
-| Audit fixes, search text, schema, blog writing, quick rewrites in the editor | `seo` |
+- Each task always gets its own skills.
+- It adds at most two extras, and only when the request is about them. For example, "make the hero bolder" adds Impeccable and the taste skill; "so ChatGPT cites it" adds GEO optimizer.
+- Words in page data pasted into a request never count.
+- An extra that is not installed is skipped, never a reason to refuse.
+
+Installing every skill costs nothing per request; each attached skill does.
+
+| Task | Always | Added when the request is about them |
+|---|---|---|
+| Designs, new sections, variations | UI/UX Pro Max, mobile app UI design | Impeccable, taste skill |
+| Audits | `seo`, UI/UX Pro Max, mobile app UI design | |
+| Search text | `seo` | GEO optimizer, `seo-schema`, `seo-images` |
+| Schema | `seo`, `seo-schema` | |
+| Blog writing | `seo`, Unslop | GEO optimizer |
+| Quick rewrites in the editor | `seo` | Unslop, GEO optimizer |
+| Audit fixes | `seo` | GEO optimizer, `seo-schema`, `seo-images` |
+| An SEO skill run | the skill run, plus the skills it composes | |
+
+**Token rules.** Every request's system prompt carries the same rules (`TOKEN_RULES`):
+
+- Claude's working text is terse ("caveman").
+- Tool and command output is filtered before it is printed ("rtk").
+- Deliverables are exempt: page text, posts and reports for people are written in full sentences.
+
+SE Ranking answers are condensed by the CMS before Claude sees them: empty fields dropped, lists and long strings cut, with `rtk_more` for further rows.
 
 Only the connection test runs without skills. Rewrites now start a container, so they take a few seconds longer. The switch "Use the skills in the editor, search and blog features" (on by default) can turn the skills off for generation. Audits and AI fixes always need them.
 
