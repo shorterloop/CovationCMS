@@ -2119,8 +2119,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def preview(self, path, base=SITE, prefix=APP + '/preview/', env='preview'):
         """Draft site, a theme or a test environment, for signed-in people only."""
-        if not can(self.user(), 'site.view'):
-            return self.redirect(APP)
+        if not can(self.user(), 'site.view'):            # sign in, then come back to this page (admin/signin.js)
+            here = urllib.parse.urlparse(self.path)
+            back = here.path + ('?' + here.query if here.query else '')
+            return self.redirect(APP + '/?next=' + urllib.parse.quote(back, safe='/'))
         p = self.resolve(base, path or '/') if base else None
         headers = []                            # the app's noindex headers come from send()
         if not p and base == SITE:              # a page a feature makes (a blog post): drafts show it as it would publish

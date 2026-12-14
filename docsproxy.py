@@ -98,7 +98,9 @@ def forward(handler):
         r = conn.getresponse()
         data = r.read()
     except (OSError, http.client.HTTPException) as e:
-        return _fail(handler, 502, f'The docs could not be reached ({e.__class__.__name__}).')
+        hint = (' Start them with <code>python3 cms/devdocs.py</code> (it serves the docs at '
+                f'{ORIGIN.geturl()}), then reload this page.') if _local(ORIGIN.hostname) else ''
+        return _fail(handler, 502, f'The docs could not be reached ({e.__class__.__name__}).{hint}')
     finally:
         conn.close()
     handler.send_response(r.status, r.reason)
