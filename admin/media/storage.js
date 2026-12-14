@@ -244,7 +244,7 @@ export async function storageCard() {
       ${info.sync && info.sync.errors && info.sync.errors.length ? `<p class="hint" style="color:var(--warn)">Last upload: ${info.sync.errors.length} problem${info.sync.errors.length > 1 ? 's' : ''}, such as ${esc(info.sync.errors[0])}</p>` : ''}
       <div class="row" style="margin-top:12px">
         <button class="btn btn-primary" data-setup>${st.configured ? 'Change storage' : 'Set up a bucket'}</button>
-        ${inUse ? '<button class="btn" data-sync>Upload now</button><button class="btn" data-local>Keep files on this server</button>' : ''}
+        ${inUse ? '<button class="btn" data-sync title="Checks that every file answers at the public address, and uploads again any that does not">Check and upload now</button><button class="btn" data-local>Keep files on this server</button>' : ''}
         ${!inUse && st.configured ? '<button class="btn" data-bucket>Use the bucket</button>' : ''}
       </div></div></section>`);
   const redraw = async () => card.replaceWith(await storageCard());

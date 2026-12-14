@@ -12,6 +12,9 @@ Before the first upload (a file or a theme), the admin asks where files go: a bu
   /preview/ keep /media/... so the editor and the image tools work on this server's copy.
 - Only media goes: pictures, video, sound and PDF. Stylesheets, scripts and fonts stay with the site.
 A file that could not be uploaded keeps its address on the site, which still holds it.
+- Before a page is pointed at the bucket, each address is asked for (HEAD): the record of what was uploaded is only this
+  CMS's memory, and a bucket can be emptied, replaced or served from a domain bound to another bucket. A file the address
+  does not serve is uploaded again and asked for once more; one still not served keeps its address on the site.
 
 The keys are saved like other keys in Settings (encrypted): MEDIA_PROVIDER, MEDIA_ENDPOINT, ... (see bucket.py).
 Records: store 'media-storage/uploaded' {'target': where, 'keys': {object key: size}}.
@@ -22,7 +25,9 @@ import posixpath
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
 import bucket
 
@@ -35,6 +40,8 @@ SETTINGS_DEFAULTS = {'mediaStorage': ''}
 WORKERS = 8
 SETTLE = 5                      # seconds a file must be unchanged before the background upload takes it
 INTERVAL = 30                   # seconds between background looks at site/
+
+CHECK_AGAIN = 6 * 3600         # seconds an address that answered is trusted before it is asked again
 
 CTX = None
 _record_lock = threading.Lock()
@@ -131,8 +138,67 @@ def ensure_uploaded(files, s, progress=None):
     return mapping, errors
 
 
-def sync_site(progress=None):
-    """Upload the drafts' media that the bucket does not hold yet. Returns {'uploaded', 'held', 'errors'}."""
+_served = {}                    # public address -> when it last answered with the file
+
+
+def served(url):
+    """The public address answers with the file. The check asks with a query of its own, so a 404 the CDN keeps from
+    before the upload is not what answers."""
+    t = _served.get(url)
+    if t and time.time() - t < CHECK_AGAIN:
+        return True
+    probe = url + ('&' if '?' in url else '?') + 'cms-check=' + str(int(time.time()))
+    ok = False
+    for method, extra in (('HEAD', {}), ('GET', {'Range': 'bytes=0-0'})):   # GET for an address that does not take HEAD
+        try:
+            req = urllib.request.Request(probe, method=method, headers={'User-Agent': 'CovationLabsCMS/1 (storage check)', **extra})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                ok = 200 <= r.status < 300
+            break
+        except urllib.error.HTTPError as e:
+            if e.code not in (405, 501):
+                break
+        except (urllib.error.URLError, OSError, ValueError):
+            break
+    if ok:
+        _served[url] = time.time()
+    return ok
+
+
+def verify(mapping, files, s):
+    """Keep in mapping only the files the public address really serves. Returns (mapping, errors)."""
+    state['fixed'] = 0
+    if not mapping:
+        return mapping, []
+    rels = list(mapping)
+    with concurrent.futures.ThreadPoolExecutor(WORKERS * 2) as pool:
+        answers = list(pool.map(lambda rel: served(bucket.public_url(mapping[rel], s)), rels))
+    missing = [rel for rel, ok in zip(rels, answers) if not ok]
+    if not missing:
+        return mapping, []
+    with _record_lock:                                # the record was wrong about these: forget them, upload again
+        r = load_record(s)
+        for rel in missing:
+            r['keys'].pop(mapping[rel], None)
+        CTX.store.put(RECORD, r)
+    paths = dict(files)
+    again, errors = ensure_uploaded([(rel, paths[rel]) for rel in missing if rel in paths], s)
+    with concurrent.futures.ThreadPoolExecutor(WORKERS * 2) as pool:
+        now = list(pool.map(lambda rel: bool(again.get(rel)) and served(bucket.public_url(again[rel], s)), missing))
+    still = [rel for rel, ok in zip(missing, now) if not ok]
+    for rel in still:
+        mapping.pop(rel, None)
+    state['fixed'] = len(missing) - len(still)
+    if still:
+        errors.append(f'{len(still)} file{"s are" if len(still) != 1 else " is"} not served at {s["public_url"]}, even after '
+                      f'uploading again (such as {still[0]}). Check that this address is the public domain of the bucket '
+                      f'{s["bucket"]}. Those files stay on the site, where they still work.')
+    return mapping, errors
+
+
+def sync_site(progress=None, check=False):
+    """Upload the drafts' media that the bucket does not hold yet. check: also ask the public address for every file the
+    record says is there, and upload again what it does not serve (Upload now). Returns {'uploaded', 'held', 'errors'}."""
     s = bucket.settings()
     if not bucket.configured(s):
         return {'uploaded': 0, 'held': 0, 'errors': ['The storage is not set up']}
@@ -144,6 +210,11 @@ def sync_site(progress=None):
         with _record_lock:
             before = len(load_record(s)['keys'])
         mapping, errors = ensure_uploaded(files, s, progress)
+        if check:
+            if progress:
+                progress(0, 0, 'checking that every file answers at ' + s['public_url'])
+            mapping, more = verify(mapping, files, s)
+            errors += more
         with _record_lock:
             after = len(load_record(s)['keys'])
         state.update(last=time.time(), uploaded=after - before, errors=errors[:20])
@@ -282,7 +353,10 @@ def build(folder, env, c):
         return
     s = bucket.settings()
     try:
-        mapping, errors = ensure_uploaded(media_files(folder), s)
+        files = media_files(folder)
+        mapping, errors = ensure_uploaded(files, s)
+        mapping, more = verify(mapping, files, s)     # only addresses that answer: never a page pointed at a 404
+        errors += more
     except Exception as e:                            # a storage problem never stops a publish
         last_build[env] = {'time': time.time(), 'error': f'{e.__class__.__name__}: {e}'}
         return
@@ -359,13 +433,16 @@ def post_test(handler, login):
 def start_sync(c, login):
     def work(job):
         job.step('Uploading the site\'s media to the storage')
-        r = sync_site(lambda i, n, rel: job.step(f'Uploading {rel}', i, n))
+        _served.clear()                               # asked for: check every address again
+        r = sync_site(lambda i, n, rel: job.step(f'Uploading {rel}', i, n), check=True)
         if r is None:
             job.step('An upload is already running')
             return {}
         if r['errors']:
-            raise RuntimeError(f'{len(r["errors"])} files did not upload: ' + '; '.join(r['errors'][:3]))
-        job.step(f'{r["uploaded"]} uploaded, {r["held"]} in the storage')
+            raise RuntimeError(f'{len(r["errors"])} problem{"s" if len(r["errors"]) != 1 else ""}: ' + '; '.join(r['errors'][:3]))
+        fixed = state.get('fixed') or 0
+        job.step(f'{r["uploaded"]} uploaded, {r["held"]} in the storage' +
+                 (f', {fixed} that were missing from it uploaded again' if fixed else ''))
         return r
     return c.jobs.start('Uploading media to the storage', work, login).id
 
