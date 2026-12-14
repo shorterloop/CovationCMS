@@ -201,3 +201,16 @@ footer.closing .closing__links { margin-top: 64px; }
 footer.closing { height: auto !important; min-height: 100svh; }
 footer.closing > .wrap { height: auto; }
 footer.closing > .wrap > *, footer.closing .closing__cta > * { flex-shrink: 0; }
+
+/* the closing call: words and button on the left, the Shorter Loop ad in the empty right half */
+@media (min-width: 1024px) {
+  footer.closing .closing__cta { display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: var(--s-8); align-items: end; }
+  footer.closing .closing__cta > :not(.sl-ad) { grid-column: 1; }
+  footer.closing .closing__cta > .sl-ad { grid-column: 2; grid-row: 1 / span 2; align-self: end; }
+  footer.closing .closing__cta > .btn--xl { width: min(100%, 560px); }
+}
+@media (max-width: 1023px) { footer.closing .closing__cta > .sl-ad { margin-top: var(--s-6); } }
+@media (max-width: 639px) {
+  #contribute .code-band { flex: none; min-height: 0; }
+  #features .panel { --p-h: 180px; }
+}
