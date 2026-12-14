@@ -14,6 +14,18 @@
   Edit pages in the browser, press Publish, and get plain HTML files any host can serve.
 </p>
 
+## License
+
+Covation CMS is **source-available** under the [Functional Source License 1.1, ALv2 Future License](LICENSE) (FSL).
+
+* You may use, change and self-host it for free, including for commercial websites, yours or your clients'.
+* You may not offer it, or a product built from it, as a competing CMS product or hosted service.
+* Each version becomes [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) two years after its release.
+
+Paid features, such as A/B and multivariate testing, live in [`ee/`](ee/) under the [Covation CMS Commercial License](ee/LICENSE) and need a subscription to run on a live site. The CMS works fully without them.
+
+Third-party code keeps its own license: see [NOTICE.md](NOTICE.md). The license covers the code, not the Covation CMS name or logo.
+
 <p align="center">
   <a href="https://covationlabs.com"><img alt="Website: covationcms.app" src="https://img.shields.io/badge/website-covationlabs.com-B4597F"></a>
   <a href="https://covationlabs.com/docs/quickstart"><img alt="Install guide" src="https://img.shields.io/badge/docs-install%20guide-242E63"></a>
@@ -770,5 +782,5 @@ Report a security problem privately through **Security → Report a vulnerabilit
 <p align="center">
   <a href="https://covationlabs.com"><img src="website/images/mark-color.svg" alt="" width="36"></a><br>
   <sub>Made by <a href="https://covationlabs.com">Covation Labs</a>, a <a href="https://shorterloop.com">Shorter Loop</a> company.<br>
-  If it helps you, <a href="https://github.com/shorterloop/covationlabs">star the repository</a> so others find it.</sub>
+  If it helps you, <a href="https://github.com/shorterloop/CovationCMS">star the repository</a> so others find it.</sub>
 </p>
