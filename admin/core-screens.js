@@ -317,18 +317,14 @@ function beforeYouStart(next, { intro }) {
     </ul>
     <p class="hint">No MySQL on this computer yet? Carry on: the next screen shows how to install or start it.</p>
     <p class="hint">The connection is saved in <code>cms-config.py</code> next to the site. Everything else (people, settings, keys, blog, forms, the activity log) goes into the database.</p>
-    <details class="setup__more"><summary>No database yet? Create one</summary>
-      <p class="hint" style="margin:10px 0 6px">Your host's control panel can make one, or run this in MySQL as an admin user:</p>
-      <pre class="pre setup__sql">${esc(SQL())}</pre><button type="button" class="btn btn-sm" data-copy-sql>Copy</button></details>
     <div class="row setup__go"><button class="btn btn-primary btn-lg" data-next>Continue</button></div></div>`);
-  el.querySelector('[data-copy-sql]').onclick = () => copyText(SQL());
   el.querySelector('[data-next]').onclick = next;
   return el;
 }
 
 // The database step. On submit it tests, then connects; errors stay next to the button.
-function databaseStep({ code, route, onConnected, title, lead, button }) {
-  const el = h(`<form autocomplete="off" novalidate><h1>${title}</h1><p>${lead}</p>${dbForm(code)}
+function databaseStep({ code, route, onConnected, title, lead, button, values = {} }) {
+  const el = h(`<form autocomplete="off" novalidate><h1>${title}</h1><p>${lead}</p>${dbForm(code, values)}
     <div class="row setup__go"><button class="btn btn-primary btn-lg" data-go>${button}</button><span class="test-out grow" role="status"></span></div>
     <div class="db-help" hidden></div></form>`);
   wireReveal(el);
@@ -431,7 +427,7 @@ export async function setupWizard(root, status, done) {
   const dbStep = () => {
     at(1);
     body.append(databaseStep({
-      code: status.codeNeeded, route: { test: 'setup/test', create: 'setup/create' }, title: 'Connect your database', button: 'Connect',
+      code: status.codeNeeded, route: { test: 'setup/test', create: 'setup/create' }, title: 'Connect your database', button: 'Connect', values: status.db || {},
       lead: 'Enter where your database is. If it doesn\'t exist yet, or MySQL isn\'t running, this screen tells you exactly what to do.',
       onConnected: async (values, info, out) => {
         code = values.code || '';
