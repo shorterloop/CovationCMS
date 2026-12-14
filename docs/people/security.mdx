@@ -1,0 +1,32 @@
+---
+title: "Security"
+description: "How the CMS protects sign-ins, saved keys, uploads and the admin."
+icon: "shield-halved"
+---
+
+## Accounts and sessions
+
+- Sessions use HttpOnly cookies, marked Secure behind HTTPS. Every change needs a custom header, so other sites can't post to the CMS.
+- Sign-in pauses for a minute after five wrong passwords.
+- Passwords are stored only as salted PBKDF2-SHA256 hashes (600,000 rounds for every password set now; older ones are upgraded when changed).
+- Opening setup from another computer needs the setup code printed in the server's terminal.
+
+## Keys and settings
+
+- Keys saved in Settings are encrypted in the database with the `SECRET_KEY` from `cms-config.py`. The admin shows only their last four characters.
+- `cms-config.py` is readable by its owner only and never served.
+
+## Content
+
+- Uploaded zips are checked for paths that escape their folder, and for size and file count.
+- SVG files are served with a sandbox policy; SVG logos and favicons with scripts or outside links are refused.
+- In the editor, scripts and `on…` attributes in pages don't run.
+- The live-site fetcher used by audits refuses private, loopback, link-local and cloud metadata addresses, and re-checks every redirect.
+
+## The admin stays out of search engines
+
+Every admin answer carries `X-Robots-Tag: noindex, nofollow, noarchive`, `Cache-Control: no-store`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: same-origin`. `/admin` is never in `sitemap.xml`, and on your custom domain it doesn't exist at all.
+
+## Reporting a vulnerability
+
+Please report security problems privately rather than in a public issue. See [Contributing](/developers/contributing).

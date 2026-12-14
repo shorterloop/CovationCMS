@@ -1,0 +1,32 @@
+---
+title: "People and roles"
+description: "Invite your team, and choose what each person can do."
+icon: "users"
+---
+
+## Roles
+
+| Role | Can do |
+|---|---|
+| **Owner** | Everything, including making and removing other owners |
+| **Admin** | Everything except making or removing owners: Code, Themes, People, Settings, putting work live |
+| **Designer** | Pages, design, code and themes; publishes to the first environment |
+| **Editor** | Pages, blocks, media and design; publishes to the first environment and moves work along, but can't put it live |
+| **Author** | Writes blog posts and uploads media; an editor publishes them |
+| **Reviewer** | Reads everything, changes nothing |
+
+**People** shows exactly what each role can do. Features add their own permissions, such as writing blog posts or managing forms.
+
+## Inviting people
+
+On **People**, invite someone by email with a role. They get a one-time link. The link works once and expires after 7 days. The invited person sets a name and password, or continues with Google. Inviting needs [email to be set up](/self-hosting/keys).
+
+You can also add people by email for [Google sign-in](/people/sign-in#google-sign-in), or add an admin from the server:
+
+```bash
+python3 cms/server.py adduser name@example.com
+```
+
+## Setting a password for someone
+
+Owners and admins can use **People → Set password** when someone is locked out.
