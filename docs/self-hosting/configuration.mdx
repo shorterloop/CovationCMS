@@ -18,6 +18,7 @@ DB_TLS = 'preferred'     # preferred, required, verify or off
 SECRET_KEY = '…'         # encrypts the keys saved in Settings
 ADMIN_PATH = '/admin'    # optional: where the admin lives, such as '/cms'
 TRUST_PROXY = '1'        # optional: how many proxies stand in front of the server
+DOCS_ORIGIN = 'https://your-docs.mintlify.site'   # optional: serve these docs at /docs
 ```
 
 The CMS reads it without running it. It's readable by its owner only and never served.
@@ -26,7 +27,7 @@ The CMS reads it without running it. It's readable by its owner only and never s
   Back it up. Without `SECRET_KEY`, the keys saved in Settings can't be read.
 </Warning>
 
-Environment variables win over the file, which suits Docker and systemd: `CMS_DB_NAME`, `CMS_DB_USER`, `CMS_DB_PASSWORD`, `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_SOCKET`, `CMS_DB_PREFIX`, `CMS_DB_TLS`, `CMS_SECRET_KEY`, `CMS_ADMIN_PATH` and `CMS_TRUST_PROXY`.
+Environment variables win over the file, which suits Docker and systemd: `CMS_DB_NAME`, `CMS_DB_USER`, `CMS_DB_PASSWORD`, `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_SOCKET`, `CMS_DB_PREFIX`, `CMS_DB_TLS`, `CMS_SECRET_KEY`, `CMS_ADMIN_PATH`, `CMS_TRUST_PROXY`, `CMS_DOCS_ORIGIN` and `CMS_DOCS_PATH`.
 
 ## Behind a proxy
 
@@ -39,6 +40,24 @@ Set `TRUST_PROXY` to how many proxies stand in front of the server:
 | A Cloudflare Worker or CDN in front of one of those | `2` |
 
 Each proxy adds the address it got the request from to the end of `X-Forwarded-For`, so the CMS reads the visitor's address that many places from the end and ignores anything a visitor could have sent. Sign-in and password-reset limits, form spam limits and the activity log use it. Without it, every visitor behind a hosted proxy looks like the same address, and one person's failed sign-ins or form posts can block everyone. Setup always asks for the setup code unless the request comes from the server's own machine.
+
+## Docs on the same address
+
+The CMS can serve a Mintlify docs site from its own address, so one host such as `cms.example.com` or a Railway address has the docs at `/docs` and the admin at `/admin` (or `ADMIN_PATH`).
+
+<Steps>
+  <Step title="Deploy the docs on Mintlify">
+    Connect the repository in the Mintlify dashboard. When the docs live in a folder, such as `docs/`, turn on **docs.json is in a subdirectory** and enter the folder. Note the site's address, `https://<name>.mintlify.site`.
+  </Step>
+  <Step title="Set the base path in Mintlify">
+    In **Settings → Custom domain**, add `<your host>/docs`, for example `cms.example.com/docs`.
+  </Step>
+  <Step title="Point the CMS at it">
+    Set `DOCS_ORIGIN = 'https://<name>.mintlify.site'` in `cms-config.py`, or `CMS_DOCS_ORIGIN` in the environment, and restart. `DOCS_PATH` changes `/docs` to another path; it must match the base path in Mintlify.
+  </Step>
+</Steps>
+
+Then `/` redirects to `/docs`, and `/docs`, `/_mintlify/*`, `/mintlify-assets/*` and `/.well-known/vercel/*` are forwarded to Mintlify with every method, without the `Host` header and with `Origin` set, as Mintlify's [reverse-proxy guide](https://www.mintlify.com/docs/deploy/reverse-proxy) asks. The CMS's own sign-in cookie is never sent on. The published site's custom domain keeps serving the site. Mintlify can't be served at the root of a domain through a proxy: for that, point a domain's DNS at Mintlify instead.
 
 ## The admin's address
 
