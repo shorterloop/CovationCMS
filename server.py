@@ -25,7 +25,7 @@ cmsconfig.apply(_HOME / cmsconfig.FILE_NAME)          # like wp-config.php: how 
 if (_HOME / '.env').is_file():                        # older versions kept these in .env: used until moved (below)
     for _k, _v in envfile.parse((_HOME / '.env').read_text(encoding='utf-8', errors='replace')).items():
         os.environ.setdefault(_k, _v)
-import apppath, clientip, features, jobs, mailer, r2, social, store, themes  # noqa: E402,E401
+import apppath, clientip, docsproxy, features, jobs, mailer, r2, social, store, themes  # noqa: E402,E401
 mimetypes.add_type('application/wasm', '.wasm')   # the grammar checker in the admin is WebAssembly
 
 CMS = pathlib.Path(__file__).resolve().parent
@@ -1722,6 +1722,7 @@ def google_allows(email):
 # ================================================================ HTTP
 
 APP = apppath.APP          # the admin app, its API and its previews: /admin, or ADMIN_PATH in cms-config.py (apppath.py)
+docsproxy.check_clash(APP, apppath.RESERVED | {apppath.BUILTIN, '/_forms', '/_cms', '/_team'})
 LEGACY_APP_PATHS = ('/api/', '/preview', '/theme-preview/', '/staging', '/env/')   # older root addresses: platform host only
 OAUTH_PATHS = ('/api/auth/google', '/api/auth/google/callback')   # registered with Google: answered at the root on every host
 APP_HEADERS = (('X-Robots-Tag', 'noindex, nofollow, noarchive'), ('X-Frame-Options', 'SAMEORIGIN'),
@@ -1950,8 +1951,24 @@ class Handler(SimpleHTTPRequestHandler):
             return 'legacy:' + path
         return None
 
+    def docs(self, path):
+        """The Mintlify docs at /docs (DOCS_ORIGIN), on the CMS's own host only. True when answered."""
+        if not docsproxy.ORIGIN or self.customer_host():
+            return False
+        if docsproxy.handles(path):
+            docsproxy.forward(self)
+            return True
+        to = docsproxy.home_redirect(path)
+        if to and self.command in ('GET', 'HEAD'):
+            q = urllib.parse.urlparse(self.path).query
+            self.redirect(to + ('?' + q if q else ''))
+            return True
+        return False
+
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
+        if self.docs(path):
+            return
         route = self.app_route(path)
         if route is None:
             if ('GET', path) in features.PUBLIC:
@@ -2016,6 +2033,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_HEAD(self):
         path = urllib.parse.urlparse(self.path).path
+        if self.docs(path):
+            return
         if self.app_route(path) is not None:
             return self.do_GET()                         # send() leaves the body out of a HEAD answer
         return self.public(path, head=True)
@@ -2144,8 +2163,17 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send(p.read_bytes(), mimetypes.guess_type(p.name)[0] or 'application/octet-stream', headers=headers)
 
     # ---- POST
+    def other_method(self):
+        """PUT, PATCH, DELETE and OPTIONS: only the docs take them."""
+        if not self.docs(urllib.parse.urlparse(self.path).path):
+            self.send_error(501)
+
+    do_PUT = do_PATCH = do_DELETE = do_OPTIONS = other_method
+
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if self.docs(path):
+            return
         if ('POST', path) in features.PUBLIC:
             return features.PUBLIC[('POST', path)](self)
         route = self.app_route(path)

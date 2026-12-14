@@ -11,7 +11,8 @@ FILE_NAME = 'cms-config.py'
 # name in the file -> name the CMS uses inside
 NAMES = {'DB_NAME': 'CMS_DB_NAME', 'DB_USER': 'CMS_DB_USER', 'DB_PASSWORD': 'CMS_DB_PASSWORD',
          'TABLE_PREFIX': 'CMS_DB_PREFIX', 'DB_TLS': 'CMS_DB_TLS', 'SECRET_KEY': 'CMS_SECRET_KEY',
-         'ADMIN_PATH': 'CMS_ADMIN_PATH', 'TRUST_PROXY': 'CMS_TRUST_PROXY'}
+         'ADMIN_PATH': 'CMS_ADMIN_PATH', 'TRUST_PROXY': 'CMS_TRUST_PROXY',
+         'DOCS_ORIGIN': 'CMS_DOCS_ORIGIN', 'DOCS_PATH': 'CMS_DOCS_PATH'}
 INSIDE = {v: k for k, v in NAMES.items()}
 NAME = re.compile(r'^[A-Z][A-Z0-9_]*$')
 

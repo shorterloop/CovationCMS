@@ -36,6 +36,7 @@ The live site is served at `http://localhost:8765/`.
 | `--no-browser` | Doesn't open a browser. |
 | `python3 cms/server.py adduser name@example.com` | Adds an admin, or resets their password. |
 | `CMS_HOME=/srv/mysite` | Keeps the site's files in another folder. The default is the folder above `cms/`. |
+| `DOCS_ORIGIN = 'https://<name>.mintlify.site'` in `cms-config.py`, or `CMS_DOCS_ORIGIN` (and `DOCS_PATH`, default `/docs`) | Serves a Mintlify docs site from the CMS's own address: `/docs`, `/_mintlify/*` and `/mintlify-assets/*` are forwarded as Mintlify's reverse-proxy guide asks, and `/` redirects to `/docs`. Set the same base path in Mintlify's dashboard (`cms/docsproxy.py`). The published site's custom domain is not affected. |
 | `TRUST_PROXY = '1'` in `cms-config.py`, or `CMS_TRUST_PROXY=1` | How many proxies stand in front of the server (Railway, Render, Fly, a load balancer: 1; a Cloudflare Worker in front of one: 2). The visitor's address is then read from `X-Forwarded-For`, counted from the end, for sign-in and form limits and the activity log (`cms/clientip.py`). Unset, only a proxy on the same machine is believed. |
 | `ADMIN_PATH = '/cms'` in `cms-config.py`, or `CMS_ADMIN_PATH=/cms` | Moves the admin from `/admin` to another path. Old `/admin` links redirect. The code keeps writing `/admin`; `cms/apppath.py` translates it at the edges. |
 
