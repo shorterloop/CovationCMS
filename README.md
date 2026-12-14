@@ -7,7 +7,7 @@
   </a>
 </p>
 
-<h1 align="center">Covation Labs CMS</h1>
+<h1 align="center">Covation  CMS</h1>
 
 <p align="center">
   <b>The open-source CMS for static websites.</b><br>
