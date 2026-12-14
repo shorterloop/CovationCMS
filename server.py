@@ -1295,7 +1295,9 @@ def connect_database(cfg, mode):
         move_env_keys()
         move_theme_meta()
         config_from_db()                        # the database's own settings (front site, admin path), then ours into it
-        files_to_db(replace=mode == 'use')      # a site already there: its files, not this fresh disk's starter pages
+    # the files come back in the background, outside the lock: a big site takes minutes, and every signed-in request
+    # takes the lock, so holding it here left the admin blank until all of them were written
+    threading.Thread(target=files_to_db, kwargs={'replace': mode == 'use'}, name='files-restore', daemon=True).start()
     store.log('connected', 'database', f'Moved {len(moved)} records into MySQL {cfg["name"]}' if moved else f'Connected to MySQL {cfg["name"]}')
     return {**info, 'moved': len(moved)}
 

@@ -201,8 +201,11 @@ def start(backend, home, roots, skip=(), replace=False):
     if state['on'] or getattr(backend, 'name', '') != 'mysql' or not wanted():
         return False
     backend.x(table(backend.p))
-    state.update(on=True, backend=backend, home=home, roots=list(roots), skip=list(skip))
-    n = restore(replace)
+    state.update(on=True, backend=backend, home=home, roots=list(roots), skip=list(skip), restoring=True)
+    try:
+        n = restore(replace)
+    finally:
+        state['restoring'] = False
     if n:
         print(f'Restored {n} file{"s" if n != 1 else ""} from the database.', flush=True)
     state['thread'] = threading.Thread(target=_loop, name='files-to-db', daemon=True)   # its first pass copies what is new
@@ -212,7 +215,7 @@ def start(backend, home, roots, skip=(), replace=False):
 
 def last_copy():
     """One more pass before the process ends, so a change made just before a deploy is kept."""
-    if not state['on']:
+    if not state['on'] or state.get('restoring'):       # half restored: the disk is not the site yet, copy nothing
         return
     try:
         stored, removed = sync_once()
@@ -235,4 +238,4 @@ def on_stop():
 
 def status():
     return {'on': state['on'], 'files': state['files'], 'bytes': state['bytes'], 'last': state['last'],
-            'error': state['error'], 'restored': state['restored']}
+            'error': state['error'], 'restored': state['restored'], 'restoring': bool(state.get('restoring'))}
