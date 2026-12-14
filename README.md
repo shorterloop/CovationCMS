@@ -468,6 +468,17 @@ You can keep several themes, preview one before using it, and switch between the
 
 Using a theme replaces the draft pages. The live site doesn't change until you publish. The template guide for theme authors is [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md).
 
+## Docs on your own computer
+
+To see the Mintlify docs at `http://localhost:8765/docs`, as on the live site:
+
+```bash
+npm i -g mint                      # once
+python3 cms/devdocs.py             # keep it running: the docs at http://localhost:3000/docs
+```
+
+and add `DOCS_ORIGIN = 'http://localhost:3000'` to `cms-config.py` (with `ADMIN_PATH = '/cms'` for the admin at `/cms`). `devdocs.py` copies `docs/` into `.docs-local/docs/` with every page and link under `/docs`, because `mint dev` itself serves from the root. Run it again after changing a page or `docs.json`.
+
 ## The covationlabs.com website
 
 `website/` is the site at covationlabs.com, kept as a theme this CMS publishes. It is plain HTML, CSS and JavaScript, using root paths:

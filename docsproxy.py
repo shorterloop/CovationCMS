@@ -22,7 +22,7 @@ import urllib.parse
 
 import clientip
 
-ROOT_PREFIXES = ('/_mintlify/', '/mintlify-assets/', '/.well-known/vercel/')
+ROOT_PREFIXES = ('/_mintlify/', '/mintlify-assets/', '/favicons/', '/.well-known/vercel/')
 HOP = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding',
        'upgrade', 'host', 'content-length', 'origin', 'x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host',
        'x-real-ip', 'cookie'}
