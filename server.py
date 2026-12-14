@@ -25,7 +25,7 @@ cmsconfig.apply(_HOME / cmsconfig.FILE_NAME)          # like wp-config.php: how 
 if (_HOME / '.env').is_file():                        # older versions kept these in .env: used until moved (below)
     for _k, _v in envfile.parse((_HOME / '.env').read_text(encoding='utf-8', errors='replace')).items():
         os.environ.setdefault(_k, _v)
-import apppath, features, jobs, mailer, r2, social, store, themes  # noqa: E402,E401
+import apppath, clientip, features, jobs, mailer, r2, social, store, themes  # noqa: E402,E401
 mimetypes.add_type('application/wasm', '.wasm')   # the grammar checker in the admin is WebAssembly
 
 CMS = pathlib.Path(__file__).resolve().parent
@@ -1873,10 +1873,8 @@ class Handler(SimpleHTTPRequestHandler):
         return f'{proto}://{self.headers.get("Host", "localhost")}'
 
     def client_ip(self):
-        """The visitor's address; behind a proxy on this machine, the one it forwards. Shown to people, never trusted."""
-        ip = self.client_address[0]
-        fwd = (self.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
-        return fwd[:64] if fwd and ip in ('127.0.0.1', '::1') else ip
+        """The visitor's address, behind as many proxies as TRUST_PROXY says (clientip.py)."""
+        return clientip.visitor(self)
 
     def session_cookie(self, token, max_age):
         c = f'cms_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}'
@@ -2339,7 +2337,7 @@ class Handler(SimpleHTTPRequestHandler):
         apply_db_resets()                       # a reset row added in the database takes effect at the next sign-in
         if not config()['passwordLogin']:
             return self.fail('Sign in with Google', 403)
-        ip = self.client_address[0]
+        ip = self.client_ip()                   # behind a proxy, each visitor's own: one person cannot lock everyone out
         count, until = failed_logins.get(ip, (0, 0))
         if until > time.time():
             return self.fail(f'Too many tries. Wait {int(until - time.time()) + 1} seconds.', 429)

@@ -5,6 +5,7 @@ the form as saved in Forms, so a change to a form reaches every page that has it
 Submissions go to POST /_forms/submit (works without JavaScript: 303 back to the page). Everything is kept in the
 store (ctx.store): forms at 'forms/defs/<id>', submissions at 'forms/submissions/<form>/<id>' (left out of the activity log).
 """
+import clientip  # the visitor's address behind proxies: TRUST_PROXY
 import csv
 import datetime
 import hashlib
@@ -319,11 +320,7 @@ def pages(c):
 # ================================================================ taking a submission
 
 def client_ip(handler):
-    ip = handler.client_address[0]
-    fwd = handler.headers.get('X-Forwarded-For') or handler.headers.get('CF-Connecting-IP')
-    if fwd and ip in ('127.0.0.1', '::1'):          # behind a proxy on this machine
-        ip = fwd.split(',')[0].strip()
-    return ip
+    return clientip.visitor(handler)               # behind proxies, as TRUST_PROXY says
 
 
 def ip_hash(ip):
