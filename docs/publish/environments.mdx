@@ -1,0 +1,29 @@
+---
+title: "Environments"
+description: "Move work through Development, QA, Staging and other test environments before it goes live."
+icon: "layer-group"
+---
+
+Set up environments in **Settings → Environments**. One click adds Development, QA, Staging, UAT or Beta; **Other…** adds any name. Use ↑ ↓ to set the order. Production, the live site, is always last.
+
+## How work moves
+
+- **Publish** puts the drafts on the first environment.
+- Each environment's card on the **Overview** has a button to move what it holds on to the next one, exactly as it is.
+- Nothing skips a step unless your role allows **publish to any environment**.
+
+## Who may do what
+
+- Editors and designers publish to the first environment and move work along.
+- Only owners and admins put work live.
+
+## Seeing an environment
+
+Signed-in people open an environment at `/admin/env/<id>/`, for example `/admin/env/qa/`. Its pages always carry `noindex`, and its `robots.txt` turns every crawler away. With [hosting](/publish/hosting) connected, each environment can also get its own project and domain on the host.
+
+## Behind the scenes
+
+- Each environment is built into `environments/<id>/`; production goes to `published/`.
+- What each one holds, as written, is kept in `cms-data/environments/<id>/`, so changes are always compared like with like.
+- The version before the current live one is kept, for **Go back**.
+- With Cloudflare R2 set up, every environment is also uploaded to its own folder in the bucket (`<R2_SITE_PREFIX>/<id>/`). Only changed files are sent, and only files the CMS uploaded are ever deleted.

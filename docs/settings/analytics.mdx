@@ -1,0 +1,45 @@
+---
+title: "Analytics"
+description: "Count visitors without cookies, see where leads came from, and keep the data in your own database."
+icon: "chart-line"
+---
+
+**Grow → Analytics** (`/admin/analytics`) counts the published site's visitors itself, without cookies, and shows them in the admin. Google Analytics, Clarity and other outside tools are in its **Tracking tools** tab.
+
+## How it's collected
+
+Publishing adds one small script, `/_cms/s.js` (about 1.2 KB gzipped, deferred, draws nothing), to every page of the environments chosen in **Analytics → Settings** (production by default). It sends to `/_cms/e` on the CMS's server:
+
+- page views, including pages changed without a reload
+- the time a page was visible and how far it was scrolled
+- Core Web Vitals measured in the visitor's browser (LCP, INP, CLS, FCP, TTFB)
+- outbound link clicks, file downloads and form submissions
+- clicks on anything with `data-cms-event="name"` (custom events)
+- pages that answered "not found"
+
+<Note>
+  When the site is hosted elsewhere (Cloudflare, Vercel, Firebase…), the script must send to an address that reaches the CMS. Set it in **Settings → Address that receives visits**. Until an address is known, Analytics says so and publishing leaves the script out.
+</Note>
+
+## Privacy
+
+- No cookies, and nothing stored in the visitor's browser.
+- A visitor is a hash of the day's salt, the IP address and the browser's user agent. The salt changes at midnight and yesterday's is deleted, so nobody can be followed from one day to the next. The IP address and user agent are never stored.
+- The country comes from the host's header, or else from the browser's time zone. Nothing is downloaded.
+- Settings can honour Global Privacy Control and Do Not Track, and can count only visitors who accept analytics in the [cookie banner](/settings/cookie-consent).
+
+Bots, crawlers, uptime checkers, automated browsers, oversized or impossibly frequent requests, and people signed in to the admin are not counted.
+
+## The screen
+
+Pick today, 7, 30 or 90 days, 12 months or any dates, compared with the period before, for one environment or all. You get headline figures, a chart, visitors right now, top, entry and exit pages, channels and sources (AI assistants such as ChatGPT, Perplexity, Gemini, Copilot and Claude are their own channel), campaigns, countries, devices, browsers, outbound links, downloads, pages not found, custom events and goals, Web Vitals, and Search Console's clicks and queries when Google is connected.
+
+Click any row to filter everything by it. Every table downloads as CSV. A weekly or monthly summary can be emailed.
+
+## Where leads came from
+
+When someone sends a form, the lead keeps the channel, source, campaign, landing page, form page and the number of pages viewed before sending. **Leads by source** shows leads by channel, source, campaign and landing page next to the visitors from there.
+
+## Where it's kept
+
+In your MySQL database: each page view and event for **Keep details for** days (90 by default), and daily totals and Web Vitals for **Keep totals for** months (25 by default). **Delete all analytics data** empties them.

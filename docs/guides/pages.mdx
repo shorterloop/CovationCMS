@@ -1,0 +1,38 @@
+---
+title: "Pages and the editor"
+description: "Edit text and pictures in place, add blocks, reuse shared parts, and find earlier versions."
+icon: "file-pen"
+---
+
+## Pages are named by their address
+
+The admin never shows file names. The home page is `/`; `about.html` and `about/index.html` are both `/about`. The editor opens at `/admin/edit/` for the home page and `/admin/edit/about` for the about page.
+
+## Editing
+
+- **Text** in headings, paragraphs, list items, buttons and links is edited by clicking it.
+- **Pictures and videos** (`<img>`, `<video>`, and background images set in a `style` attribute) are swapped from the media library.
+- **+ Add** inserts a block: a section that came with the theme, a saved block, or one from the section library.
+- **Drag and drop** moves a block among its siblings. To move a block into a different section, use Cut and Paste.
+
+Text drawn into a picture, a canvas or an SVG, and text inserted by JavaScript after the page loads, can't be edited.
+
+<Note>
+  Scripts and `on…` attributes in pages don't run in the editor. They are kept exactly as written and run on the live site.
+</Note>
+
+## Shared parts
+
+Elements that are the same on every page, such as the header, footer and navigation, are **shared parts**. A change made to a shared part on one page shows on every page. Active-link classes (`active`, `current`, `is-active`) are removed from shared parts so the menu reads the same everywhere.
+
+## New pages
+
+**New page** starts from one of the theme's layouts, or from a copy of an existing page. Layouts fill in the page title and description you type, and the current shared parts.
+
+## Changing a page's address
+
+**Pages → Change address** shows everything that will change first. The old address then redirects to the new one, links on other pages follow, and the sitemap swaps them. See [Addresses and redirects](/publish/addresses-and-redirects).
+
+## History and trash
+
+Every save keeps the earlier version: the last 100 per file, in **History**, where you can compare and restore. Deleted pages and files go to the trash and can be brought back.

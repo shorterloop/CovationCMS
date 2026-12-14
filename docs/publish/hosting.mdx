@@ -1,0 +1,38 @@
+---
+title: "Hosting and automatic deploys"
+description: "Connect a host once, and every publish deploys your site there."
+icon: "cloud-arrow-up"
+---
+
+In **Settings → Hosting and domain**, pick a host and paste a token once. From then on, every publish, move-on and going back deploys that environment to the host by itself. Each environment also has **Deploy now** (and **Retry** after a failure).
+
+Built-in hosts: **Cloudflare Pages, Netlify, Vercel, Firebase Hosting, AWS S3 + CloudFront, GitHub Pages and FTP**. Deploys use each host's API over plain HTTP: no CLI, SDK or Node.js is needed.
+
+## How deploys work
+
+- Every environment gets its own project on the host, made for you: `<project>` for production and `<project>-<environment>` for the others.
+- Only files the host doesn't hold yet are uploaded. One deploy runs at a time per environment; others wait in line.
+- A failed deploy leaves the live version as it was and sends one notification.
+- The production domain (and each environment's own domain) is added on the host and checked every minute until the host says it's active. The DNS records the host asks for are shown with Copy buttons.
+- When the domain's DNS is on Cloudflare, a Cloudflare DNS token (Zone → DNS → Edit) lets the CMS add the records. It never changes a record it didn't make unless you confirm that record by name.
+- An environment behind sign-in stays on the CMS's server unless you tick **Make it public on the host** for it.
+- Tokens are saved encrypted; the admin shows only their last four characters. Removing a connection deletes nothing on the host.
+
+**Do it by hand** downloads the published site as a zip.
+
+## Host details
+
+<AccordionGroup>
+  <Accordion title="Firebase Hosting">
+    Paste a service-account JSON key whose account has the role *Firebase Hosting Admin*. Each environment is a Hosting site in the project. A deploy sends only the files Firebase lacks. Custom domains go through Firebase's API, which gives the DNS records to add.
+  </Accordion>
+  <Accordion title="AWS S3 + CloudFront">
+    An access key ID and secret for an IAM user with the policy shown under the field (S3 on the site's buckets only, CloudFront, ACM), and a region. Each environment gets a private bucket and, on its first deploy, a CloudFront distribution reading it through Origin Access Control, a CloudFront Function for clean addresses and `404.html` as the not-found page. Deploys upload what changed, delete what went, set caching headers and invalidate the changed addresses. A custom domain gets an ACM certificate in us-east-1.
+  </Accordion>
+  <Accordion title="GitHub Pages">
+    A fine-grained personal access token (Contents: Read and write; Pages: Read and write; Administration: Read and write only if the CMS should create the repositories) and the owner. Each environment is a repository, pushed as one commit. HTTPS is enforced once GitHub's certificate is ready. An environment needs a custom domain to go on GitHub Pages, because under `https://<owner>.github.io/<repository>/` addresses starting with `/` don't resolve.
+  </Accordion>
+  <Accordion title="FTP or FTPS">
+    FTPS (explicit TLS, certificate checked) by default; plain FTP only when you choose it explicitly. Uploads are incremental, and only files the CMS put there are ever deleted. Files go up under a temporary name and are renamed. An optional deploy hook gets a signed POST after each deploy. FTP can't set up a domain: the records to point it at the host are shown and checked in DNS.
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,31 @@
+{
+  "name": "Starter",
+  "description": "A clean, neutral starter site: home, about and contact pages, with blocks and page layouts you can restyle in Design.",
+  "version": "1.0",
+  "author": "Covation Labs",
+  "blockStyles": [
+    "/blocks.css"
+  ],
+  "layouts": [
+    {
+      "name": "Blank page",
+      "file": "blank.html",
+      "description": "Header and footer, with an empty page between them."
+    },
+    {
+      "name": "Landing page",
+      "file": "landing.html",
+      "description": "A hero, three cards, a quote and a call to action."
+    },
+    {
+      "name": "Article",
+      "file": "article.html",
+      "description": "A blog post or guide."
+    },
+    {
+      "name": "Legal page",
+      "file": "legal.html",
+      "description": "Privacy, terms and other long text."
+    }
+  ]
+}

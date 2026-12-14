@@ -1,0 +1,58 @@
+---
+title: "Configuration"
+description: "cms-config.py, server settings, command-line options and environment variables."
+icon: "sliders"
+---
+
+## cms-config.py
+
+Setup writes `cms-config.py` next to `site/`. Like `wp-config.php`, it holds only what the CMS needs before it can reach its database:
+
+```python cms-config.py
+DB_NAME = 'my_site'
+DB_USER = 'cms'
+DB_PASSWORD = '…'
+DB_HOST = 'localhost'    # add :port or :/path/to/mysql.sock if needed
+TABLE_PREFIX = 'cms_'
+DB_TLS = 'preferred'     # preferred, required, verify or off
+SECRET_KEY = '…'         # encrypts the keys saved in Settings
+ADMIN_PATH = '/admin'    # optional: where the admin lives, such as '/cms'
+```
+
+The CMS reads it without running it. It's readable by its owner only and never served.
+
+<Warning>
+  Back it up. Without `SECRET_KEY`, the keys saved in Settings can't be read.
+</Warning>
+
+Environment variables win over the file, which suits Docker and systemd: `CMS_DB_NAME`, `CMS_DB_USER`, `CMS_DB_PASSWORD`, `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_SOCKET`, `CMS_DB_PREFIX`, `CMS_DB_TLS`, `CMS_SECRET_KEY` and `CMS_ADMIN_PATH`.
+
+### The admin's address
+
+The admin lives at `/admin` unless `ADMIN_PATH` says otherwise, for example `ADMIN_PATH = '/cms'`. Use one word of letters, numbers, `-` or `_`; `/api`, `/preview`, `/env`, `/staging`, `/theme-preview`, `/media` and `/fonts` are taken. Restart after changing it.
+
+Everything follows the new path: the admin's screens, its API, previews, redirects, and links in notifications and emails. Old `/admin` links redirect to the new path. See [Docs and CMS on one domain](/self-hosting/one-domain) for a setup that uses it.
+
+## Server settings
+
+A few settings only owners and admins can change, in **Settings → Sign-in**: the CMS's own address (`publicUrl`, used for Google sign-in, links in emails and Secure cookies), password sign-in on or off, and Google sign-in (client ID and secret, allowed domains and emails, and the role for new people). Like everything else, they're kept in the database.
+
+## Command line
+
+| Command or option | What it does |
+|---|---|
+| `python3 cms/server.py` | Starts the CMS. On first run, creates the site from the Starter theme. |
+| `python3 cms/server.py adduser name@example.com` | Adds an admin, or resets their password. |
+| `--port 8800` or `CMS_PORT=8800` | Uses another port. The default is 8765. |
+| `--host 0.0.0.0` | Listens on every network interface. The default is localhost only. |
+| `--no-browser` | Doesn't open a browser. |
+
+## Other environment variables
+
+| Variable | What it does |
+|---|---|
+| `CMS_HOME` | Keeps the site's files in another folder. The default is the folder above `cms/`. |
+| `CMS_SECURE=1` | Marks sign-in cookies Secure. |
+| `CMS_CRAWL_ALLOW_PRIVATE=1` | Lets audits fetch private addresses. For automated tests on one machine only: never set it on a server. |
+
+Keys for email, R2, Claude and other services are covered in [Keys and integrations](/self-hosting/keys).
