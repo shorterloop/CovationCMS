@@ -687,7 +687,7 @@ async function themesPage(main) {
   main.append(drop, progress, grid);
   const send = async file => {
     if (!/\.zip$/i.test(file.name)) { toast('Upload a .zip file', 'error'); return; }
-    if (!(await import('./media/storage.js').then(m => m.ensureStorageChoice()))) return;
+    if (!(await import('./media/storage.js').then(m => m.themeStorageCheck(file)))) return;
     const row = h(`<div class="upload-row"><span style="min-width:200px">${esc(file.name)}</span><div class="bar"><span></span></div><span class="hint">Uploading…</span></div>`);
     progress.append(row);
     const bar = row.querySelector('.bar span'), note = row.querySelector('.hint');
@@ -735,6 +735,7 @@ async function themesPage(main) {
         catch (err) { fail(err); return; }
         const pics = await api('media/convertible').catch(() => null);      // the theme's JPEG and PNG pictures become WebP
         if (pics && pics.files && pics.files.length) import('./media/optimise.js').then(m => m.optimiseBox({ autoStart: true, onChange: refreshChangeCount }));
+        import('./media/storage.js').then(m => m.uploadMediaNow()).catch(() => {});   // and go to the bucket now, when there is one
       };
       const del = card.querySelector('[data-del]');
       if (del) del.onclick = async () => {

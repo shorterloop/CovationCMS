@@ -179,14 +179,17 @@ def absolutize(text, rel, root):
         url = url.strip()
         if not url or EXTERNAL.match(url):
             return url
-        path, sep, rest = re.split(r'([?#])', url, 1) + ['', ''] if re.search(r'[?#]', url) else [url, '', '']
+        path, sep, rest = re.split(r'([?#])', url, maxsplit=1) if re.search(r'[?#]', url) else [url, '', '']
+        if not path:                            # "#pricing" or "?page=2": a link within the same page stays as it is
+            return url
         resolved = posixpath.normpath(posixpath.join(base, path))
         if resolved.startswith('..'):
             return url
         target = root / resolved
         if not target.exists() and not (root / (resolved + '.html')).exists():
             return url
-        return '/' + ('' if resolved == '.' else resolved) + (sep + rest if sep else '')
+        slash = '/' if path.endswith('/') and resolved != '.' else ''      # "about/" stays a folder address
+        return '/' + ('' if resolved == '.' else resolved) + slash + (sep + rest if sep else '')
 
     text = ATTR_URL.sub(lambda m: m.group(1) + m.group(2) + fix(m.group(3)) + m.group(2), text)
     text = SRCSET.sub(lambda m: m.group(1) + m.group(2) + ', '.join(
