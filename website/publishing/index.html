@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sky" data-buttons="tonal" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Publishing with Covation Labs CMS: Cloudflare, Netlify, Vercel, GitHub Pages and more</title>
+<meta name="description" content="Covation Labs CMS deploys plain HTML to Cloudflare Pages, Netlify, Vercel, Firebase, AWS S3 and CloudFront, GitHub Pages or FTP, with test environments and undo.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Publishing with Covation Labs CMS: Cloudflare, Netlify, Vercel, GitHub Pages and more">
+<meta property="og:description" content="Covation Labs CMS deploys plain HTML to Cloudflare Pages, Netlify, Vercel, Firebase, AWS S3 and CloudFront, GitHub Pages or FTP, with test environments and undo.">
+<meta property="og:image" content="https://covationlabs.com/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f7f5f2">
+<link rel="canonical" href="https://covationlabs.com/publishing/">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/system.css">
+<link rel="stylesheet" href="/assets/ui/cards.css">
+<link rel="stylesheet" href="/assets/motion/motion.css">
+<link rel="stylesheet" href="/assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="/assets/layout/layout.css">
+<link rel="stylesheet" href="/assets/icons/icon.css">
+<link rel="stylesheet" href="/assets/diagrams/diagram.css">
+<link rel="stylesheet" href="/site.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="/assets/backgrounds/backgrounds.js"></script>
+</head>
+<body class="page-inner">
+<header class="nav" data-part="header">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="/" aria-label="Covation Labs, home"><img src="/images/logo-color.svg" alt="Covation Labs" width="99" height="32"></a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="/features/" aria-current="page">Product <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <a class="menu-card span-4" href="/features/">
+              <div class="panel"><img class="frame__img" src="/images/cms-pages.webp" alt="" loading="lazy"></div>
+              <span class="t-card">Features</span>
+              <span class="t-small muted">Pages, blocks, design, media and more</span>
+            </a>
+            <a class="menu-card span-4" href="/publishing/">
+              <div class="panel"><img class="frame__img" src="/images/cms-publish.webp" alt="" loading="lazy"></div>
+              <span class="t-card">Publishing</span>
+              <span class="t-small muted">Seven hosts, environments and undo</span>
+            </a>
+            <a class="menu-card span-4" href="/compare/">
+              <div class="panel"><img class="frame__img" src="/images/cms-colours.webp" alt="" loading="lazy"></div>
+              <span class="t-card">Compare</span>
+              <span class="t-small muted">Next to WordPress, Wix, Webflow and others</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="/compare/">Compare</a></div>
+      <div class="nav__item"><a class="nav__link" href="/questions/">Questions</a></div>
+      <div class="nav__item"><a class="nav__link" href="/contribute/">Contribute</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link" href="/cms">Sign in</a>
+      <a class="btn btn--primary" href="https://github.com/shorterloop/covationlabs">Get the source code</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--statement" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text hero__in">
+      <div>
+        <h1 id="hero-h">Publish a static website to any host</h1>
+        <p class="hero__lead">Publish turns your drafts into plain HTML, CSS and pictures, then deploys them to the host you connect. It uses each host's own API, so there is no CLI, SDK or Node.js to install.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="https://github.com/shorterloop/covationlabs">Get the source code</a><a class="link" href="/docs/publish/hosting">Read the hosting guide</a></div>
+      </div>
+      <dl class="hero__facts"><div><dt>Hosts built in</dt><dd>7</dd></div><div><dt>Test environments</dt><dd>As many as you need</dd></div><div><dt>Going back</dt><dd>Undo last publish</dd></div><div><dt>Output</dt><dd>Plain HTML files</dd></div></dl>
+    </div></div>
+  </section>
+  <section class="section" id="hosts" aria-labelledby="hosts-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="hosts-h">Hosts the CMS deploys to. <span class="muted">Paste a token once; every publish deploys.</span></h2></div>
+      <div class="grid host-grid"><article class="card host span-3"><img data-icon="cloudflare" src="/assets/icons/cloudflare.svg" alt="" class="host__ic"><h3>Cloudflare Pages</h3><p>A project per environment, made for you.</p></article><article class="card host span-3"><img data-icon="netlify" src="/assets/icons/netlify.svg" alt="" class="host__ic"><h3>Netlify</h3><p>Only changed files are uploaded on each deploy.</p></article><article class="card host span-3"><img data-icon="vercel" src="/assets/icons/vercel.svg" alt="" class="host__ic ic-ink"><h3>Vercel</h3><p>Your domain added and checked until it is live.</p></article><article class="card host span-3"><img data-icon="firebase" src="/assets/icons/firebase.svg" alt="" class="host__ic"><h3>Firebase Hosting</h3><p>A Hosting site for each environment.</p></article><article class="card host span-3"><img data-icon="aws" src="/assets/icons/aws.svg" alt="" class="host__ic"><h3>AWS S3 and CloudFront</h3><p>A private bucket behind CloudFront, invalidated on change.</p></article><article class="card host span-3"><img data-icon="github" src="/assets/icons/github.svg" alt="" class="host__ic ic-ink"><h3>GitHub Pages</h3><p>Each environment pushed to its own repository.</p></article><article class="card host span-3"><img data-icon="ui:server" src="/assets/icons/ui-server.svg" alt="" class="host__ic"><h3>FTP or FTPS</h3><p>Incremental uploads to any web host.</p></article><article class="card host span-3"><img data-icon="ui:folder-down" src="/assets/icons/ui-folder-down.svg" alt="" class="host__ic"><h3>A zip download</h3><p>The live site as files, to put anywhere.</p></article></div>
+    </div>
+  </section>
+  <section class="section" id="environments" aria-labelledby="environments-h">
+    <div class="wrap">
+      <div class="grid fill">
+        <div class="span-5 stack-6">
+          <h2 id="environments-h">Test environments before production</h2>
+          <p class="t-lead">Add Development, QA, Staging or any name you like. Publish puts drafts on the first one, and each environment moves its work on to the next, exactly as it is.</p>
+          <ul class="checks"><li>Only owners and admins put work live</li><li>Test environments always carry noindex</li><li>The version before the live one is kept for Go back</li></ul>
+          <p><a class="link" href="/docs/publish/environments">Read the environments guide</a></p>
+        </div>
+        <div class="frame frame--split frame--fill frame--shot span-6 start-7">
+          <img class="frame__img" src="/images/cms-publish.webp" alt="The Publishing screen with drafts and production" loading="lazy">
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="section" id="build" aria-labelledby="build-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 class="span-5" id="build-h">What every publish writes</h2>
+        <div class="span-6 start-7 stack-4"><p>Each build minifies pages, styles and scripts, writes clean addresses and adds the files search engines and AI answer engines read.</p><p><a class="link" href="/docs/publish/publishing">Read what Publish does</a></p></div>
+      </div>
+      <div class="frame frame--shot frame--band fill">
+        <img class="frame__img" src="/images/cms-health.webp" alt="The Website health screen that audits the published site" loading="lazy">
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse" aria-labelledby="close-h" data-part="footer">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Run the CMS on your own server</h2>
+        <p>Free and open source. Python 3.9 or newer and a MySQL database are all it needs.</p>
+      </div>
+      <a class="btn btn--primary btn--xl" href="https://github.com/shorterloop/covationlabs">Get the source code</a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="/" aria-label="Covation Labs, home"><img src="/images/logo-white-magenta.svg" alt="Covation Labs" width="111" height="36"></a>
+          <p class="footer__lede">Covation Labs builds open-source tools for websites. A Shorter Loop company.</p>
+          <aside class="sl-ad" data-sl-ad aria-label="From Shorter Loop">
+            <span class="sl-ad__label">From Shorter Loop</span>
+            <p class="sl-ad__h" data-sl-ad-h>Stop bad roadmap bets before anyone builds them</p>
+            <p class="sl-ad__p" data-sl-ad-p>Shorter Loop shows the evidence for and against each bet.</p>
+            <a class="link sl-ad__cta" data-sl-ad-a href="https://app.shorterloop.com/register?utm_source=covationlabs&utm_medium=house-ad&utm_campaign=covationlabs-site&utm_content=evidence">Start a free trial</a>
+          </aside>
+        </div>
+        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="/features/">Features</a></li><li><a href="/publishing/">Publishing</a></li><li><a href="/questions/">Questions</a></li><li><a href="/contribute/">Contribute</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Compare</h3><ul><li><a href="/compare/wordpress/">WordPress</a></li><li><a href="/compare/wix/">Wix</a></li><li><a href="/compare/webflow/">Webflow</a></li><li><a href="/compare/strapi/">Strapi</a></li><li><a href="/compare/sanity/">Sanity</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Docs</h3><ul><li><a href="/docs/quickstart">Install guide</a></li><li><a href="/docs/self-hosting/configuration">Self-hosting</a></li><li><a href="/docs/guides/themes">Themes</a></li><li><a href="/docs/developers/contributing">Developers</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Shorter Loop</h3><ul><li><a href="https://shorterloop.com">shorterloop.com</a></li><li><a href="https://shorterloop.com/demo">Book a demo</a></li><li><a href="/cms">Sign in</a></li><li><a href="https://github.com/shorterloop/covationlabs">GitHub</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Covation Labs, a Shorter Loop company</span>
+        <span>Product names and logos are trademarks of their owners</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="/assets/system.js"></script>
+<script type="module" src="/assets/motion/motion.js"></script>
+<script type="module" src="/assets/layout/layout.js"></script>
+<script type="module" src="/assets/diagrams/mount.js"></script>
+<script src="/site.js" defer></script>
+</body>
+</html>
