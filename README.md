@@ -52,7 +52,7 @@
 
 ```bash
 git clone https://github.com/shorterloop/covationlabs.git cms
-python3 cms/server.py
+python3 server.py
 ```
 
 The admin opens at `http://localhost:8765/admin` and walks you through setup. The steps are in [Run it](#run-it) below and in the [install guide](https://covationlabs.com/docs/quickstart).
@@ -100,7 +100,7 @@ The full comparisons: [WordPress](https://covationlabs.com/compare/wordpress/) �
 
 ## About
 
-Covation Labs CMS is made by [Covation Labs](https://covationlabs.com), a [Shorter Loop](https://shorterloop.com) company. The admin follows the Covation Labs brand guidelines: navy `#242E63` and magenta `#CB4F8A`, Libre Franklin, and the official logo files in `cms/admin/brand/` (cut from the guidelines PDF, never redrawn).
+Covation Labs CMS is made by [Covation Labs](https://covationlabs.com), a [Shorter Loop](https://shorterloop.com) company. The admin follows the Covation Labs brand guidelines: navy `#242E63` and magenta `#CB4F8A`, Libre Franklin, and the official logo files in `admin/brand/` (cut from the guidelines PDF, never redrawn).
 
 The rest of this file is the full reference: setup, every screen of the admin, publishing, hosting and running it on a server.
 
@@ -110,7 +110,7 @@ The rest of this file is the full reference: setup, every screen of the admin, p
 python3 server.py
 ```
 
-The first run creates the site from the built-in **Starter** template (home, about, contact and 404 pages, 24 blocks and 4 page layouts, in `cms/templates/starter/`) and opens `http://localhost:8765/admin`, where setup walks you through:
+The first run creates the site from the built-in **Starter** template (home, about, contact and 404 pages, 24 blocks and 4 page layouts, in `templates/starter/`) and opens `http://localhost:8765/admin`, where setup walks you through:
 
 1. **Language.** The language the site is written in. Every page gets it as `<html lang>`.
 2. **Before getting started.** What you need: a MySQL database name (it doesn't have to exist yet), a MySQL username and password, and where MySQL runs.
@@ -132,11 +132,11 @@ The live site is served at `http://localhost:8765/`.
 | `--port 8800` or `CMS_PORT=8800` | Uses another port. The default is 8765. |
 | `--host 0.0.0.0` | Listens on every network interface. The default is localhost only. |
 | `--no-browser` | Doesn't open a browser. |
-| `python3 cms/server.py adduser name@example.com` | Adds an admin, or resets their password. |
-| `CMS_HOME=/srv/mysite` | Keeps the site's files in another folder. The default is the folder above `cms/`. |
-| `DOCS_ORIGIN = 'https://<name>.mintlify.site'` in `cms-config.py`, or `CMS_DOCS_ORIGIN` (and `DOCS_PATH`, default `/docs`) | Serves a Mintlify docs site from the CMS's own address: `/docs`, `/_mintlify/*` and `/mintlify-assets/*` are forwarded as Mintlify's reverse-proxy guide asks. `/` redirects to `/docs` only while no home page is published; once one is, `/` shows the published site and the docs stay at `/docs`. Set the same base path in Mintlify's dashboard (`cms/docsproxy.py`). The published site's custom domain is not affected. |
-| `TRUST_PROXY = '1'` in `cms-config.py`, or `CMS_TRUST_PROXY=1` | How many proxies stand in front of the server (Railway, Render, Fly, a load balancer: 1; a Cloudflare Worker in front of one: 2). The visitor's address is then read from `X-Forwarded-For`, counted from the end, for sign-in and form limits and the activity log (`cms/clientip.py`). Unset, only a proxy on the same machine is believed. |
-| `ADMIN_PATH = '/cms'` in `cms-config.py`, or `CMS_ADMIN_PATH=/cms` | Moves the admin from `/admin` to another path. Old `/admin` links redirect. The code keeps writing `/admin`; `cms/apppath.py` translates it at the edges. |
+| `python3 server.py adduser name@example.com` | Adds an admin, or resets their password. |
+| `CMS_HOME=/srv/mysite` | Keeps the site's files in another folder. The default is the folder above ``. |
+| `DOCS_ORIGIN = 'https://<name>.mintlify.site'` in `cms-config.py`, or `CMS_DOCS_ORIGIN` (and `DOCS_PATH`, default `/docs`) | Serves a Mintlify docs site from the CMS's own address: `/docs`, `/_mintlify/*` and `/mintlify-assets/*` are forwarded as Mintlify's reverse-proxy guide asks. `/` redirects to `/docs` only while no home page is published; once one is, `/` shows the published site and the docs stay at `/docs`. Set the same base path in Mintlify's dashboard (`docsproxy.py`). The published site's custom domain is not affected. |
+| `TRUST_PROXY = '1'` in `cms-config.py`, or `CMS_TRUST_PROXY=1` | How many proxies stand in front of the server (Railway, Render, Fly, a load balancer: 1; a Cloudflare Worker in front of one: 2). The visitor's address is then read from `X-Forwarded-For`, counted from the end, for sign-in and form limits and the activity log (`clientip.py`). Unset, only a proxy on the same machine is believed. |
+| `ADMIN_PATH = '/cms'` in `cms-config.py`, or `CMS_ADMIN_PATH=/cms` | Moves the admin from `/admin` to another path. Old `/admin` links redirect. The code keeps writing `/admin`; `apppath.py` translates it at the edges. |
 
 ## Where things live
 
@@ -176,17 +176,17 @@ The CMS talks to MySQL 5.7+, 8.x or MariaDB directly; there is no driver to inst
 
 ## Site logo
 
-**Settings → Site logo** is the published site's logo, kept in the database like the site's name: PNG, JPG, WebP or SVG up to 512 KB (a wide logo on a transparent background works best). Publishing writes it to `/_cms/logo.<ext>` and puts it in place of the theme's logo in the header, the navigation, the menu on phones and the footer: wherever the theme marks its logo with a `brand` or `logo` class (`.brand`, `.site-logo`, `.navbar-brand`, `.site-footer__brand`…), or a link labelled "home" that holds only a picture. The theme's logo element keeps its class and box, so the logo appears at the size and place the theme gives it, fitted without being stretched; the logo's links are labelled with the site name. Pictures anywhere else, like a row of customer logos, are never touched. The draft preview shows it at once; a new or removed logo is listed as a change until you publish. **Remove: use the theme's logo** goes back. SVGs with scripts, event handlers or outside links are refused.
+**Settings → Site logo** is the published site's logo, kept in the database like the site's name: PNG, JPG, WebP or SVG up to 512 KB (a wide logo on a transparent background works best). Publishing writes it to `/_logo.<ext>` and puts it in place of the theme's logo in the header, the navigation, the menu on phones and the footer: wherever the theme marks its logo with a `brand` or `logo` class (`.brand`, `.site-logo`, `.navbar-brand`, `.site-footer__brand`…), or a link labelled "home" that holds only a picture. The theme's logo element keeps its class and box, so the logo appears at the size and place the theme gives it, fitted without being stretched; the logo's links are labelled with the site name. Pictures anywhere else, like a row of customer logos, are never touched. The draft preview shows it at once; a new or removed logo is listed as a change until you publish. **Remove: use the theme's logo** goes back. SVGs with scripts, event handlers or outside links are refused.
 
 ## Favicon, page titles, light and dark
 
 **Settings → Branding** holds the site logo (above) and three site-wide looks:
 
-- **Favicon.** A square PNG (512 × 512 is best), ICO or SVG, up to 512 KB, kept in the database. The upload is turned into `favicon.ico` (16, 32 and 48 pixels), 32, 180 (Apple touch icon), 192 and 512 pixel PNGs and a web manifest, in plain Python, when it is uploaded. Publishing writes them under `/_cms/` (and `/favicon.ico` and `/apple-touch-icon.png` when the theme has none) and puts their links in every page's `<head>` in place of the theme's own. An SVG covers browser tabs only; a PNG is needed for phones' home screens. SVGs with scripts or outside links, other types, pictures that are not square and files over 512 KB are refused. The card shows it in a browser tab and on a phone's home screen.
+- **Favicon.** A square PNG (512 × 512 is best), ICO or SVG, up to 512 KB, kept in the database. The upload is turned into `favicon.ico` (16, 32 and 48 pixels), 32, 180 (Apple touch icon), 192 and 512 pixel PNGs and a web manifest, in plain Python, when it is uploaded. Publishing writes them under `/_` (and `/favicon.ico` and `/apple-touch-icon.png` when the theme has none) and puts their links in every page's `<head>` in place of the theme's own. An SVG covers browser tabs only; a PNG is needed for phones' home screens. SVGs with scripts or outside links, other types, pictures that are not square and files over 512 KB are refused. The card shows it in a browser tab and on a phone's home screen.
 - **Page titles.** Words before or after every page's title, with a separator ("About | Acme Studio"), in `<title>`, `og:title` and `twitter:title`, at publish and in the draft preview. A title that already holds the words never gets them twice; the home page can be left alone. The card shows a Google result for any page.
 - **Light and dark.** As the theme has it (the default), light only, dark only, follow the visitor's device, or let visitors switch (a button in the bottom corner, with `aria-pressed`, that remembers the choice in the browser). The theme's own dark colours are used when it has them (a `prefers-color-scheme` block, or `.dark`/`[data-theme=dark]` rules); otherwise a dark palette is made from its colour variables. A small script at the top of `<head>` picks the colours before anything is drawn, so a page never flashes the wrong ones. The card shows the home page light and dark.
 
-Each of these is listed as a change on Publishing until it is published (`_cms/site-settings.txt` follows the site-wide settings).
+Each of these is listed as a change on Publishing until it is published (`_site-settings.txt` follows the site-wide settings).
 
 ## Language and social media
 
@@ -214,7 +214,7 @@ The sign-in page (`/admin`) names the site being signed in to, offers Google whe
 
 1. **Email me a reset link** (when email is set up in Settings → Keys and connections). The link works once, for 30 minutes, and the answer is the same whether or not the account exists. Choosing the new password at `/admin/reset?token=…` signs you in and signs out every other browser.
 2. **Ask an owner or admin:** **People → Set password**.
-3. **I run the server myself:** `python3 cms/server.py adduser you@example.com` sets a new password.
+3. **I run the server myself:** `python3 server.py adduser you@example.com` sets a new password.
 
 **For whoever looks after the database** (documented here only): add one row to the `password_reset` table, with the site's table prefix in front:
 
@@ -438,7 +438,7 @@ Keys can also come from the server's environment (for Docker or systemd); a key 
 
 **Analytics** (`/admin/analytics`, in Grow) counts the published site's visitors itself, without cookies, and shows them in the admin. Google Analytics, Clarity and the other outside tools are in its **Tracking tools** tab (`/admin/analytics/tools`); they work as before.
 
-**How it is collected.** Publishing adds one small script, `/_cms/s.js` (1,942 bytes as sent, about 1.2 KB gzipped, deferred, draws nothing, so it never moves the page), to every page of the environments chosen in **Analytics → Settings** (production by default). It sends with `navigator.sendBeacon` (or `fetch` with `keepalive`) to `/_cms/e` on this server: a page view; when the page is hidden or left, the time it was visible, how far it was scrolled and the page's Core Web Vitals measured in the visitor's browser (LCP, INP, CLS, FCP, TTFB, with `PerformanceObserver`, no library); outbound link clicks; file downloads; form submissions; clicks on anything with `data-cms-event="name"` (custom events); and pages that answered "not found" (the 404 page). Pages changed without a reload (`history.pushState`) count as new page views. When the site is hosted elsewhere (Cloudflare, Vercel, Firebase…), the script is published with the site and sends to this CMS's address: **Settings → Address that receives visits** (empty: the forms address, else the CMS's public address when the site is hosted elsewhere, else the same site). `/_cms/e` is a public endpoint like the forms endpoint, never the admin; it takes visits only from the site's own addresses (the CMS's address, the live address, the custom domain and environment domains, the forms' allowed sites and any added here).
+**How it is collected.** Publishing adds one small script, `/_s.js` (1,942 bytes as sent, about 1.2 KB gzipped, deferred, draws nothing, so it never moves the page), to every page of the environments chosen in **Analytics → Settings** (production by default). It sends with `navigator.sendBeacon` (or `fetch` with `keepalive`) to `/_e` on this server: a page view; when the page is hidden or left, the time it was visible, how far it was scrolled and the page's Core Web Vitals measured in the visitor's browser (LCP, INP, CLS, FCP, TTFB, with `PerformanceObserver`, no library); outbound link clicks; file downloads; form submissions; clicks on anything with `data-cms-event="name"` (custom events); and pages that answered "not found" (the 404 page). Pages changed without a reload (`history.pushState`) count as new page views. When the site is hosted elsewhere (Cloudflare, Vercel, Firebase…), the script is published with the site and sends to this CMS's address: **Settings → Address that receives visits** (empty: the forms address, else the CMS's public address when the site is hosted elsewhere, else the same site). `/_e` is a public endpoint like the forms endpoint, never the admin; it takes visits only from the site's own addresses (the CMS's address, the live address, the custom domain and environment domains, the forms' allowed sites and any added here).
 
 **Privacy.** No cookies and nothing stored in the visitor's browser. A visitor is a hash of the site's salt of the day, the IP address and the browser's user agent; the salt changes at midnight and yesterday's is deleted, so nobody can be followed from one day to the next, and the IP address and user agent are never stored (only the browser, system and device type read from it). The country comes from the host's header (`CF-IPCountry`, `X-Vercel-IP-Country`, `CloudFront-Viewer-Country`) or else from the browser's time zone (a table kept in `features/_stats_geo.py`; nothing is downloaded). Settings can honour Global Privacy Control and Do Not Track, and can count only visitors who accept analytics in the cookie banner (the banner then shows the Analytics choice).
 
@@ -472,7 +472,7 @@ Every file in `features/` adds to the CMS without changing the core: admin pages
 4. **How to get the site there:** download the published site as a zip (`/admin/api/export`), or the host's command (`wrangler pages deploy`, `firebase deploy`, `vercel deploy`, `netlify deploy`, `aws s3 sync`, `gh-pages`), ready to copy. The same command can run after every publish as `publish.command` in `config.json` (see Publishing).
 5. **Check DNS** looks the domain up, compares it with the host's address, then opens `https://<domain>/` like a visitor and says plainly whether the website answers there (and that the admin does not).
 
-Publishing writes a `CNAME` file with the domain; only GitHub Pages reads it (it does nothing elsewhere). For GitHub Pages it also writes `.nojekyll`, so the `/_cms/` folder is served. The settings keys are `hostingProvider`, `customDomain` and `cnameTarget`.
+Publishing writes a `CNAME` file with the domain; only GitHub Pages reads it (it does nothing elsewhere). For GitHub Pages it also writes `.nojekyll`, so the `/_` folder is served. The settings keys are `hostingProvider`, `customDomain` and `cnameTarget`.
 
 ### Addresses on the CMS's own address
 
@@ -519,7 +519,7 @@ cms.example.com {
 Four of the hosts Hosting deploys to (`features/_deploy_firebase.py`, `_deploy_aws.py`, `_deploy_github.py`, `_deploy_ftp.py`; the contract is in `_deploy_http.py`). Pure Python: no SDK, no CLI. Each environment gets its own site, bucket, repository or folder: `<name>` for production, `<name>-<env>` for the others. Nothing is made public for an environment until it is deployed.
 
 - **Firebase Hosting**: paste a service-account JSON key whose account has the role *Firebase Hosting Admin*. The access token comes from a JWT signed here (RS256, `features/_rs256.py`). Each environment is a Hosting site in the project; a deploy sends only the files Firebase lacks (SHA-256 of the gzipped file), with clean addresses and trailing slashes as the CMS writes them. Custom domains go through the Hosting customDomains API, which gives the DNS records to add.
-- **AWS S3 + CloudFront**: an access key ID and secret for an IAM user with the policy shown under the field (S3 on the site's buckets only, CloudFront, ACM), and a region. Per environment: a private bucket (public access blocked) and, on its first deploy, a CloudFront distribution reading it through Origin Access Control, a CloudFront Function for clean addresses (`/about` → `/about/`, `.html` addresses redirected) and `404.html` as the not-found page. Deploys upload what changed (MD5 against the ETag), delete what went, set Content-Type and Cache-Control (a year for fingerprinted `/_cms/` files, revalidate for pages) and invalidate the changed addresses. A custom domain gets an ACM certificate in us-east-1 (DNS validation); once issued, the domain and certificate are put on the distribution. Requests are signed with Signature Version 4, checked against AWS's published examples.
+- **AWS S3 + CloudFront**: an access key ID and secret for an IAM user with the policy shown under the field (S3 on the site's buckets only, CloudFront, ACM), and a region. Per environment: a private bucket (public access blocked) and, on its first deploy, a CloudFront distribution reading it through Origin Access Control, a CloudFront Function for clean addresses (`/about` → `/about/`, `.html` addresses redirected) and `404.html` as the not-found page. Deploys upload what changed (MD5 against the ETag), delete what went, set Content-Type and Cache-Control (a year for fingerprinted `/_` files, revalidate for pages) and invalidate the changed addresses. A custom domain gets an ACM certificate in us-east-1 (DNS validation); once issued, the domain and certificate are put on the distribution. Requests are signed with Signature Version 4, checked against AWS's published examples.
 - **GitHub Pages**: a fine-grained personal access token (Contents: Read and write; Pages: Read and write; Administration: Read and write only if the CMS should create the repositories) and the owner. Each environment is a repository, pushed as one commit through the Git Data API (only blobs GitHub lacks are sent); the CNAME file always matches the environment's domain and `.nojekyll` is always there. Pages is switched on from `main`; the custom domain is set through the Pages API and HTTPS is enforced once GitHub's certificate is ready. An environment without a domain is not put on GitHub Pages: there the site would live under `https://<owner>.github.io/<repository>/`, where addresses starting with `/` do not resolve. Hosting shows that next to the environment instead, until it has a domain.
 - **Other (FTP or FTPS)**: FTPS (explicit TLS, certificate checked) by default; plain FTP only when Encryption says `plain-ftp-unencrypted`. Uploads are incremental through a manifest of hashes kept in the CMS's store per environment and server folder, never on the server. Without one it is rebuilt once: from a `.cms-deploy.json` an earlier version left in the folder (which is then deleted), else by listing the folder (MLSD) and comparing files of the same size, else everything is uploaded once. Only files the CMS put there are ever deleted. Files go up under a temporary name and are renamed. An optional deploy hook gets a POST with JSON after each deploy, signed with HMAC-SHA256 when a hook secret is set. FTP cannot set up a domain: the records to point it at the host's address are shown and checked in DNS.
 
@@ -571,7 +571,7 @@ Using a theme replaces the draft pages. The live site doesn't change until you p
 One command runs this project's website, the admin, the site the admin publishes and the Mintlify docs:
 
 ```bash
-python3 cms/server.py
+python3 server.py
 ```
 
 with these lines in `cms-config.py`, and the Mintlify CLI installed once (`npm i -g mint`):
@@ -584,15 +584,15 @@ FRONT_SITE = 'website'
 
 | Address | What it shows |
 |---|---|
-| `http://localhost:8765/` | The covationlabs.com website, straight from `cms/website/` |
+| `http://localhost:8765/` | The covationlabs.com website, straight from `website/` |
 | `http://localhost:8765/cms` | The admin |
 | `http://localhost:8765/preview/` | The site the admin publishes, as it is after the last Publish. No sign-in needed |
-| `http://localhost:8765/cms/preview/` | The drafts, after signing in |
+| `http://localhost:8765/preview/` | The drafts, after signing in |
 | `http://localhost:8765/docs` | The docs, ready about 20 seconds after the server starts |
 
 `FRONT_SITE` is a folder of plain files served at `/` on the address the CMS runs at; a relative path starts at the folder `server.py` is in. The published site then moves to `/preview/`, with its links rewritten to stay there. Without `FRONT_SITE`, `/` is the published site, as before. The site's own domain always gets the published site at `/`.
 
-When `DOCS_ORIGIN` is a local address and nothing answers there, the server runs `cms/devdocs.py` on that port and stops it when it stops. Its output goes to `cms-data/devdocs.log`. `devdocs.py` copies `docs/` into `.docs-local/docs/` with every page and link under `/docs`, because `mint dev` serves from the root. You can also run it by hand: `python3 cms/devdocs.py --port 3000`.
+When `DOCS_ORIGIN` is a local address and nothing answers there, the server runs `devdocs.py` on that port and stops it when it stops. Its output goes to `cms-data/devdocs.log`. `devdocs.py` copies `docs/` into `.docs-local/docs/` with every page and link under `/docs`, because `mint dev` serves from the root. You can also run it by hand: `python3 devdocs.py --port 3000`.
 
 ## The covationlabs.com website
 
