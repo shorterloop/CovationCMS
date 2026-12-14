@@ -38,6 +38,13 @@ ENV_SRC = HOME / 'cms-data' / 'environments'   # what each environment holds, as
 PROD = 'production'
 DATA = HOME / 'cms-data'
 ADMIN = CMS / 'admin'
+# FRONT_SITE in cms-config.py: a folder of plain files (the project's own website) served at / on the address the CMS
+# runs at. The published site then moves to /preview/ there; the site's own domain still gets the published site.
+FRONT = pathlib.Path(os.environ['CMS_FRONT_SITE']).expanduser() if os.environ.get('CMS_FRONT_SITE') else None
+if FRONT and not FRONT.is_absolute():
+    FRONT = CMS / FRONT                 # relative to the folder server.py is in: 'website' is the one in this repository
+FRONT = FRONT.resolve() if FRONT and FRONT.is_dir() else None
+PUBLISHED_AT = '/preview/'              # where the published site is, when FRONT has /
 TEMPLATES = CMS / 'templates'          # themes that ship with the CMS
 THEMES = HOME / 'cms-data' / 'themes'  # themes uploaded in the admin
 CONFIG_FILE = HOME / cmsconfig.FILE_NAME   # like wp-config.php: how to reach MySQL and the encryption key; never served
@@ -1959,7 +1966,7 @@ class Handler(SimpleHTTPRequestHandler):
             docsproxy.forward(self)
             return True
         to = docsproxy.home_redirect(path)
-        if to and (PUBLISHED / 'index.html').exists():
+        if to and (FRONT or (PUBLISHED / 'index.html').exists()):
             to = None                                   # a published home page is the site's front door; /docs stays
         if to and self.command in ('GET', 'HEAD'):
             q = urllib.parse.urlparse(self.path).query
@@ -1970,6 +1977,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if self.docs(path):
+            return
+        if self.front_or_published(path):
             return
         route = self.app_route(path)
         if route is None:
@@ -2037,6 +2046,9 @@ class Handler(SimpleHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if self.docs(path):
             return
+        if FRONT and not self.customer_host() and (path == PUBLISHED_AT.rstrip('/') or path.startswith(PUBLISHED_AT)
+                                                   or self.app_route(path) is None):
+            return self.do_GET()                         # send() leaves the body out of a HEAD answer
         if self.app_route(path) is not None:
             return self.do_GET()                         # send() leaves the body out of a HEAD answer
         return self.public(path, head=True)
@@ -2060,6 +2072,42 @@ class Handler(SimpleHTTPRequestHandler):
     def is_ai_bot(self):
         agent = (self.headers.get('User-Agent') or '').lower()
         return any(b.lower() in agent for b in AI_BOTS)
+
+    def front_or_published(self, path):
+        """With FRONT_SITE, on the address the CMS runs at: / is that folder and /preview/ the published site.
+        True when answered. The site's own domain is unchanged: it gets the published site at /."""
+        if not FRONT or self.customer_host():
+            return False
+        if path == PUBLISHED_AT.rstrip('/') or path.startswith(PUBLISHED_AT):
+            self.is_app = True                          # noindex: the published site's real address is its own domain
+            if path == PUBLISHED_AT.rstrip('/'):
+                q = urllib.parse.urlparse(self.path).query
+                self.redirect(PUBLISHED_AT + ('?' + q if q else ''))
+                return True
+            if not (PUBLISHED / 'index.html').is_file():
+                body = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+                        '<title>Not published yet</title></head><body style="font:16px/1.55 system-ui,sans-serif;max-width:34rem;margin:15vh auto;padding:0 1.25rem;color:#222">'
+                        '<h1 style="font-size:1.35rem;margin:0 0 .5rem">Nothing is published yet</h1>'
+                        f'<p style="margin:0 0 1rem;color:#555">Make the site in the admin and press Publish: it shows here.</p>'
+                        f'<p><a href="{html.escape(APP)}">Open the admin</a></p></body></html>')
+                self.send(body, 'text/html; charset=utf-8', 404)
+                return True
+            self.preview(path[len(PUBLISHED_AT) - 1:], base=PUBLISHED, prefix=PUBLISHED_AT, env=PROD, public=True)
+            return True
+        if self.app_route(path) is not None or ('GET', path) in features.PUBLIC:
+            return False
+        p = self.resolve(FRONT, path)
+        if not p:
+            if path.endswith('/') is False and (FRONT / urllib.parse.unquote(path).lstrip('/')).is_dir():
+                self.redirect(path + '/')
+                return True
+            nf = FRONT / '404.html'
+            self.send(nf.read_bytes() if nf.is_file() else b'Not found', 'text/html; charset=utf-8', 404)
+            return True
+        ctype = 'text/html; charset=utf-8' if p.suffix.lower() in PAGE_EXT else \
+            (mimetypes.guess_type(p.name)[0] or 'application/octet-stream')
+        self.send(p.read_bytes(), ctype, headers=[('Cache-Control', 'no-cache')])
+        return True
 
     def public(self, path, head=False):
         s = settings()
@@ -2117,10 +2165,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send(p.read_bytes(), ctype, headers=[('Last-Modified', modified), ('Vary', 'Accept-Encoding')])
         self.send(body, ctype, headers=[('Content-Encoding', 'gzip'), ('Vary', 'Accept-Encoding'), ('Last-Modified', modified)])
 
-    def preview(self, path, base=SITE, prefix=APP + '/preview/', env='preview'):
-        """Draft site, a theme or a test environment, for signed-in people only."""
-        if not can(self.user(), 'site.view'):
-            return self.redirect(APP)
+    def preview(self, path, base=SITE, prefix=APP + '/preview/', env='preview', public=False):
+        """Draft site, a theme or a test environment, for signed-in people only (public: the published site at /preview/)."""
+        if not public and not can(self.user(), 'site.view'):            # sign in, then come back to this page (admin/signin.js)
+            here = urllib.parse.urlparse(self.path)
+            back = here.path + ('?' + here.query if here.query else '')
+            return self.redirect(APP + '/?next=' + urllib.parse.quote(back, safe='/'))
         p = self.resolve(base, path or '/') if base else None
         headers = []                            # the app's noindex headers come from send()
         if not p and base == SITE:              # a page a feature makes (a blog post): drafts show it as it would publish
@@ -3376,7 +3426,12 @@ def main(args):
         server = Server((host, port), Handler)
     except OSError:
         sys.exit(f'Port {port} is in use. Is the CMS already running? Open http://localhost:{port}{APP}')
-    print(f'Live site: http://localhost:{port}/\nAdmin:     http://localhost:{port}{APP}\n(Ctrl+C to stop)')
+    docsproxy.start_local(CMS, DATA)                        # the local docs (DOCS_ORIGIN on localhost): mint dev, stopped with the server
+    at = f'http://localhost:{port}'
+    print((f'Website:   {at}/   ({FRONT})\nPublished: {at}{PUBLISHED_AT}   (what Publish makes)' if FRONT else
+           f'Live site: {at}/') + f'\nAdmin:     {at}{APP}' +
+          (f'\nDocs:      {at}{docsproxy.BASE}' if docsproxy.ORIGIN else '') +
+          f'\nDrafts:    {at}{APP}/preview/   (signed in)\n(Ctrl+C to stop)')
     if '--no-browser' not in args:
         webbrowser.open(f'http://localhost:{port}{APP}')
     try:
