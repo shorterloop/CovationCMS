@@ -470,14 +470,27 @@ Using a theme replaces the draft pages. The live site doesn't change until you p
 
 ## Docs on your own computer
 
-To see the Mintlify docs at `http://localhost:8765/docs`, as on the live site:
+One command runs the site, the admin and the Mintlify docs:
 
 ```bash
-npm i -g mint                      # once
-python3 cms/devdocs.py             # keep it running: the docs at http://localhost:3000/docs
+python3 cms/server.py
 ```
 
-and add `DOCS_ORIGIN = 'http://localhost:3000'` to `cms-config.py` (with `ADMIN_PATH = '/cms'` for the admin at `/cms`). `devdocs.py` copies `docs/` into `.docs-local/docs/` with every page and link under `/docs`, because `mint dev` itself serves from the root. Run it again after changing a page or `docs.json`.
+with these two lines in `cms-config.py`, and the Mintlify CLI installed once (`npm i -g mint`):
+
+```python
+ADMIN_PATH = '/cms'
+DOCS_ORIGIN = 'http://localhost:3000'
+```
+
+| Address | What it shows |
+|---|---|
+| `http://localhost:8765/` | The published site |
+| `http://localhost:8765/cms` | The admin |
+| `http://localhost:8765/preview` | The drafts, after signing in (you come back to the preview) |
+| `http://localhost:8765/docs` | The docs, ready about 20 seconds after the server starts |
+
+When `DOCS_ORIGIN` is a local address and nothing answers there, the server runs `cms/devdocs.py` on that port and stops it when it stops. Its output goes to `cms-data/devdocs.log`. `devdocs.py` copies `docs/` into `.docs-local/docs/` with every page and link under `/docs`, because `mint dev` serves from the root. You can also run it by hand: `python3 cms/devdocs.py --port 3000`.
 
 ## The covationlabs.com website
 

@@ -15,8 +15,14 @@ The Host header is not forwarded: the request goes to the Mintlify host with Ori
 X-Forwarded-Proto, X-Real-IP and User-Agent are. Responses come back as they are, cache headers included;
 redirects to the Mintlify host are turned into paths on this one.
 """
+import atexit
 import http.client
 import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
 import re
 import urllib.parse
 
@@ -122,3 +128,39 @@ def _fail(handler, code, message):
     handler.send_header('Content-Length', str(len(data)))
     handler.end_headers()
     handler.wfile.write(data)
+
+
+def start_local(cms_dir, log_dir):
+    """With DOCS_ORIGIN on this computer (http://localhost:3000) and nothing answering there, run devdocs.py
+    (mint dev) on that port for as long as the server runs, so python3 cms/server.py starts everything."""
+    if not ORIGIN or not _local(ORIGIN.hostname):
+        return None
+    port = ORIGIN.port or 80
+    try:
+        socket.create_connection((ORIGIN.hostname, port), timeout=0.5).close()
+        return None                                     # already running (devdocs.py started by hand)
+    except OSError:
+        pass
+    script = cms_dir / 'devdocs.py'
+    if not script.is_file() or not (cms_dir / 'docs' / 'docs.json').is_file():
+        return None
+    if not shutil.which('mint'):
+        print('Docs: DOCS_ORIGIN is local, but the Mintlify CLI is missing. Install it with: npm i -g mint')
+        return None
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log = open(log_dir / 'devdocs.log', 'ab')            # mint dev's own output
+    proc = subprocess.Popen([sys.executable, str(script), '--port', str(port)], cwd=cms_dir, stdout=log,
+                            stderr=subprocess.STDOUT, start_new_session=True)
+
+    def stop():
+        try:
+            os.killpg(proc.pid, 15)                     # devdocs.py and the mint dev it started
+        except (OSError, AttributeError):
+            proc.terminate()
+    atexit.register(stop)
+    try:                                                # a kill (not only Ctrl+C) stops the docs too
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    except ValueError:
+        pass
+    print(f'Starting the docs (mint dev on port {port}); they are ready in about 20 seconds.')
+    return proc
