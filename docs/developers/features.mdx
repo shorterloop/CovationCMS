@@ -1,0 +1,100 @@
+---
+title: "Writing a feature"
+description: "Add admin screens, API routes, build steps and published pages without changing the core."
+icon: "puzzle-piece"
+---
+
+Every `.py` file in `cms/features/` (except `__init__.py`) is loaded when the server starts. A feature adds to the CMS without changing its core: admin screens, editor tools, published pages and build steps. A feature that fails to load is reported in **Settings → Integrations**, and the rest of the CMS keeps working.
+
+## What a feature module can define
+
+All of these are optional.
+
+<ResponseField name="ROUTES" type="dict">
+  Admin API routes under `/admin/api/<route>`: `{('GET', 'blog/posts'): ('blog.write', fn)}`. `fn(handler, login)` answers with `handler.json(...)` or `handler.fail(...)`. The permission is checked before `fn` runs. A route here replaces a built-in route with the same method and name. Every POST must carry the `X-CMS: 1` header, which the admin's `api()` helper sends.
+</ResponseField>
+
+<ResponseField name="PUBLIC" type="dict">
+  Paths on the public site answered without sign-in: `{('POST', '/_forms/submit'): fn}`, where `fn(handler)`. Keep them small and strict: they face the internet.
+</ResponseField>
+
+<ResponseField name="transform_html(text, rel, env, ctx)" type="function">
+  Called for every HTML page of every build (`env` is an environment id) and of the preview (`env == 'preview'`). Inject analytics, banners, structured data and so on. Must return the page text.
+</ResponseField>
+
+<ResponseField name="build(folder, env, ctx)" type="function">
+  Runs after a build is copied into `folder` (a temporary folder) and its pages are transformed. Add or change files.
+</ResponseField>
+
+<ResponseField name="generated(src, env, ctx)" type="function">
+  Extra files every build writes, as `{'llms.txt': '...'}`. They show on the Publish screen as "Written by Publish".
+</ResponseField>
+
+<ResponseField name="pages(ctx)" type="function">
+  Pages and files this feature makes from its own data, by path: `{'blog/index.html': '<!doctype html>...'}`. They're published like files of `site/` (a file in `site/` with the same path wins), shown in the preview, listed as changes, and added to the sitemap when they're HTML. Every page still goes through `transform_html`.
+</ResponseField>
+
+<ResponseField name="after_publish(env, entry, ctx)" type="function">
+  After a publish or promotion to `env` has been built, deployed and uploaded: for IndexNow, cache purges or webhooks. `entry` is the publishing log entry. Keep it quick.
+</ResponseField>
+
+<ResponseField name="on_start(ctx)" type="function">
+  Once at server start, for example to start threads for scheduled work.
+</ResponseField>
+
+<ResponseField name="on_rename_user(old, new, ctx)" type="function">
+  Someone changed the email they sign in with. Move whatever the feature keeps under the old one.
+</ResponseField>
+
+<ResponseField name="on_purge(ctx)" type="function">
+  **Settings → Purge templates** deleted every template and the site's content. Forget anything the feature keeps in memory.
+</ResponseField>
+
+<ResponseField name="SETTINGS_DEFAULTS" type="dict">
+  Defaults for the settings keys this feature owns: `{'analytics': {}}`.
+</ResponseField>
+
+<ResponseField name="PERMS and ROLE_PERMS" type="dict">
+  Extra permission names with what they allow (`{'blog.write': 'Write blog posts'}`), and which roles get them (`{'editor': {'blog.write'}}`).
+</ResponseField>
+
+`ctx` is the server module: `ctx.SITE`, `ctx.DATA`, `ctx.settings()`, `ctx.read()`, `ctx.write_text()`, `ctx.save_json()`, `ctx.jobs` and so on. `ctx.publish(user, note, env, only=[paths])` publishes just those paths to an environment, for example a scheduled post and its lists.
+
+## A minimal feature
+
+```python cms/features/hello.py
+"""Adds /hello.txt to every build, and an admin API route that says hello."""
+
+PERMS = {'hello.view': 'See the hello message'}
+ROLE_PERMS = {'editor': {'hello.view'}}
+
+
+def generated(src, env, ctx):
+    return {'hello.txt': f'Hello from {ctx.settings()["siteName"]} ({env})\n'}
+
+
+def say_hello(handler, login):
+    handler.json({'message': f'Hello, {login}'})
+
+
+ROUTES = {('GET', 'hello'): ('hello.view', say_hello)}
+```
+
+## Admin screens and editor tools
+
+A feature's admin parts are plain JavaScript modules, one file per feature:
+
+- **Admin screens:** `cms/admin/sections/<name>.js` exports a default array of `{ id, label, icon, group, order, perm, view(main, ctx) }`. List the file in `cms/admin/sections/index.js`.
+- **Editor plugins:** `cms/admin/editor-plugins/<name>.js` exports a default `setup(api)` function; the plugin API is at the end of `cms/admin/editor.js`. List the file in `cms/admin/editor-plugins/index.js`.
+- **Styles:** `cms/admin/css/<name>.css`.
+
+A section or plugin that fails to load is skipped with a console warning.
+
+```js cms/admin/sections/hello.js
+export default [
+  {
+    id: 'hello', label: 'Hello', group: 'Manage', order: 90, perm: 'hello.view',
+    view: async (main, ctx) => { main.textContent = 'Hello from a feature.'; },
+  },
+];
+```

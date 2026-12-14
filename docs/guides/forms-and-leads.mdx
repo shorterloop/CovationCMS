@@ -1,0 +1,24 @@
+---
+title: "Forms and leads"
+description: "Build forms, put them on any page, receive submissions on your server, and follow up in one inbox."
+icon: "inbox"
+---
+
+## Forms
+
+Build forms in **Grow → Forms** and put them on any page. On a page, a form is a placeholder (`data-cms-form`) that every build draws again from the form as saved, so a change to a form reaches every page that has it at the next publish.
+
+- Submissions go to `POST /_forms/submit` on the CMS's server. Forms work without JavaScript.
+- Each form can email its submissions once [email is set up](/self-hosting/keys).
+- Cloudflare Turnstile can protect forms from spam (`TURNSTILE_SECRET`). Spam stays in each form's messages.
+
+## Leads
+
+**Leads** (`/admin/leads`) is one inbox of everyone who sent a form, newest first. Name, email, phone and company are picked out of each form, with what they wrote.
+
+- Give each lead a status: New, Contacted, Qualified, Won or Lost.
+- Add notes only your team sees, email or call them, change several at once, or download every lead as CSV.
+- The navigation shows how many leads are unread.
+- With [analytics](/settings/analytics) on, each lead shows **Where they came from**: channel, source, campaign, landing page, form page and the number of pages viewed before sending.
+
+People who can see form messages can use Leads; deleting needs the right to manage forms.

@@ -1,0 +1,31 @@
+---
+title: "Search engines and AI crawlers"
+description: "Control indexing, block AI training crawlers, and set site-wide SEO defaults."
+icon: "magnifying-glass"
+---
+
+## Search engines and crawlers
+
+In **Settings → Search engines and crawlers**:
+
+- **Let search engines list the live site.** When this is off, every live page gets a `noindex` tag, `robots.txt` disallows everything, no sitemap is written, and the CMS's server sends `X-Robots-Tag: noindex`.
+- **Block AI training crawlers.** GPTBot, CCBot, Google-Extended and other training crawlers are added to `robots.txt`, and the CMS's server answers them with 403. Answer engines that fetch a page to cite it (ChatGPT search, Perplexity and Claude search) are still allowed.
+
+Changes reach the live site at the next publish. Until then, the Publish screen lists `robots.txt` as a change.
+
+## Site-wide SEO defaults
+
+**Search & AI → Site-wide** sets defaults for pages that have none of their own (a page's own tags always win):
+
+- A description, a picture for shared links (`og:image`, `twitter:image`) and a robots tag.
+- Who runs the site: Organization or LocalBusiness data on the home page, with address and phone. The logo is the site logo unless another is given; `sameAs` lists your social profiles.
+- The site's search address for the WebSite `SearchAction`. A search form on the site is found and offered.
+- Google Search Console and Bing Webmaster Tools verification codes.
+- **About this site**: the first lines of `llms.txt`.
+- For admins only: code added at the end of every live page's `<head>` and `<body>`.
+
+Verification codes and added code go on the live site only, never on test environments or the preview.
+
+## Search engine connections
+
+**Website health** connects Google Search Console, PageSpeed Insights, Bing Webmaster Tools and IndexNow. The figures shown come from those services: nothing is estimated, and "submitted" never means "indexed". See [Website health](/settings/website-health).
