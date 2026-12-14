@@ -50,7 +50,29 @@ GROUPS = [
      'use': 'Website audits and AI fixes, titles, descriptions, structured data, search and answer-engine advice, blog writing. '
             'Its eight sub-skills (technical, page, content, answer engines, schema, images, sitemap, languages) are inside it'},
 ]
+SERANKING_REV = 'a681ed5'      # github.com/seranking/seo-skills commit the bundle was copied from
+GROUPS.append({'id': 'seranking', 'title': 'SEO skills (SE Ranking)', 'source': 'github.com/seranking/seo-skills', 'licence': 'MIT',
+               'skills': ['seo-technical-audit', 'seo-page', 'seo-schema', 'seo-images', 'seo-content-audit', 'seo-geo', 'seo-sxo',
+                          'seo-hreflang', 'seo-sitemap', 'seo-local', 'seo-drift', 'seo-firecrawl', 'seo-google', 'seo-content-brief',
+                          'seo-keyword-cluster', 'seo-keyword-niche', 'seo-competitor-gap-analysis', 'seo-competitor-pages',
+                          'seo-agency-landing-page', 'seo-backlink-gap', 'seo-backlinks-profile', 'seo-ads', 'seo-subdomain',
+                          'seo-ai-search-share-of-voice', 'seo-plan', 'client-onboarding-proposal', 'seo-ai-social-report', 'seo-api',
+                          'seo-gaps-to-social-campaign', 'ai-search-gaps-to-social-campaign', 'site-audit-to-social-distribution',
+                          'local-gmb-visibility'],
+               'use': 'Grow › SEO skills: research, audits, briefs, plans and reports with live SE Ranking data; their findings on this '
+                      'site can be fixed from the run, automatically or by hand'})
+GROUPS += [
+    {'id': 'impeccable', 'title': 'Impeccable', 'source': 'github.com/pbakaus/impeccable', 'licence': 'Apache-2.0', 'skills': ['impeccable'],
+     'use': 'Added to a design request that asks to polish, critique, restyle, or fix hierarchy, type, colour, spacing or motion'},
+    {'id': 'taste', 'title': 'Taste skill', 'source': 'github.com/Leonxlnx/taste-skill', 'licence': 'MIT', 'skills': ['design-taste-frontend'],
+     'use': 'Added to a design request for a landing page, home page, hero or section, so it does not look templated'},
+    {'id': 'unslop', 'title': 'Unslop', 'source': 'github.com/theclaymethod/unslop', 'licence': 'MIT', 'skills': ['unslop'],
+     'use': 'Every blog post, and rewrites that ask for a natural tone: removes AI writing patterns, keeps facts and voice'},
+    {'id': 'geo-optimizer', 'title': 'GEO optimizer (NotFair)', 'source': 'github.com/nowork-studio/NotFair', 'licence': 'MIT', 'skills': ['geo-optimizer'],
+     'use': 'Added to search, blog and fix requests about AI answers (ChatGPT, Perplexity, Gemini, AI Overviews), citations or llms.txt'},
+]
 SKILL_NAMES = [n for g in GROUPS for n in g['skills']]
+MAX_SKILLS = 8                  # the API attaches at most 8 skills to one request
 
 # task: (skills attached, distilled guides used without skills)
 TASKS = {
@@ -62,10 +84,61 @@ TASKS = {
     'blog': (['seo'], ['content']),
     'write': (['seo'], ['content']),     # quick rewrites in the editor: the seo skill's writing guidance
     'ping': ([], []),                    # connection tests
+    'skill': ([], []),                   # an SEO skill run: the skills are named by the run (features/seoskills.py)
 }
-STRICT = {'health', 'fix'}      # always need the skills, whatever the switch says
+# The router: a task always gets its own skills (TASKS); EXTRAS are added only when the request is about them, so a request
+# carries the few skills that help it and not the whole library. Installing every skill costs nothing per request; attaching
+# one does (its description in the prompt, its files read in the container). Words are matched in the request itself, never in
+# page data pasted into it. ALWAYS adds one whatever the words (a blog post is long prose: unslop always helps).
+EXTRAS = {
+    'design': ['impeccable', 'design-taste-frontend'],
+    'seo': ['geo-optimizer', 'seo-schema', 'seo-images'],
+    'schema': ['seo-schema'],
+    'blog': ['unslop', 'geo-optimizer'],
+    'write': ['unslop', 'geo-optimizer'],
+    'fix': ['geo-optimizer', 'seo-schema', 'seo-images'],
+}
+ALWAYS = {'blog': ['unslop'], 'schema': ['seo-schema']}
+TRIGGERS = {
+    'impeccable': r'polish|critique|review|audit|bolder|louder|quieter|bland|boring|generic|hierarch|typograph|font|colou?r|spacing|motion|animat|accessib|contrast|redesign|restyle|improve',
+    'design-taste-frontend': r'landing|hero|home ?page|marketing|company|template|slop|ai[- ]made|premium|section|look(s)? (cheap|generic|templated)',
+    'unslop': r'rewrite|humani[sz]e|natural|tone|voice|slop|robotic|ai[- ]sounding|plain words|simpler|shorter|friendl',
+    'geo-optimizer': r'ai (search|answer|overview|mode|citation)|chatgpt|perplexity|gemini|copilot|claude|llm|\bgeo\b|\baeo\b|answer engine|cited|citab|llms\.txt',
+    'seo-schema': r'schema|json-ld|structured data|rich (result|snippet)|faq ?page|breadcrumb',
+    'seo-images': r'image|alt text|\balt\b|webp|avif|srcset|lazy|picture',
+}
+EXTRA_MAX = 2
+
+
+def route(task, prompt=''):
+    """The skills for one request: the task's own, plus at most EXTRA_MAX installed extras the request is about, best match first."""
+    core = list((TASKS.get(task) or TASKS['write'])[0])
+    pool = [n for n in EXTRAS.get(task, []) if n not in core]
+    if not pool:
+        return core
+    text = re.split(r'<page_data>|<untrusted|<page>', str(prompt or ''), maxsplit=1)[0][:3000].lower()
+    s = state()
+    have = {n for n, r in s['skills'].items() if r.get('status') in ('installed', 'external') and r.get('id')}
+    scored = []
+    for i, n in enumerate(pool):
+        hits = len(re.findall(TRIGGERS.get(n, r'(?!)'), text)) + (100 if n in ALWAYS.get(task, []) else 0)
+        if hits and n in have:
+            scored.append((-hits, i, n))
+    return core + [n for *_, n in sorted(scored)][:min(EXTRA_MAX, MAX_SKILLS - len(core))]
+
+STRICT = {'health', 'fix', 'skill'}      # always need the skills, whatever the switch says
 TASK_LABELS = {'design': 'Design', 'health': 'Website health review', 'fix': 'Website health fix', 'seo': 'Search and SEO',
-               'schema': 'Structured data', 'blog': 'Blog writing', 'write': 'Text rewrite', 'ping': 'Connection test'}
+               'schema': 'Structured data', 'blog': 'Blog writing', 'write': 'Text rewrite', 'ping': 'Connection test',
+               'skill': 'SEO skill run'}
+
+# Every request, every task: caveman for Claude's own working text, rtk for what tools and commands print. Deliverables
+# (page copy, titles, posts, reports for people) are exempt: they are written in full sentences as the task asks.
+TOKEN_RULES = """
+
+Token discipline, for every request:
+- Caveman for your own working text: notes between tool calls and any plan or reasoning you write out are terse fragments. No preamble, no recap, no filler, no pleasantries. Keep every fact, number, address, name and code exact; never drop a "not" or "no".
+- rtk for tool and command output: never print a whole file or a large JSON answer. In code execution, pipe output through head, tail, grep, wc or a short filter and print only what you need. Ask tools for only the rows and fields you need. Answers marked [rtk] were condensed: call rtk_more for more rows instead of guessing.
+- Not for deliverables: anything meant for site visitors or for the person reading the result (page text, titles, descriptions, posts, briefs, reports, findings) is written in plain, complete sentences, as the task asks."""
 
 SKILL_NOTE = """
 
@@ -403,9 +476,10 @@ def start():
 
 # ---------------------------------------------------------------- which mode a task runs in
 
-def ready(task):
-    """(True, '') when every skill the task needs is installed for the current key; else (False, the reason in plain words)."""
-    names = (TASKS.get(task) or TASKS['write'])[0]
+def ready(task, names=None):
+    """(True, '') when every skill the task needs is installed for the current key; else (False, the reason in plain words).
+    names: the skills of an SEO skill run, instead of the task's own."""
+    names = list(names) if names else (TASKS.get(task) or TASKS['write'])[0]
     if not names:
         return True, ''
     key = _key()
@@ -425,9 +499,10 @@ def ready(task):
     return True, ''
 
 
-def plan(task):
+def plan(task, names=None):
     """Which mode a task runs in. Raises ValueError with the reason when it needs skills that cannot be used (no fallback)."""
-    names, guides = TASKS.get(task) or TASKS['write']
+    names_, guides = TASKS.get(task) or TASKS['write']
+    names = [n for n in (names or []) if n in SKILL_NAMES][:MAX_SKILLS] or names_
     p = {'task': task, 'mode': 'guide' if guides else 'plain', 'skills': [], 'names': [], 'guides': guides, 'reason': ''}
     if not names:
         return p
@@ -435,11 +510,11 @@ def plan(task):
     if task not in STRICT and not s.get('enabled', True):
         p['reason'] = 'Skills are switched off'        # the owner's choice for generation features, not a fallback
         return p
-    ok, why = ready(task)
+    ok, why = ready(task, names)
     if not ok:
         raise ValueError(why)
-    p.update(mode='skills', names=list(names)[:20],
-             skills=[{'type': 'custom', 'skill_id': s['skills'][n]['id'], 'version': 'latest'} for n in names][:20])
+    p.update(mode='skills', names=list(names)[:MAX_SKILLS],
+             skills=[{'type': 'custom', 'skill_id': s['skills'][n]['id'], 'version': 'latest'} for n in names][:MAX_SKILLS])
     return p
 
 
@@ -496,10 +571,13 @@ def _containers():
     return _tls.containers
 
 
-def _exchange(ai, prompt, p, effort, max_tokens, schema):
+def _exchange(ai, prompt, p, effort, max_tokens, schema, tools=None, system_text=None):
+    """One task: requests until Claude ends its turn. tools: {'defs': [client tool definitions], 'run': fn(name, input) ->
+    (text, is_error), 'turns': max requests, 'seconds': wall clock, 'cancelled': fn() -> bool} for a task that calls the
+    CMS's own tools (an SEO skill run): each tool_use is answered with its result and the task goes on."""
     m = ai.model()
     skills = p['mode'] == 'skills'
-    sys_text = ai.SYSTEM + (SKILL_NOTE.format(names=', '.join(p['names'])) if skills else '')
+    sys_text = (system_text or ai.SYSTEM) + TOKEN_RULES + (SKILL_NOTE.format(names=', '.join(p['names'])) if skills else '')
     system = [{'type': 'text', 'text': sys_text}]
     g = guide(p['guides']) if p['mode'] == 'guide' else ''
     if g:
@@ -519,14 +597,23 @@ def _exchange(ai, prompt, p, effort, max_tokens, schema):
         beta = 'server-side-fallback-2026-07-01'
     if skills:
         body['tools'] = [dict(CODE_EXEC)]
+    if tools and tools.get('defs'):
+        defs = [dict(d) for d in tools['defs']]
+        defs[-1]['cache_control'] = {'type': 'ephemeral'}      # the tool list is the same every turn: cache it
+        body['tools'] = body.get('tools', []) + defs
+    max_turns = int((tools or {}).get('turns') or MAX_TURNS)
+    max_seconds = int((tools or {}).get('seconds') or TASK_SECONDS)
+    cancelled = (tools or {}).get('cancelled') or (lambda: False)
     ckey = ','.join(sorted(x['skill_id'] for x in p['skills']))
     cid = _containers().get(ckey) if skills else None
     msgs = [{'role': 'user', 'content': prompt}]
     usage, turns, t0 = {}, 0, time.time()
     res = None
-    for turns in range(1, MAX_TURNS + 1):
-        if time.time() - t0 > TASK_SECONDS:
-            raise ai.AIError('Claude took too long with the skills. Try again, or switch skills off in Settings.', 504)
+    for turns in range(1, max_turns + 1):
+        if cancelled():
+            raise ai.AIError('Stopped.', 499)
+        if time.time() - t0 > max_seconds:
+            raise ai.AIError('Claude took too long with the skills. Try again, or ask for less.', 504)
         body['messages'] = msgs
         if skills:
             body['container'] = {'skills': p['skills'], **({'id': cid} if cid else {})}
@@ -546,27 +633,43 @@ def _exchange(ai, prompt, p, effort, max_tokens, schema):
         if res.get('stop_reason') == 'pause_turn':
             msgs = msgs + [{'role': 'assistant', 'content': res.get('content') or []}]
             continue
+        if res.get('stop_reason') == 'tool_use' and tools and tools.get('run'):
+            results = []
+            for b in res.get('content') or []:
+                if isinstance(b, dict) and b.get('type') == 'tool_use':
+                    if cancelled():
+                        raise ai.AIError('Stopped.', 499)
+                    try:
+                        text, is_err = tools['run'](b.get('name') or '', b.get('input') or {})
+                    except Exception as e:             # a tool's own failure goes back to Claude as an error, never the stack
+                        text, is_err = f'Error: {str(e)[:300] or e.__class__.__name__}', True
+                    results.append({'type': 'tool_result', 'tool_use_id': b.get('id'), 'content': str(text or '(empty)'),
+                                    **({'is_error': True} if is_err else {})})
+            if results:
+                msgs = msgs + [{'role': 'assistant', 'content': res.get('content') or []}, {'role': 'user', 'content': results}]
+                continue
         break
     else:
         raise ai.AIError('Claude did not finish in time with the skills. Try again or ask for less.', 504)
     return res, {'usage': usage, 'turns': turns, 'container': bool(cid), 'model': res.get('model') or m}
 
 
-def run(prompt, task=None, effort='low', max_tokens=16000, meta=None, schema=None):
-    """One Claude task. Returns the answer's text; raises ai.AIError. meta (a dict) gets usage, model, mode and skills."""
+def run(prompt, task=None, effort='low', max_tokens=16000, meta=None, schema=None, names=None, tools=None, system_text=None):
+    """One Claude task. Returns the answer's text; raises ai.AIError. meta (a dict) gets usage, model, mode and skills.
+    names: the skills to attach (an SEO skill run); tools: the CMS's own tools for it (see _exchange)."""
     from . import ai
     task = task if task in TASKS else 'write'
     t0 = time.time()
-    entry = {'time': now_iso(), 'task': task, 'mode': 'skills' if TASKS[task][0] else 'plain', 'skills': [], 'ok': False}
+    entry = {'time': now_iso(), 'task': task, 'mode': 'skills' if (TASKS[task][0] or names) else 'plain', 'skills': [], 'ok': False}
     try:
         try:
-            p = plan(task)
+            p = plan(task, names or (route(task, prompt) if task != 'skill' else None))
         except ValueError as e:
             entry['mode'] = 'refused'
             raise ai.AIError(str(e), 409)
         entry.update(mode=p['mode'], skills=p['names'], note=p['reason'])
         try:
-            res, info = _exchange(ai, prompt, p, effort, max_tokens, schema)
+            res, info = _exchange(ai, prompt, p, effort, max_tokens, schema, tools=tools, system_text=system_text)
         except ai.AIError as e:
             if p['mode'] == 'skills' and _skill_rejection(e):
                 reason = 'Claude did not accept the skills: ' + _clean(getattr(e, 'detail', '') or e)
@@ -584,6 +687,8 @@ def run(prompt, task=None, effort='low', max_tokens=16000, meta=None, schema=Non
         if stop == 'refusal':
             raise ai.AIError('Claude declined this request. Reword it and try again.', 422)
         text = _final_text(res.get('content'))
+        if meta is not None:
+            meta['turns'] = info['turns']
         if stop == 'max_tokens':
             raise ai.AIError('The answer was too long and got cut off. Select a smaller part or ask for less.', 422)
         if not text:
