@@ -1959,6 +1959,8 @@ class Handler(SimpleHTTPRequestHandler):
             docsproxy.forward(self)
             return True
         to = docsproxy.home_redirect(path)
+        if to and (PUBLISHED / 'index.html').exists():
+            to = None                                   # a published home page is the site's front door; /docs stays
         if to and self.command in ('GET', 'HEAD'):
             q = urllib.parse.urlparse(self.path).query
             self.redirect(to + ('?' + q if q else ''))
