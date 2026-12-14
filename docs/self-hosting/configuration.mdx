@@ -27,7 +27,15 @@ The CMS reads it without running it. It's readable by its owner only and never s
   Back it up. Without `SECRET_KEY`, the keys saved in Settings can't be read.
 </Warning>
 
-Environment variables win over the file, which suits Docker and systemd: `CMS_DB_NAME`, `CMS_DB_USER`, `CMS_DB_PASSWORD`, `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_SOCKET`, `CMS_DB_PREFIX`, `CMS_DB_TLS`, `CMS_SECRET_KEY`, `CMS_ADMIN_PATH`, `CMS_TRUST_PROXY`, `CMS_DOCS_ORIGIN` and `CMS_DOCS_PATH`.
+Environment variables win over the file, which suits Docker and systemd: `CMS_DB_NAME`, `CMS_DB_USER`, `CMS_DB_PASSWORD`, `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_SOCKET`, `CMS_DB_PREFIX`, `CMS_DB_TLS`, `CMS_SECRET_KEY`, `CMS_ADMIN_PATH`, `CMS_TRUST_PROXY`, `CMS_DOCS_ORIGIN`, `CMS_DOCS_PATH`, `CMS_FRONT_SITE` and `CMS_FILES_IN_DB`.
+
+## Hosts that empty the disk on every deploy
+
+Railway, Render and other container hosts start each deploy on an empty disk unless a volume is attached. With MySQL, the CMS keeps everything in the database, so a deploy loses nothing:
+
+- **The connection.** With no `cms-config.py`, the CMS uses the connection the host gives the service: `MYSQL_URL` or `DATABASE_URL` (`mysql://user:password@host:port/name`), or Railway's `MYSQLHOST`, `MYSQLPORT`, `MYSQLUSER`, `MYSQLPASSWORD` and `MYSQLDATABASE`. On Railway, add `MYSQL_URL = ${{MySQL.MYSQL_URL}}` to the CMS service's variables. `CMS_DB_NAME` picks another database on that server, and `CMS_DB_PREFIX` another table prefix (`cms_` by default).
+- **The other settings.** The encryption key, `FRONT_SITE`, `ADMIN_PATH`, `TRUST_PROXY` and the docs settings are saved in the database too, and read back at start. The encryption key is stored sealed with a key made from the database password, which is not in the database. If you change that password, set `CMS_SECRET_KEY` or enter the saved keys again.
+- **The files.** Pages, themes, history, trash, test environments and the published site are copied into the `<prefix>files` table every few seconds and when the CMS stops. At start, every file missing from the disk is written back. `CMS_FILES_IN_DB=0` turns this off, for example when the disk is a volume.
 
 ## Behind a proxy
 

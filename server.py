@@ -40,10 +40,14 @@ DATA = HOME / 'cms-data'
 ADMIN = CMS / 'admin'
 # FRONT_SITE in cms-config.py: a folder of plain files (the project's own website) served at / on the address the CMS
 # runs at. The published site then moves to /preview/ there; the site's own domain still gets the published site.
-FRONT = pathlib.Path(os.environ['CMS_FRONT_SITE']).expanduser() if os.environ.get('CMS_FRONT_SITE') else None
-if FRONT and not FRONT.is_absolute():
-    FRONT = CMS / FRONT                 # relative to the folder server.py is in: 'website' is the one in this repository
-FRONT = FRONT.resolve() if FRONT and FRONT.is_dir() else None
+def front_site():
+    f = pathlib.Path(os.environ['CMS_FRONT_SITE']).expanduser() if os.environ.get('CMS_FRONT_SITE') else None
+    if f and not f.is_absolute():
+        f = CMS / f                     # relative to the folder server.py is in: 'website' is the one in this repository
+    return f.resolve() if f and f.is_dir() else None
+
+
+FRONT = front_site()
 PUBLISHED_AT = '/preview/'              # where the published site is, when FRONT has /
 TEMPLATES = CMS / 'templates'          # themes that ship with the CMS
 THEMES = HOME / 'cms-data' / 'themes'  # themes uploaded in the admin
@@ -83,9 +87,33 @@ def move_legacy_files():
             save_config(keep)
 
 
+def platform_db():
+    """The connection a host hands the service, used when cms-config.py and CMS_DB_* do not name one: a URL in CMS_DB_URL,
+    MYSQL_URL or DATABASE_URL (mysql://user:password@host:port/name), or Railway's MYSQLHOST, MYSQLPORT, MYSQLUSER,
+    MYSQLPASSWORD and MYSQLDATABASE. The host keeps these across deploys, so setup is never asked for again."""
+    for k in ('CMS_DB_URL', 'MYSQL_URL', 'DATABASE_URL'):
+        u = (os.environ.get(k) or '').strip()
+        if u.startswith(('mysql://', 'mysql2://')):
+            p = urllib.parse.urlsplit(u)
+            q = urllib.parse.parse_qs(p.query)
+            return {'host': p.hostname or '', 'port': str(p.port or ''), 'user': urllib.parse.unquote(p.username or ''),
+                    'password': urllib.parse.unquote(p.password or ''), 'name': urllib.parse.unquote(p.path.lstrip('/')),
+                    'tls': (q.get('ssl-mode') or q.get('sslmode') or [''])[0].lower()}
+    if os.environ.get('MYSQLHOST') and os.environ.get('MYSQLDATABASE'):
+        return {'host': os.environ['MYSQLHOST'], 'port': os.environ.get('MYSQLPORT', ''), 'user': os.environ.get('MYSQLUSER', ''),
+                'password': os.environ.get('MYSQLPASSWORD', ''), 'name': os.environ['MYSQLDATABASE']}
+    return {}
+
+
 def db_settings():
-    """MySQL connection settings (cms-config.py, or CMS_DB_* in the environment); None until the database is set up."""
+    """MySQL connection settings (cms-config.py, or CMS_DB_* in the environment, or the host's own MYSQL_URL); None until
+    the database is set up. CMS_DB_* win over the host's values one by one, so CMS_DB_NAME can pick another database."""
     d = {k: os.environ.get('CMS_DB_' + k.upper(), '') for k in DB_KEYS}
+    host = platform_db()
+    if host and not d['user']:                  # no connection of its own: the host's; CMS_DB_NAME and CMS_DB_PREFIX may pick
+        d = {**{k: host.get(k, '') for k in DB_KEYS}, 'name': d['name'] or host.get('name', ''), 'prefix': d['prefix'] or 'cms_'}
+        if d['tls'] not in ('', 'off', 'preferred', 'required', 'verify'):
+            d['tls'] = ''
     if d['name'] and not d['port'] and not d['socket']:
         d['port'] = '3306'
     return d if d['name'] else None
@@ -117,9 +145,83 @@ def open_store():
     return store.init(DATA, None)
 
 
+# The settings of cms-config.py other than the connection are kept in the database too ('cms-config'), so a host whose
+# disk is emptied on every deploy keeps them. The encryption key is stored sealed with a key made from the database
+# password, which is not in the database: a copy of the database alone cannot open the saved keys.
+DB_CONFIG = ('CMS_SECRET_KEY', 'CMS_FRONT_SITE', 'CMS_ADMIN_PATH', 'CMS_TRUST_PROXY', 'CMS_DOCS_ORIGIN', 'CMS_DOCS_PATH', 'CMS_FILES_IN_DB')
+
+
+def _config_seal():
+    cfg = db_settings() or {}
+    return hmac.new(('cms-config:' + (cfg.get('password') or '')).encode(), (cfg.get('user') or '').encode(), hashlib.sha256).digest()
+
+
+def config_to_db():
+    """Save the settings this process runs with into the database, when they differ from what it holds."""
+    if not store.backend or store.backend.name != 'mysql':
+        return
+    saved = store.backend.get('cms-config') or {}
+    out = dict(saved)
+    for k in DB_CONFIG:
+        cur = os.environ.get(k, '')
+        if not cur:
+            continue
+        if k == 'CMS_SECRET_KEY':
+            try:
+                same = saved.get(k) and store.decrypt(saved[k], _config_seal()) == cur
+            except (ValueError, TypeError):
+                same = False
+            if not same:
+                out[k] = store.encrypt(cur, _config_seal())
+        elif saved.get(k) != cur:
+            out[k] = cur
+    if out != saved:
+        store.backend.put('cms-config', out)
+
+
+def config_from_db():
+    """Take the settings saved in the database that this process was not given (cms-config.py and the environment win)."""
+    global FRONT
+    if not store.backend or store.backend.name != 'mysql':
+        return
+    saved = store.backend.get('cms-config') or {}
+    admin_path = os.environ.get('CMS_ADMIN_PATH', '')
+    for k in DB_CONFIG:
+        v = saved.get(k)
+        if not v or os.environ.get(k):
+            continue
+        if k == 'CMS_SECRET_KEY':
+            try:
+                v = store.decrypt(v, _config_seal())
+            except (ValueError, TypeError):
+                print('The encryption key saved in the database could not be opened: the database password changed. '
+                      'Set CMS_SECRET_KEY, or enter the saved keys again.', flush=True)
+                continue
+        os.environ[k] = str(v)
+    if os.environ.get('CMS_ADMIN_PATH', '') != admin_path:
+        import importlib
+        importlib.reload(apppath)
+    FRONT = front_site()
+    config_to_db()                                  # an earlier install, or values from cms-config.py: into the database
+
+
+def save_secret_key(key):
+    save_config({'CMS_SECRET_KEY': key})
+    config_to_db()
+
+
+def files_to_db():
+    """The site's files in MySQL too, restored when the disk is empty (filestore.py)."""
+    if store.backend and store.backend.name == 'mysql':
+        import filestore
+        filestore.start(store.backend, HOME, [SITE, PUBLISHED, PREVIOUS, ENVS, DATA], skip=[DATA / 'cache'])
+
+
 move_legacy_files()
-store.SAVE_KEY = lambda key: save_config({'CMS_SECRET_KEY': key})
+store.SAVE_KEY = save_secret_key
 open_store()
+config_from_db()
+files_to_db()
 envfile.LOOKUP = store.secret
 
 TEXT_EXT = {'.html', '.htm', '.css', '.js', '.json', '.svg', '.txt', '.xml', '.md', '.webmanifest'}
@@ -1117,6 +1219,8 @@ def connect_database(cfg, mode):
                     d.rmdir()
         move_env_keys()
         move_theme_meta()
+        config_to_db()
+        files_to_db()
     store.log('connected', 'database', f'Moved {len(moved)} records into MySQL {cfg["name"]}' if moved else f'Connected to MySQL {cfg["name"]}')
     return {**info, 'moved': len(moved)}
 

@@ -67,18 +67,18 @@ def _stream(key, nonce, n):
     return out[:n]
 
 
-def encrypt(text):
-    key, nonce = _key(), _secrets.token_bytes(16)
+def encrypt(text, key=None):
+    key, nonce = key or _key(), _secrets.token_bytes(16)
     data = text.encode()
     body = bytes(a ^ b for a, b in zip(data, _stream(key[:16] + key, nonce, len(data))))
     mac = hmac.new(key, nonce + body, hashlib.sha256).digest()[:16]
     return 'v1:' + base64.b64encode(nonce + mac + body).decode()
 
 
-def decrypt(blob):
+def decrypt(blob, key=None):
     raw = base64.b64decode(blob[3:])
     nonce, mac, body = raw[:16], raw[16:32], raw[32:]
-    key = _key()
+    key = key or _key()
     if not hmac.compare_digest(mac, hmac.new(key, nonce + body, hashlib.sha256).digest()[:16]):
         raise ValueError('A saved key could not be read: SECRET_KEY in cms-config.py changed')
     return bytes(a ^ b for a, b in zip(body, _stream(key[:16] + key, nonce, len(body)))).decode()

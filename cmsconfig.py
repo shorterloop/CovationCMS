@@ -13,7 +13,7 @@ NAMES = {'DB_NAME': 'CMS_DB_NAME', 'DB_USER': 'CMS_DB_USER', 'DB_PASSWORD': 'CMS
          'TABLE_PREFIX': 'CMS_DB_PREFIX', 'DB_TLS': 'CMS_DB_TLS', 'SECRET_KEY': 'CMS_SECRET_KEY',
          'ADMIN_PATH': 'CMS_ADMIN_PATH', 'TRUST_PROXY': 'CMS_TRUST_PROXY',
          'DOCS_ORIGIN': 'CMS_DOCS_ORIGIN', 'DOCS_PATH': 'CMS_DOCS_PATH',
-         'FRONT_SITE': 'CMS_FRONT_SITE'}
+         'FRONT_SITE': 'CMS_FRONT_SITE', 'FILES_IN_DB': 'CMS_FILES_IN_DB'}
 INSIDE = {v: k for k, v in NAMES.items()}
 NAME = re.compile(r'^[A-Z][A-Z0-9_]*$')
 
@@ -111,7 +111,8 @@ def write(path, updates):
         if k in ('CMS_DB_HOST', 'CMS_DB_PORT', 'CMS_DB_SOCKET'):
             continue
         out[INSIDE.get(k, k)] = val
-    out['DB_HOST'] = join_host(current.get('CMS_DB_HOST', ''), current.get('CMS_DB_PORT', ''), current.get('CMS_DB_SOCKET', ''))
+    if any(current.get(k) for k in ('CMS_DB_HOST', 'CMS_DB_PORT', 'CMS_DB_SOCKET')):   # never a made-up localhost
+        out['DB_HOST'] = join_host(current.get('CMS_DB_HOST', ''), current.get('CMS_DB_PORT', ''), current.get('CMS_DB_SOCKET', ''))
     tmp = path.with_name(path.name + '.tmp')
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
