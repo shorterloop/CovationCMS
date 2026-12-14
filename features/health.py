@@ -63,7 +63,7 @@ ROLE_PERMS = {'editor': {'health.view', 'health.audit', 'health.fix'}, 'designer
 KINDS = {'audit_completed': 'Audit completed', 'critical_issue': 'Critical issue', 'fix_failed': 'Fix failed', 'page_published': 'Page published',
          'url_changed': 'URL changed', 'sitemap_regenerated': 'Sitemap regenerated', 'submission_completed': 'Submission completed',
          'integration_expired': 'Integration expired'}
-DEFAULTS = {'schedule': 'off', 'livePages': 60,
+DEFAULTS = {'schedule': 'off', 'livePages': 60, 'seRanking': False,
             'email': {'recipients': [], 'mode': 'off', 'summary': 'off', 'fixAlerts': True, 'submissionAlerts': True},
             'lastSummary': ''}
 TIMEOUT = int(os.environ.get('CMS_HEALTH_TIMEOUT') or 900)      # seconds an audit may run before it stops with what it has
@@ -560,6 +560,8 @@ def _after_audit(audit):
         notify('fix_failed', f'A fix did not work: {title}' if len(failed) == 1 else f'{len(failed)} fixes did not work',
                '; '.join(f'{C.CHECKS.get(c, ("", "", c))[2]} on {R.where(url) if url else "the whole site"}: still found ({left})' for c, url, left in failed[:8])[:700],
                '/admin/health/fixes', email=True)
+    if audit.get('scope') == 'full' and audit.get('status') in ('done', 'partial'):
+        _se_ranking_audit(audit)
     counts = audit.get('counts') or {}
     if audit.get('scope') == 'full':
         notify('audit_completed', (f'Website audit completed: {audit["overall"]}/100' if audit.get('overall') is not None else 'Website audit completed: score not measured')
@@ -573,6 +575,33 @@ def _after_audit(audit):
     elif failed or audit.get('trigger') == 'publish':
         notify('audit_completed', f'Checked {len(audit.get("targets") or [])} published page{"s" if len(audit.get("targets") or []) != 1 else ""}',
                f'{len(audit.get("issues") or [])} issues on them.', f'/admin/health/audit?id={audit["id"]}')
+
+
+def _se_ranking_connected():
+    try:
+        from . import _seranking as SR
+        return SR.connected()
+    except Exception:
+        return False
+
+
+def _se_ranking_audit(audit):
+    """With the switch on and SE Ranking connected, a full audit also starts the SE Ranking technical audit (an SEO skill
+    run, features/seoskills.py): live data, its own report and fixes. It uses SE Ranking credits, so it is off by default."""
+    if not conf().get('seRanking'):
+        return
+    try:
+        from . import seoskills, _seranking as SR
+        if not SR.connected():
+            audit['seRanking'] = {'error': 'SE Ranking is not connected. Connect it in Grow › SEO skills › Connections.'}
+        elif not seoskills.site_domain():
+            audit['seRanking'] = {'error': 'Set the site address in Settings so SE Ranking knows which domain to audit.'}
+        else:
+            run = seoskills.start(audit.get('by') or 'Website health', {'skill': 'seo-technical-audit', 'inputs': {'domain': seoskills.site_domain()}})
+            audit['seRanking'] = {'run': run['id'], 'skill': 'seo-technical-audit'}
+    except Exception as e:                  # a run already going, a limit, the skills not installed: said in the report
+        audit['seRanking'] = {'error': str(e)[:300]}
+    _put(f'health/audit/{audit["id"]}', audit)
 
 
 def email_audit(aid):
@@ -687,7 +716,8 @@ def overview_data(login):
             'ai': ai.configured(), 'claude': HC.public(), 'pagespeed': {'available': bool(fn), 'reason': reason}, 'live': CTX.settings().get('liveUrl', ''),
             'published': CTX.PUBLISHED.exists(), 'settings': conf() if CTX.can(login, 'health.manage') else {k: v for k, v in conf().items() if k != 'email'},
             'can': {p: CTX.can(login, p) for p in ('health.audit', 'health.fix', 'health.manage', 'publish')},
-            'categories': [{'id': c, 'label': l} for c, l in C.CATEGORIES], 'mail': CTX.mailer.status()['configured']}
+            'categories': [{'id': c, 'label': l} for c, l in C.CATEGORIES], 'mail': CTX.mailer.status()['configured'],
+            'seRanking': _se_ranking_connected()}
 
 
 def compare(a_id, b_id):
@@ -1219,6 +1249,8 @@ def post_settings(h, login):
             if b['schedule'] not in ('off', 'weekly', 'monthly'):
                 raise ValueError('Choose off, weekly or monthly')
             c['schedule'] = b['schedule']
+        if 'seRanking' in b:
+            c['seRanking'] = bool(b['seRanking'])
         if 'email' in b:
             e = b['email'] or {}
             rec = e.get('recipients', c['email']['recipients'])

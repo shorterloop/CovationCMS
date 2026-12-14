@@ -77,7 +77,7 @@ MAX_SKILLS = 8                  # the API attaches at most 8 skills to one reque
 # task: (skills attached, distilled guides used without skills)
 TASKS = {
     'design': (['ui-ux-pro-max', 'mobile-app-ui-design'], ['design']),
-    'health': (['seo', 'ui-ux-pro-max', 'mobile-app-ui-design'], []),       # the website audit: all three skills
+    'health': (['seo', 'ui-ux-pro-max', 'mobile-app-ui-design'], []),       # the website audit: these three, plus AUDIT_EXTRAS
     'fix': (['seo'], ['seo']),
     'seo': (['seo'], ['seo']),
     'schema': (['seo'], ['seo']),
@@ -108,10 +108,29 @@ TRIGGERS = {
     'seo-images': r'image|alt text|\balt\b|webp|avif|srcset|lazy|picture',
 }
 EXTRA_MAX = 2
+# A website audit reads the whole site, so it carries every skill that judges a page, up to the 8 a request may hold:
+# its own three (required), then these when installed (a missing one is left out, never a reason to stop an audit).
+AUDIT_EXTRAS = ['impeccable', 'design-taste-frontend', 'unslop', 'geo-optimizer', 'seo-content-audit']
+SKILL_ROLES = {'seo': 'search, content, structured data, images, sitemaps and answer engines (with its sub-skills in sub/)',
+               'ui-ux-pro-max': 'UI/UX', 'mobile-app-ui-design': 'how it works on a phone',
+               'impeccable': 'visual hierarchy, typography, colour, spacing and polish',
+               'design-taste-frontend': 'pages that look templated or AI-made', 'unslop': 'copy with AI writing patterns or filler',
+               'geo-optimizer': 'whether AI answers (ChatGPT, Perplexity, Gemini, AI Overviews) can cite the pages',
+               'seo-content-audit': 'E-E-A-T and how trustworthy and citable the content is'}
+
+
+def audit_skills():
+    """The skills of one audit request: the audit's own three, then every installed audit extra, at most MAX_SKILLS."""
+    core = list(TASKS['health'][0])
+    s = state()
+    have = {n for n, r in s['skills'].items() if r.get('status') in ('installed', 'external') and r.get('id')}
+    return (core + [n for n in AUDIT_EXTRAS if n in have and n not in core])[:MAX_SKILLS]
 
 
 def route(task, prompt=''):
     """The skills for one request: the task's own, plus at most EXTRA_MAX installed extras the request is about, best match first."""
+    if task == 'health':
+        return audit_skills()
     core = list((TASKS.get(task) or TASKS['write'])[0])
     pool = [n for n in EXTRAS.get(task, []) if n not in core]
     if not pool:

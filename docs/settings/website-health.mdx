@@ -16,6 +16,11 @@ icon: "heart-pulse"
 - **Findings.** Claude reads the evidence a few pages at a time and reports issues. Each finding has a category (UI/UX, mobile, SEO, performance, content, technical; security reported apart), a severity, the skill that raised it, the fix, the pages it covers and its evidence. A finding that cites nothing real is dropped and counted.
 - **Scores** come from the findings. A category with no evidence is "Not measured" and left out.
 - **The report** says which skills ran, how many facts Claude read, its findings, how many were dropped, and the cost.
+- **Skills.** Every audit attaches each skill that judges a website, up to 8: SEO, UI/UX Pro Max and Mobile app UI design always, plus Impeccable, Taste, Unslop, GEO optimizer and the E-E-A-T content audit when they are installed.
+
+## SE Ranking data
+
+Turn on **Also run the SE Ranking technical audit after each full audit** under **Website health → Notifications** to add live SE Ranking data. Each full audit then starts the Technical audit [SEO skill](/settings/seo-skills) for your domain, and the report links to its findings and fixes. It's off by default because every run uses SE Ranking credits. SE Ranking must be connected first.
 
 ## Fixes
 

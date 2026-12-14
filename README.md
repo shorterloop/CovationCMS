@@ -358,6 +358,8 @@ Admin › Grow › Website health (`features/health.py`, helpers `features/_heal
 - **Findings.** Claude reads the evidence, about five pages per request with one container kept for the whole audit (`features/_health_claude.py`), and reports the issues. Each finding has a category (UI/UX, mobile, SEO, performance, content, technical; security reported apart), a severity, the skill that raised it, the fix, the pages it covers and its evidence. Evidence is either a measured fact the crawl gave it, or a quote that is really on the page. A finding citing nothing real, or naming a skill that was not attached, is dropped and counted.
 - **Scores.** Scores come from the findings: each category starts from the weight of the evidence measured in it and loses each finding's severity weight. A category with no evidence is "Not measured" and left out.
 - **The report** says which skills ran and their versions, how many facts Claude read, its findings, how many were dropped, and the cost.
+- **Skills.** An audit attaches every skill that judges a website, up to the API's 8 (`audit_skills()` in `features/_ai_skills.py`): `seo`, UI/UX Pro Max and mobile app UI design always; Impeccable (visual polish), the taste skill (templated or AI-made pages), Unslop (AI writing in the copy), GEO optimizer (AI-answer citability) and `seo-content-audit` (E-E-A-T) when installed. The prompt tells Claude what each one judges.
+- **SE Ranking data** (off by default). With **Also run the SE Ranking technical audit** on (Website health › Notifications) and SE Ranking connected, each full audit also starts the `seo-technical-audit` SEO skill run for the site's domain. The report links to it. It uses SE Ranking credits each time.
 
 Fixes are proposed, reviewed (diffs, sandboxed previews, a second confirmation for high-risk changes), applied to the drafts with a saved version, published, re-checked by the next audit and can be undone per fix or per batch. Reports: history, comparison, PDF, email (once per audit). Notifications: the bell, and `features.health.notify(kind, title, body, link)` for any feature. Other features add tabs with `registerHealthTab({ id, label, view, order, perm })` from `admin/sections/health.js`. Permissions: `health.view`, `health.audit`, `health.fix`, `health.manage`. Scheduled audits (off, weekly, monthly) and email settings are under Website health › Notifications.
 
@@ -393,6 +395,36 @@ Admin › Grow › **SEO skills** (`features/seoskills.py`, screen `admin/sectio
 | Problems on this site's pages | `report_findings` |
 
 Limits per run: SE Ranking calls, pages fetched and minutes, set in Connections. Each run records its Claude cost and the SE Ranking credits used.
+
+**A Fix button on every run.** A finished run offers its next step, in the run and in the runs list:
+
+- **Fix N problems** starts the automatic fix of every open finding on a page (`?fix=all`). Each finding also has its own **Fix this**.
+- **Turn into fixes and drafts** (`features/_seo_act.py`, route `seoskills/act`) is for runs whose report is not about pages, such as keyword research, a content brief, a backlink gap or a plan. Claude reads the report and its files with the site's page list and files three kinds of work:
+  - changes to existing pages, as findings to fix like any other;
+  - new pages worth writing. **Write N drafts** (`seoskills/write`, permission `blog.write`) has Claude write each one as an unpublished blog post with its keyword and SEO fields. Up to 6 at a time. A post with a script, frame, handler or style is refused.
+  - work outside the site (outreach, listings, profiles), as a checklist kept with the run.
+- **Repeat this run** every week or month, with the same inputs (`features/_seo_track.py`, `seoskills/schedules`). A background loop starts the due runs. One that cannot start (two running, the rate limit) is tried again in 30 minutes. A repeat runs as the person who set it, and stops with a note when that person loses `seoskills.run`. **Repeating runs** in the runs list shows each one with **Stop repeating** (`seoskills/schedule`, `{stop: id}`). Tracking checks have their own schedule and cannot be repeated this way.
+- **Since the previous run.** Every finished run is compared with the previous finished run of the same skill and target: new problems, problems gone, still there.
+
+**Tracking** (SEO skills › Tracking, `admin/seoskills/tracking.js`) covers what Semrush and Ahrefs are paid for, with the owner's own SE Ranking key:
+
+- **What it tracks:** organic traffic, ranking keywords, top 3 and top 10, authority, backlinks and referring domains, and Search Console clicks when Google is connected. It also tracks the position, page, volume and difficulty of the top 100 keywords plus up to 100 tracked keywords, and the same headline numbers for up to 3 competitors.
+- **How it checks:** every week, every month or on demand, as a `seo-monitor` run. Claude, with the `seo-api` skill, fetches the numbers with SE Ranking's Data API and reports them with `report_metrics`. One check runs at a time. Each check keeps a headline row in `seoskills/track/history` and its full snapshot (keywords, competitors, links) in `seoskills/track/snap/<run>`; 104 are kept.
+- **What the screen shows:** trends, change since the last check of the same site and market, and keywords up, down, new and lost (lost only for tracked keywords). Keywords download as CSV.
+- **Needs a look:** alerts for a keyword leaving page one, visits from search or Search Console clicks down 20%, lost referring domains, lower authority, and a competitor up 20%. Each has its button and sends a notification.
+- **Sites linking to you:** new and lost referring domains since the last check. A lost one with authority 10 or more becomes a task in the check's report.
+- **Next steps from the screen:** **Improve the page** runs a page review for that keyword. **Plan a new page** writes a content brief for a keyword with no page. **See keywords they win** and **See links they have** run the keyword and backlink gaps against a competitor.
+- **When rankings drop:** a check files on-page fixes for pages that lost positions, and the screen shows **Fix N pages that dropped**.
+- **Search Console opportunities** (`gsc-opportunities`, no Claude, no credits): reads the last 28 days from Search Console and files findings for searches at positions 4 to 20, top-5 pages with a low click rate, two pages competing for one search, and pages whose clicks fell 30%. **Fix N problems** fixes them. A tracking check runs it too when Google is connected.
+
+**Rankings, keywords, AI search and client reports** (SEO skills › Rankings, Keywords, AI search and Reports):
+
+- **Rank tracker** (`features/_seo_ranks.py`, `seo-rank-tracker`, `admin/seoskills/rankings.js`): daily or weekly Google positions for the tracked keywords on desktop and mobile, in a country and optionally a city or region, with the SERP features on each page and which show the site. It uses SE Ranking's Project API on the owner's account: the first check finds or creates a project and adds the engines and keywords, so it starts only after the owner ticks the consent box. Reads use no API credits; each check is a Claude run. Settings in `seoskills/ranks`, one row per check in `seoskills/ranks/history` (400 kept), snapshots in `seoskills/ranks/snap/<run>` (60 kept). Alerts: left page one, lost a SERP feature, won one.
+- **Keyword explorer** (`features/_seo_explore.py`, `keyword-explorer`, `admin/seoskills/explore.js`): related, similar, question and long-tail ideas for a seed (up to 800) with volume, difficulty, CPC and intent, and the seed's top 10. Ideas can be tracked, planned as a brief, or filed as blog drafts on the run (`seoskills/explore/drafts`).
+- **AI search visibility** (`features/_seo_aivis.py`, `ai-visibility`, `admin/seoskills/ai.js`): share of voice per AI engine and against competitors, weekly or monthly, with the prompts and the gaps where a competitor is cited and the site is not. Gaps become blog drafts (`seoskills/ai/drafts`). Storage: `seoskills/ai`, `seoskills/ai/history` (104 kept), `seoskills/ai/snap/<run>`.
+- **Client reports** (`features/_seo_client.py`, `admin/seoskills/reports.js`; no Claude, no credits): a self-contained, branded HTML report of the last 7 or 30 days built from the stored checks and runs, as HTML or PDF (`seoskills/reports/view`), emailed with `mailer.py`, or shared by a token link at `/_seo/report?t=<token>`, served without sign-in with `noindex`, `no-store` and a strict CSP. Settings in `seoskills/client`, the list in `seoskills/reports`, each report in `seoskills/report/<id>` (24 kept). An optional monthly schedule makes and emails one.
+- **Permissions:** viewing and running need `seoskills.run`; the settings, adding tracked keywords, emailing reports and report links need `seoskills.manage`.
+- The rank tracker, AI search and monthly report schedules run from the tracking loop (`_seo_track.EXTRA_TICKS`).
 
 **Results.** Each run keeps:
 
@@ -448,7 +480,7 @@ Installing every skill costs nothing per request; each attached skill does.
 | Task | Always | Added when the request is about them |
 |---|---|---|
 | Designs, new sections, variations | UI/UX Pro Max, mobile app UI design | Impeccable, taste skill |
-| Audits | `seo`, UI/UX Pro Max, mobile app UI design | |
+| Audits | `seo`, UI/UX Pro Max, mobile app UI design, and every installed site-judging skill: Impeccable, taste skill, Unslop, GEO optimizer, `seo-content-audit` (8 at most) | |
 | Search text | `seo` | GEO optimizer, `seo-schema`, `seo-images` |
 | Schema | `seo`, `seo-schema` | |
 | Blog writing | `seo`, Unslop | GEO optimizer |

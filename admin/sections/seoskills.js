@@ -1,12 +1,20 @@
 // Grow › SEO skills (features/seoskills.py): the 32 SE Ranking SEO skills (MIT, github.com/seranking/seo-skills), run with Claude.
 //   /admin/seoskills               Skills: the catalogue by group, with a search; Run opens the form
-//   /admin/seoskills/runs          Runs: every run with its status, findings and cost
-//   /admin/seoskills/run?id=<id>   One run: live progress; then the report, findings (fix automatically or by hand), files, exports
+//   /admin/seoskills/tracking      Tracking: traffic, keywords and positions, backlinks and competitors over time (admin/seoskills/tracking.js)
+//   /admin/seoskills/rankings      Rankings: daily positions on desktop and mobile, by country or city, with SERP features (rankings.js)
+//   /admin/seoskills/keywords      Keywords: a keyword explorer; ?id= opens one search (explore.js)
+//   /admin/seoskills/ai            AI search: share of voice in AI engines over time, and the prompts to win (ai.js)
+//   /admin/seoskills/reports       Reports: branded client reports, emailed monthly or shared by a private link (reports.js)
+//   /admin/seoskills/runs          Runs: every run with its status, findings and cost, and a Fix button
+//   /admin/seoskills/run?id=<id>   One run: live progress; then the report, findings (fix automatically or by hand), drafts and tasks
+//                                  (admin/seoskills/actions.js), files, exports, repeat weekly or monthly, what changed since the last run
+//                                  ?fix=all starts the automatic fix of every open problem; ?act=1 turns the report into fixes
 //   /admin/seoskills/connections   SE Ranking key, Claude, Google, Planable, and the limits of a run
 import { api, esc, h, go, where, toast, fail, ago, when, modal, confirmBox, copyText, size } from '../common.js';
 
 const BASE = '/admin/seoskills';
-const TABS = [['', 'Skills'], ['runs', 'Runs'], ['connections', 'Connections']];
+const TABS = [['', 'Skills'], ['tracking', 'Tracking'], ['rankings', 'Rankings'], ['keywords', 'Keywords'], ['ai', 'AI search'], ['reports', 'Reports'], ['runs', 'Runs'], ['connections', 'Connections']];
+const REPEAT = [['off', 'Does not repeat'], ['weekly', 'Every week'], ['monthly', 'Every month']];
 const NEED = { seranking: 'SE Ranking', google: 'Google', planable: 'Drafts posts' };
 const SEV = { critical: 'badge-danger', high: 'badge-danger', medium: 'badge-warn', low: '' };
 const STATUS = { running: ['Running', 'badge-brand'], done: ['Done', 'badge-ok'], failed: ['Failed', 'badge-danger'], cancelled: ['Stopped', ''] };
@@ -26,6 +34,12 @@ async function view(main, ctx) {
     `<a class="tab${id === sub ? ' on' : ''}" href="${BASE}${id ? '/' + id : ''}"${id === sub ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav>`);
   const body = h('<div class="sk"><p class="hint" role="status">Loading…</p></div>');
   main.append(nav, body);
+  const again = () => { main.innerHTML = ''; view(main, ctx); };
+  if (sub === 'tracking') return (await import('../seoskills/tracking.js')).trackingTab(body, ctx, again);
+  if (sub === 'rankings') return (await import('../seoskills/rankings.js')).rankingsTab(body, ctx, again);
+  if (sub === 'keywords') return (await import('../seoskills/explore.js')).exploreTab(body, ctx, again);
+  if (sub === 'ai') return (await import('../seoskills/ai.js')).aiTab(body, ctx, again);
+  if (sub === 'reports') return (await import('../seoskills/reports.js')).reportsTab(body, ctx, again);
   let data;
   try { data = await api('seoskills'); }
   catch (e) { body.innerHTML = `<div class="card sk-state"><strong>SEO skills did not load</strong><p class="hint">${esc(e.message)}</p></div>`; return; }
@@ -139,9 +153,9 @@ function runsTab(body, data, redraw) {
   const tb = table.querySelector('tbody');
   for (const r of data.runs) {
     const tr = h(`<tr><td><a href="${BASE}/run?id=${esc(r.id)}">${esc(r.title)}</a></td><td class="sk-target">${esc(r.target || '')}</td>
-      <td>${badge(STATUS[r.status] || [r.status, ''])}</td><td>${r.findings ? `${r.open} open of ${r.findings}` : '<span class="hint">None</span>'}</td>
+      <td>${badge(STATUS[r.status] || [r.status, ''])}${repeats(r, data) ? ` <span class="badge" title="Repeats ${esc(repeats(r, data))}">${esc(repeats(r, data))}</span>` : ''}</td><td>${r.findings ? `${plural(r.open, 'open problem')}${r.fixable ? `<span class="hint"> · ${r.fixable} Claude can fix</span>` : ''}` : '<span class="hint">None</span>'}</td>
       <td class="sk-num">${esc(money(r.cost))}${r.units ? `<span class="hint"> · ${esc(r.units)} credits</span>` : ''}</td><td title="${esc(when(r.time))}">${esc(ago(r.time))}</td>
-      <td class="sk-row-actions">${r.status === 'running' ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-del>Delete</button>'}</td></tr>`);
+      <td class="sk-row-actions">${rowActions(r, data)}${r.status === 'running' ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-del>Delete</button>'}</td></tr>`);
     const del = tr.querySelector('[data-del]');
     if (del) del.onclick = async () => {
       if (!await confirmBox('Delete this run?', `The report, files and findings of ${esc(r.title)} are deleted. Fixes already applied stay.`, { ok: 'Delete', danger: true })) return;
@@ -150,6 +164,31 @@ function runsTab(body, data, redraw) {
     tb.append(tr);
   }
   body.append(table);
+  const sch = data.schedules || [];
+  if (sch.length) {
+    const card = h(`<section class="card"><div class="card__head"><div><h2>Repeating runs</h2><p class="hint">Each repeat uses Claude and SE Ranking credits.</p></div></div><ul class="card__body sk-tasks">
+      ${sch.map(x => `<li class="sk-task"><span><strong>${esc(x.title)}</strong><span class="hint">${esc(x.target || '')} · ${x.every === 'weekly' ? 'every week' : 'every month'} · next ${esc(when(x.next))} · set by ${esc(x.by)}${x.error ? ` · <span class="sk-delta--down">${esc(x.error)}</span>` : ''}</span></span>
+        <span class="sk-task__end">${data.can.run ? `<button class="btn btn-sm" type="button" data-stop="${esc(x.id)}">Stop repeating</button>` : ''}</span></li>`).join('')}</ul></section>`);
+    card.querySelectorAll('[data-stop]').forEach(b => b.onclick = async () => {
+      try { await api('seoskills/schedule', { method: 'POST', json: { stop: b.dataset.stop } }); toast('It will not repeat.', 'ok'); redraw(); } catch (e) { fail(e); }
+    });
+    body.append(card);
+  }
+}
+
+function repeats(r, data) {
+  const s = (data.schedules || []).find(x => x.skill === r.skill && (x.target || '') === (r.target || ''));
+  return s ? (s.every === 'weekly' ? 'Weekly' : 'Monthly') : '';
+}
+
+function rowActions(r, data) {
+  if (r.status !== 'done') return '';
+  const link = (q, label, primary) => `<a class="btn btn-sm${primary ? ' btn-primary' : ''}" href="${BASE}/run?id=${esc(r.id)}&${q}">${esc(label)}</a>`;
+  if (r.fixable && data.can.fix) return link('tab=findings&fix=all', `Fix ${plural(r.fixable, 'problem')}`, true);
+  if (r.drafts) return link('tab=actions', `Write ${plural(r.drafts, 'draft')}`, true);
+  if (!r.acted && data.can.run) return link('act=1', 'Turn into fixes', false);
+  if (r.tasks) return link('tab=actions', plural(r.tasks, 'task') + ' to do', false);
+  return '';
 }
 
 // ---------------------------------------------------------------- one run
@@ -187,17 +226,35 @@ function progress(box, run) {
   box.append(card);
 }
 
+function compareHtml(run) {
+  const c = run.compare;
+  if (!c) return '';
+  const list = (rows, cls) => rows.length ? `<ul class="sk-diff ${cls}">${rows.slice(0, 8).map(f => `<li>${esc(f.title)}${f.page ? ` <span class="hint">${esc(f.page)}</span>` : ''}</li>`).join('')}${rows.length > 8 ? `<li class="hint">and ${rows.length - 8} more</li>` : ''}</ul>` : '';
+  return `<details class="sk-compare"${c.new.length || c.gone.length ? ' open' : ''}><summary>Since the previous run (${esc(when(c.time))}): <strong>${plural(c.new.length, 'new problem')}</strong>, <strong>${c.gone.length} gone</strong>, ${c.same} still there</summary>
+    <div class="sk-compare__cols">${c.new.length ? `<div><h3>New</h3>${list(c.new, 'sk-diff--new')}</div>` : ''}${c.gone.length ? `<div><h3>Gone</h3>${list(c.gone, 'sk-diff--gone')}</div>` : ''}</div>
+    <a class="btn btn-ghost btn-sm" href="${BASE}/run?id=${esc(c.run)}">Open the previous run</a></details>`;
+}
+
 function finished(box, run, data, ctx, reload) {
   box.innerHTML = '';
+  const can = data ? data.can : { run: true, fix: false };
+  const fixable = run.findings.filter(f => f.page && f.status === 'open');
   const facts = [run.finished ? `Finished ${esc(ago(run.finished))}` : '', run.cost != null ? `Claude ${esc(money(run.cost))}` : '',
     run.units ? `${esc(run.units)} SE Ranking credits` : '', run.seCalls ? plural(run.seCalls, 'data call') : '', run.by ? `by ${esc(run.by)}` : ''].filter(Boolean);
   const head = h(`<section class="card sk-head"><div class="card__head"><div><h2>${esc(run.title)}</h2>
     <p class="hint">${esc(run.target || '')}${facts.length ? ' · ' + facts.join(' · ') : ''}</p></div>${badge(STATUS[run.status] || [run.status, ''])}</div>
     <div class="card__body">${run.error ? `<div class="notice notice-warn">${esc(run.error)}</div>` : ''}${run.summary ? `<p class="sk-summary">${esc(run.summary)}</p>` : ''}
-    <div class="sk-actions">${run.files.length ? `<a class="btn btn-sm btn-primary" href="${exportUrl(run.id, 'zip')}" download>Download everything (ZIP)</a>
+    ${run.status === 'done' ? `<div class="sk-next"><div class="sk-next__go">${fixable.length && can.fix ? `<button class="btn btn-primary" type="button" data-fixall>Fix ${plural(fixable.length, 'problem')}</button>` : ''}
+      ${can.run ? `<button class="btn${fixable.length && can.fix ? '' : ' btn-primary'}" type="button" data-act>${run.acted ? 'Look for more fixes' : 'Turn into fixes and drafts'}</button>` : ''}
+      ${(run.drafts || []).some(d => ['proposed', 'failed'].includes(d.status)) ? `<a class="btn" href="?id=${esc(run.id)}&tab=actions">Write ${plural(run.drafts.filter(d => ['proposed', 'failed'].includes(d.status)).length, 'draft')}</a>` : ''}</div>
+      <p class="hint">${fixable.length ? 'Fix writes exact edits to the draft pages for you to review, apply and publish.' : 'Turn into fixes reads the report and files every change to your pages, every new page worth writing and every task outside the site.'}</p>
+      <div class="field sk-repeat"><label for="sk-repeat">Repeat this run</label><select class="input" id="sk-repeat" data-repeat${can.run ? '' : ' disabled'}>${REPEAT.map(([v, l]) => `<option value="${v}"${(run.repeat || {}).every === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      ${run.repeat && run.repeat.next ? `<span class="hint">Next ${esc(when(run.repeat.next))}${run.repeat.error ? ` · last try did not start: ${esc(run.repeat.error)}` : ''}</span>` : ''}</div></div>` : ''}
+    <div class="sk-actions">${run.files.length ? `<a class="btn btn-sm" href="${exportUrl(run.id, 'zip')}" download>Download everything (ZIP)</a>
       <a class="btn btn-sm" href="${exportUrl(run.id, 'pdf', 1)}" target="_blank" rel="noopener">PDF</a><a class="btn btn-sm" href="${exportUrl(run.id, 'html')}" download>HTML</a>
       <a class="btn btn-sm" href="${exportUrl(run.id, 'md')}" download>Markdown</a>` : ''}${run.findings.length ? `<a class="btn btn-sm" href="${exportUrl(run.id, 'csv')}" download>Findings (CSV)</a>` : ''}
-      <button class="btn btn-sm" type="button" data-again>Run again</button><button class="btn btn-ghost btn-sm" type="button" data-del>Delete</button></div></div></section>`);
+      <button class="btn btn-sm" type="button" data-again>Run again</button><button class="btn btn-ghost btn-sm" type="button" data-del>Delete</button></div>
+    ${compareHtml(run)}</div></section>`);
   head.querySelector('[data-again]').onclick = () => {
     const s = data && data.skills.find(x => x.id === run.skill);
     if (s) runForm(s, data, run.inputs || {}); else go(BASE);
@@ -206,11 +263,25 @@ function finished(box, run, data, ctx, reload) {
     if (!await confirmBox('Delete this run?', 'The report, files and findings are deleted. Fixes already applied stay.', { ok: 'Delete', danger: true })) return;
     try { await api('seoskills/delete', { method: 'POST', json: { id: run.id } }); go(BASE + '/runs'); } catch (e) { fail(e); }
   };
+  const actBtn = head.querySelector('[data-act]');
+  if (actBtn) actBtn.onclick = async () => {
+    actBtn.disabled = true; actBtn.textContent = 'Claude is reading the report…';
+    const r = await (await import('../seoskills/actions.js')).actOn(run);
+    if (r) { toast(`Found ${plural(r.findings, 'fix')}, ${plural(r.drafts, 'draft')} and ${plural(r.tasks, 'task')}.`, 'ok'); go(`${BASE}/run?id=${run.id}&tab=${r.findings ? 'findings' : 'actions'}`); }
+    else { actBtn.disabled = false; actBtn.textContent = 'Turn into fixes and drafts'; }
+  };
+  const rep = head.querySelector('[data-repeat]');
+  if (rep) rep.onchange = async () => {
+    try { const r = await api('seoskills/schedule', { method: 'POST', json: { run: run.id, every: rep.value } }); run.repeat = r.repeat; toast(rep.value === 'off' ? 'It will not repeat.' : `It repeats ${rep.value === 'weekly' ? 'every week' : 'every month'}, with the same inputs. Each run uses credits.`, 'ok'); }
+    catch (e) { fail(e); }
+  };
   box.append(head);
 
   const open = run.findings.filter(f => f.status === 'open').length;
-  const tabs = [['report', 'Report'], ['findings', `Findings${run.findings.length ? ` (${open} open)` : ''}`], ['files', `Files (${run.files.length})`], ['log', 'Log']];
-  const want = new URLSearchParams(location.search).get('tab') || (run.findings.length && !run.mainHtml ? 'findings' : 'report');
+  const acts = (run.drafts || []).length + (run.tasks || []).length;
+  const tabs = [['report', 'Report'], ['findings', `Findings${run.findings.length ? ` (${open} open)` : ''}`], ...(acts ? [['actions', `Drafts and tasks (${acts})`]] : []), ['files', `Files (${run.files.length})`], ['log', 'Log']];
+  const params = new URLSearchParams(location.search);
+  const want = params.get('fix') === 'all' ? 'findings' : params.get('tab') || (run.findings.length && !run.mainHtml ? 'findings' : 'report');
   const nav = h(`<div class="tabs sk-tabs" role="tablist">${tabs.map(([k, l]) => `<button class="tab" type="button" role="tab" data-t="${k}">${esc(l)}</button>`).join('')}</div>`);
   const pane = h('<div class="sk-pane"></div>');
   box.append(nav, pane);
@@ -221,11 +292,20 @@ function finished(box, run, data, ctx, reload) {
     if (k === 'report') pane.append(run.mainHtml ? h(`<article class="card"><div class="card__body sk-doc">${run.mainHtml}</div></article>`)
       : h('<div class="card sk-state"><strong>No report</strong><p class="hint">This run saved no report.</p></div>'));
     if (k === 'findings') findingsPane(pane, run, data, ctx, reload);
+    if (k === 'actions') import('../seoskills/actions.js').then(m => m.actionsPane(pane, run, ctx, reload));
     if (k === 'files') filesPane(pane, run);
     if (k === 'log') pane.append(h(`<div class="card"><div class="card__body"><pre class="sk-log">${esc((run.log || []).join('\n') || 'Nothing logged.')}</pre></div></div>`));
   };
   nav.querySelectorAll('[data-t]').forEach(b => b.onclick = () => show(b.dataset.t));
   show(tabs.some(t => t[0] === want) ? want : 'report');
+  const fixAll = () => { show('findings'); const box = pane.querySelector('[data-plan]'); if (box) autoFix(box, run, fixable.map(f => f.id), ctx, data, reload); };
+  const fa = head.querySelector('[data-fixall]');
+  if (fa) fa.onclick = fixAll;
+  const wantFix = params.get('fix') === 'all' && fixable.length && can.fix, wantAct = params.get('act') === '1' && actBtn;
+  if (params.has('fix') || params.has('act')) {                 // from the runs list: once, then the address forgets it
+    const q = new URLSearchParams(location.search); q.delete('fix'); q.delete('act'); history.replaceState(null, '', location.pathname + '?' + q);
+  }
+  if (wantFix) fixAll(); else if (wantAct) actBtn.click();
 }
 
 // The run's own HTML is made on the server from Markdown with every tag escaped (features/_markdown.py), so it is safe to insert.
@@ -250,7 +330,7 @@ function filesPane(pane, run) {
 function findingsPane(pane, run, data, ctx, reload) {
   const can = data ? data.can : { run: true, fix: false };
   if (!run.findings.length) {
-    pane.append(h(`<div class="card sk-state"><strong>No findings on your pages</strong><p class="hint">This skill reports on data and other sites, or found nothing to fix on yours. The report and files have the details.</p></div>`));
+    pane.append(h(`<div class="card sk-state"><strong>No findings on your pages yet</strong><p class="hint">This skill reports on data and other sites. Turn into fixes and drafts (above) reads the report and files every change to your pages, every page worth writing and every task outside the site.</p></div>`));
     return;
   }
   const fixable = run.findings.filter(f => f.page && ['open', 'planned'].includes(f.status));
@@ -295,7 +375,7 @@ function findingRow(f, run, can, picked, sync, top, ctx, reload) {
     ${f.problem ? `<p>${esc(f.problem)}</p>` : ''}${f.fix ? `<p><strong>Fix:</strong> ${esc(f.fix)}</p>` : ''}
     ${f.evidence ? `<details><summary>Evidence</summary><pre class="sk-log">${esc(f.evidence)}</pre></details>` : ''}
     <div class="sk-manual" data-manual></div>
-    <div class="sk-actions">${can.run ? '<button class="btn btn-sm" type="button" data-how>How to fix by hand</button>' : ''}
+    <div class="sk-actions">${auto && f.status === 'open' ? '<button class="btn btn-primary btn-sm" type="button" data-fixone>Fix this</button>' : ''}${can.run ? `<button class="btn btn-sm${!(auto && f.status === 'open') && f.status === 'open' && !f.manual ? ' btn-primary' : ''}" type="button" data-how>${f.page ? 'How to fix by hand' : 'Show me the fix'}</button>` : ''}
       ${f.editor ? `<a class="btn btn-sm" href="${esc(f.editor)}">Open in the editor</a>` : ''}
       ${f.status === 'planned' && f.plan ? '<button class="btn btn-sm" type="button" data-plan>Review the fix</button>' : ''}
       ${f.status === 'open' || f.status === 'planned' ? '<button class="btn btn-ghost btn-sm" type="button" data-s="fixed">Mark fixed</button><button class="btn btn-ghost btn-sm" type="button" data-s="ignored">Ignore</button>'
@@ -307,8 +387,10 @@ function findingRow(f, run, can, picked, sync, top, ctx, reload) {
   if (how) how.onclick = async () => {
     how.disabled = true; how.textContent = 'Asking Claude…';
     try { manual(row.querySelector('[data-manual]'), await api('seoskills/suggest', { method: 'POST', json: { run: run.id, finding: f.id } })); how.remove(); }
-    catch (e) { fail(e); how.disabled = false; how.textContent = 'How to fix by hand'; }
+    catch (e) { fail(e); how.disabled = false; how.textContent = f.page ? 'How to fix by hand' : 'Show me the fix'; }
   };
+  const one = row.querySelector('[data-fixone]');
+  if (one) one.onclick = () => { one.disabled = true; autoFix(top.querySelector('[data-plan]'), run, [f.id], ctx, null, reload); top.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const plan = row.querySelector('[data-plan]');
   if (plan) plan.onclick = () => { openPlan(top.querySelector('[data-plan]'), f.plan, ctx, null, reload); top.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   row.querySelectorAll('[data-s]').forEach(b => b.onclick = async () => {
