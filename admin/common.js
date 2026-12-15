@@ -1,6 +1,10 @@
 // Helpers shared by the admin and the page editor.
 import "./select.js";                       // every <select> in the admin gets the professional select box
 
+// Times without a zone are the server's own clock; every answer says how far that is from UTC.
+let serverZone = '';
+export const moment = iso => new Date(/T\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(iso) ? iso + serverZone : iso);
+
 export async function api(path, { method = 'GET', json, body, headers = {} } = {}) {
   const opts = { method, headers: { ...headers }, credentials: 'same-origin' };
   if (method !== 'GET') opts.headers['X-CMS'] = '1';
@@ -11,6 +15,7 @@ export async function api(path, { method = 'GET', json, body, headers = {} } = {
     opts.body = body;
   }
   const res = await fetch('/admin/api/' + path, opts);
+  serverZone = res.headers.get('X-CMS-Zone') || serverZone;
   const type = res.headers.get('Content-Type') || '';
   const data = type.includes('json') ? await res.json() : await res.text();
   if (res.status === 401 && !path.startsWith('login') && !location.pathname.match(/^\/admin\/?$/)) {
@@ -81,7 +86,7 @@ export function size(n) {
 
 export function ago(iso) {
   if (!iso) return '';
-  const t = new Date(iso), s = (Date.now() - t) / 1000;
+  const t = moment(iso), s = (Date.now() - t) / 1000;
   if (s < 60) return 'just now';
   if (s < 3600) return Math.round(s / 60) + ' min ago';
   if (s < 86400) return Math.round(s / 3600) + ' h ago';
@@ -90,7 +95,7 @@ export function ago(iso) {
 }
 
 export function when(iso) {
-  return iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  return iso ? moment(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 }
 
 export const slugify = s => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');

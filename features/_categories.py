@@ -24,7 +24,7 @@ MIGRATED = 'blog/categories-migrated'
 DEFAULT = {'slug': 'uncategorised', 'name': 'Uncategorised'}
 # A resource's type becomes its category the first time (guide -> Guides), so older resources land somewhere sensible.
 TYPE_CATS = {'guide': 'Guides', 'ebook': 'E-books', 'template': 'Templates', 'webinar': 'Webinars', 'report': 'Reports',
-             'checklist': 'Checklists', 'case-study': 'Case studies', 'video': 'Videos', 'tool': 'Tools'}
+             'checklist': 'Checklists', 'case-study': 'Case studies', 'video': 'Videos', 'tool': 'Tools', 'whitepaper': 'White papers'}
 FIELDS = ('name', 'slug', 'description', 'cover', 'coverAlt', 'seoTitle', 'seoDescription', 'noindex')
 RESERVED = {'page', 'feed', 'feed.xml', 'feed.json', 'search', 'category', 'tag', 'author', 'type'}
 

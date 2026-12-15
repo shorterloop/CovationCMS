@@ -776,8 +776,10 @@ def conversions(dim, a, b, env, limit=None):
     lo, hi = iso(a), iso(b)
     key, per = CONV_DIMS[dim]
     sel = [x for x in STATE['leads'][1] if lo <= x[0] <= hi]
-    known = [x[3] for x in sel if x[3] and (not env or x[3].get('env') == env)]
-    unknown = sum(1 for x in sel if not x[3]) if not env else 0
+    # a lead known only from what the browser sent with the form ('partial') has no first page and no environment
+    has = lambda f: bool(f) and not (f.get('partial') and dim == 'entry')
+    known = [x[3] for x in sel if has(x[3]) and (not env or x[3].get('env') == env)]
+    unknown = sum(1 for x in sel if not has(x[3])) if not env else 0
     n = collections.Counter(str(f.get(key) or '') for f in known)
     base = {r['v']: r for r in breakdown(dim, a, b, env, [], None)}
     rows = []

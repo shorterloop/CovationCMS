@@ -56,6 +56,8 @@ function init(box) {
     var data = new URLSearchParams(new FormData(form));
     data.set('_js', '1');
     data.set('_p', location.pathname);
+    data.set('_q', location.search.slice(0, 500));
+    data.set('_r', document.referrer.slice(0, 500));
     fetch(form.dataset.endpoint || form.action, { method: 'POST', body: data, headers: { Accept: 'application/json' }, credentials: 'omit' })
       .then(function (r) { return r.json().catch(function () { return { ok: false, message: 'The form could not be sent. Please try again.' }; }); })
       .then(function (res) {

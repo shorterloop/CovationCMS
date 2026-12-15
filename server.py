@@ -1405,10 +1405,10 @@ def generated_files(src, env=PROD, sitemap=True):
     if env == PROD and s.get('customDomain'):
         out['CNAME'] = s['customDomain'] + '\n'       # GitHub Pages, Surge and others read the domain from this file
     if sitemap and env == PROD and url and not noindex(env):
-        rows = []
+        rows, unlisted = [], features.unlisted(sys.modules[__name__])
         for p in walk(src, PAGE_EXT):
             t = read(p)
-            if re.search(r'<meta[^>]+name=["\']robots["\'][^>]*noindex', t, re.I) or p.name == '404.html' \
+            if rel_of(p, src) in unlisted or re.search(r'<meta[^>]+name=["\']robots["\'][^>]*noindex', t, re.I) or p.name == '404.html' \
                     or shadowed_by_app(rel_of(p, src)):
                 continue
             rows.append(f'  <url><loc>{url}{page_url(rel_of(p, src))}</loc>'
@@ -2332,7 +2332,8 @@ class Handler(SimpleHTTPRequestHandler):
         return list(headers) + [(k, v) for k, v in APP_HEADERS if k.lower() not in have]
 
     def json(self, data, status=200, headers=()):
-        self.send(json.dumps(apppath.data(data), ensure_ascii=False), 'application/json; charset=utf-8', status, headers)
+        zone = datetime.datetime.now().astimezone().isoformat()[-6:]      # stamp() has no zone: the admin adds this one
+        self.send(json.dumps(apppath.data(data), ensure_ascii=False), 'application/json; charset=utf-8', status, [*headers, ('X-CMS-Zone', zone)])
 
     def fail(self, message, status=400):
         self.json({'error': message}, status)

@@ -21,6 +21,7 @@ import traceback
 from features import _urls_build as bld
 from features import _urls_check as chk
 from features import _urls_core as core
+from features import _theme_posts as theme_posts
 
 CTX = None
 
@@ -237,6 +238,7 @@ def change(r, to, login, update_links=True, note=''):
                                  'live': old in (r.get('liveKeys') or []), 'how': note or 'address changed'})
             from features import seo                      # its Search & AI record goes along
             seo.record_moved(r['file'], p['dest'])
+            theme_posts.moved(r['file'], p['dest'])           # and the post it is the page of
             r.update(file=p['dest'], key=new, path=p['toPath'], since=t, changed=t)
             core.save(core.REG, reg)
             CTX.store.log('renamed', 'file:' + p['dest'], f'Moved {old} to {new}')
@@ -327,6 +329,7 @@ def remove_page(r, login, replacement=''):
             rule = add_rule(rd, reg, {'from': r['key'], 'to': replacement, 'code': 301}, login, allow_page=r['id'])
         with CTX.lock:
             CTX.keep_version(p, login, 'deleted')
+            theme_posts.page_deleted(r['file'])               # its post or resource in the CMS goes too
             CTX.to_trash(p, 'pages')
         trash = sorted((CTX.DATA / 'trash' / 'pages').glob('*__' + r['file'].replace('/', '__')))
         r.update(present=False, deletedAt=core.now(), deletedBy=login, trash=trash[-1].name if trash else '', changed=core.now())

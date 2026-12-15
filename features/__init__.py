@@ -195,6 +195,17 @@ def build(folder, env, ctx):
                 sys.stderr.write(f'finish_build failed:\n{traceback.format_exc()}\n')
 
 
+def unlisted(ctx):
+    """Pages a feature keeps out of search results, and so out of sitemap.xml."""
+    out = set()
+    for fn in _each('unlisted'):
+        try:
+            out |= set(fn(ctx))
+        except Exception:
+            sys.stderr.write(f'unlisted() failed:\n{traceback.format_exc()}\n')
+    return out
+
+
 def generated(src, env, ctx):
     out = {}
     for fn in _each('generated'):

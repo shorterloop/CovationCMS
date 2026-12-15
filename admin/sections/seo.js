@@ -1,8 +1,8 @@
 // Search & AI: site checks, structured data, how AI assistants read the site (llms.txt, crawlers, answers),
 // IndexNow, and speed (build optimisations and PageSpeed Insights).
-import { api, esc, h, toast, fail, modal, copyText, ago, when, pageAddress } from '../common.js';
+import { api, esc, h, toast, fail, modal, confirmBox, copyText, ago, when, pageAddress } from '../common.js';
 import { pickMedia } from '../media.js';
-import { pagesTab, siteCard } from '../seo-optimize.js';
+import { pagesTab, siteCard, openPageForm } from '../seo-optimize.js';
 
 const TABS = [['sitewide', 'Site-wide'], ['pages', 'Pages'], ['checks', 'Checks'], ['ai', 'AI answers'], ['speed', 'Speed'], ['indexnow', 'IndexNow']];
 const SEV = { error: 'Problem', warn: 'Warning', info: 'Tip' };
@@ -165,37 +165,151 @@ async function view(main, ctx) {
     }
   }
 
-  // ---- checks across the site
+  // ---- checks across the site: every problem has a button that puts it right, or says who can
   async function checks() {
     body.append(h('<p class="hint seo-loading">Reading every page…</p>'));
     const r = await api('seo/checks');
     body.innerHTML = '';
-    const avg = r.pages.length ? Math.round(r.pages.reduce((s, p) => s + p.answer.score, 0) / r.pages.length) : 0;
-    body.append(h(`<div class="stats">
-      <div class="card stat"><div class="stat__num">${r.pages.length}</div><div class="stat__label">Pages checked</div></div>
-      <div class="card stat"><div class="stat__num seo-num--bad">${r.counts.error}</div><div class="stat__label">Problems</div></div>
-      <div class="card stat"><div class="stat__num seo-num--warn">${r.counts.warn}</div><div class="stat__label">Warnings</div></div>
-      <div class="card stat"><div class="stat__num">${avg}</div><div class="stat__label">Average answer readiness</div></div></div>`));
-    const filter = h(`<div class="row seo-filter"><label class="check"><input type="checkbox" data-tips> Show tips</label>
+    const kb = n => `${Math.round(n / 1024)} KB`;
+    const stats = h('<div class="stats"></div>');
+    const drawStats = () => {
+      const n = s => r.pages.reduce((t, p) => t + p.issues.filter(i => i.severity === s).length, 0);
+      const avg = r.pages.length ? Math.round(r.pages.reduce((s, p) => s + p.answer.score, 0) / r.pages.length) : 0;
+      stats.innerHTML = `<div class="card stat"><div class="stat__num">${r.pages.length}</div><div class="stat__label">Pages checked</div></div>
+      <div class="card stat"><div class="stat__num seo-num--bad">${n('error')}</div><div class="stat__label">Problems</div></div>
+      <div class="card stat"><div class="stat__num seo-num--warn">${n('warn')}</div><div class="stat__label">Warnings</div></div>
+      <div class="card stat"><div class="stat__num">${avg}</div><div class="stat__label">Average answer readiness</div></div>`;
+    };
+    drawStats();
+    body.append(stats);
+    const pictures = () => [...new Map(r.pages.flatMap(p => p.issues.filter(i => (i.act || {}).kind === 'picture' && i.severity !== 'info').map(i => [i.target, i]))).keys()];
+    const words = () => r.pages.some(p => p.issues.some(i => (i.act || {}).kind === 'ai'));
+    const total = r.auto + pictures().length;
+    const filter = h(`<div class="row seo-filter">${total ? `<button class="btn btn-primary" data-all>Fix ${total} automatically</button>` : ''}<label class="check"><input type="checkbox" data-tips> Show tips</label>
       <input class="input grow" type="search" placeholder="Filter pages" aria-label="Filter pages"><button class="btn btn-sm" data-again>Check again</button></div>`);
     body.append(filter);
+    const jobBox = h('<div class="opt-job" hidden></div>');
+    body.append(jobBox);
     const list = h('<div></div>');
     body.append(list);
+
+    const progress = (title, pct, text) => { jobBox.hidden = false; jobBox.innerHTML = `<div class="pcl"><div class="pcl__top"><strong>${esc(title)}</strong><span class="pcl__pct">${pct}%</span></div><div class="pcl__bar"><span style="width:${pct}%"></span></div><p class="hint pcl__now">${esc(text)}</p></div>`; };
+    const put = page => { const at = r.pages.findIndex(p => p.path === page.path); if (at >= 0) { r.pages[at] = page; draw(); drawStats(); } };
+    const post = async (p, i, extra) => {
+      const res = await api('seo/checks/fix', { method: 'POST', json: { path: p.path, id: i.id, ...extra } });
+      return res;
+    };
+    const done = (p, i, res) => {
+      toast(`Fixed. ${res.did}${res.cost ? ` · about $${res.cost.toFixed(4)}` : ''}. Publish to put it on the site.`, 'ok');
+      if (res.page) put(res.page); else { p.issues = p.issues.filter(x => x !== i); draw(); drawStats(); }
+    };
+    const lighter = async target => {
+      const { lighten } = await import('../media/convert.js');
+      const x = await lighten(target);
+      r.pages.forEach(p => { p.issues = p.issues.filter(i => i.target !== target || i.code !== 'img-heavy'); });
+      return x;
+    };
+
+    // a broken link: where should it go?
+    const askLink = async (p, i) => {
+      const d = await api('seo/checks/link?target=' + encodeURIComponent(i.target)).catch(fail);
+      if (!d) return;
+      const guess = d.best[0] && d.best[0].score >= 0.6 ? d.best[0].url : '';
+      const f = h(`<div><p>The link goes to <span class="mono">/${esc(i.target)}</span>, which is not on the site.</p>
+        <div class="field"><label for="lk-to">Send it to</label><input class="input mono" id="lk-to" list="lk-pages" value="${esc(guess)}" placeholder="/pricing/ or https://…"><datalist id="lk-pages">${d.best.map(b => `<option value="${esc(b.url)}">`).join('')}</datalist>
+          ${guess ? '<span class="hint">The page with the closest address.</span>' : ''}</div>
+        ${d.pages > 1 ? `<label class="check"><input type="checkbox" data-every checked> On all ${d.pages} pages that have this link</label>` : ''}</div>`);
+      const go = to => async () => { done(p, i, await post(p, i, { to, everywhere: !!(f.querySelector('[data-every]') || {}).checked })); if (d.pages > 1) show('checks'); };
+      modal({ title: 'Fix a broken link', body: f, actions: [{ label: 'Take the link out', onClick: go('') },
+        { label: 'Change the link', kind: 'primary', onClick: () => { const to = f.querySelector('#lk-to').value.trim(); if (!to) throw new Error('Choose where the link goes.'); return go(to)(); } }] });
+    };
+    // nothing links to the page: give it a link, or keep it out of search
+    const askOrphan = (p, i) => {
+      const f = h(`<div><p>Nothing on the site leads to <span class="mono">${esc(p.url)}</span>. If people should find it, add a link. If it is only for people who get its address, hide it from search.</p>
+        <div class="field"><label for="or-l">Words of the link in the footer</label><input class="input" id="or-l" maxlength="60" value="${esc((p.title || '').split(' | ')[0])}"></div></div>`);
+      modal({ title: 'No page links here', body: f, actions: [{ label: 'Hide it from search', onClick: async () => done(p, i, await post(p, i, { how: 'hide' })) },
+        { label: 'Link to it in the footer', kind: 'primary', onClick: async () => done(p, i, await post(p, i, { how: 'footer', label: f.querySelector('input').value })) }] });
+    };
+
+    const fixOne = async (p, i, b) => {
+      const kind = i.act.kind;
+      if (kind === 'link') return askLink(p, i);
+      if (kind === 'orphan') return askOrphan(p, i);
+      if (kind === 'fields') return openPageForm({ path: p.path, title: p.title, description: '', record: (await api('seo/page?path=' + encodeURIComponent(p.path))).record }, seo.ai, () => show('checks'));
+      const label = b.textContent;
+      b.disabled = true; b.textContent = kind === 'ai' ? 'Claude is writing…' : 'Working…';
+      try {
+        if (kind === 'picture') {
+          const x = await lighter(i.target);
+          toast(`Made lighter: ${kb(x.before)} to ${kb(x.after)}. Publish to put it on the site.`, 'ok'); draw(); drawStats();
+        } else done(p, i, await post(p, i, {}));
+      } catch (err) {
+        fail(err); b.disabled = false; b.textContent = label;
+        if (kind === 'ai' && /^(title|desc)-/.test(i.code)) { i.act = { kind: 'fields', label: 'Write it' }; draw(); }
+      }
+    };
+
     const draw = () => {
       const q = filter.querySelector('[type=search]').value.toLowerCase(), tips = filter.querySelector('[data-tips]').checked;
       list.innerHTML = '';
-      for (const p of r.pages.filter(p => !q || `${p.path} ${p.title}`.toLowerCase().includes(q))) {
+      const order = p => p.issues.some(i => i.severity === 'error') ? 0 : p.issues.some(i => i.severity === 'warn') ? 1 : 2;
+      for (const p of r.pages.filter(p => !q || `${p.path} ${p.title}`.toLowerCase().includes(q)).map((p, n) => [p, n]).sort((a, b) => order(a[0]) - order(b[0]) || a[1] - b[1]).map(x => x[0])) {
         const issues = p.issues.filter(i => tips || i.severity !== 'info');
-        const card = h(`<section class="card seo-page"><div class="card__head"><div class="seo-page__head"><h2>${esc(p.title || pageAddress(p.path))}</h2><span class="hint">${esc(p.url)}${p.made ? ' · made from content' : ''}</span></div>
+        const card = h(`<section class="card seo-page"><div class="card__head"><div class="seo-page__head"><h2>${esc(p.title || pageAddress(p.path))}</h2><span class="hint">${esc(p.url)}${p.made ? ' · made from content' : ''}${p.noindex ? ' · not in search' : ''}</span></div>
           <span class="seo-pill seo-score--${p.answer.score >= 70 ? 'ok' : p.answer.score >= 40 ? 'warn' : 'bad'} row-end" title="Answer readiness">${p.answer.score}</span>
           ${p.made ? '' : `<a class="btn btn-sm" href="${esc(edit(p.path))}">Open in editor</a>`}</div>
-          <div class="card__body">${issues.length ? `<ul class="seo-issues">${issues.map(i => `<li class="seo-issue seo-issue--${i.severity}"><span class="seo-issue__dot" aria-hidden="true"></span><span><span class="seo-issue__sev">${SEV[i.severity]}</span> ${esc(i.message)}${i.fix ? ` <span class="hint">${esc(i.fix)}</span>` : ''}</span></li>`).join('')}</ul>` : '<p class="hint">Nothing to fix.</p>'}
+          <div class="card__body">${issues.length ? `<ul class="seo-issues">${issues.map(i => `<li class="seo-issue seo-issue--${i.severity}"><span class="seo-issue__dot" aria-hidden="true"></span><span class="grow"><span class="seo-issue__sev">${SEV[i.severity]}</span> ${esc(i.message)}${i.fix && !i.act ? ` <span class="hint">${esc(i.fix)}</span>` : ''}</span>
+            <span class="seo-issue__do">${i.act ? `<button class="btn btn-sm" data-fix="${i.id}">${esc(i.act.label)}</button>` : p.made ? '' : `<a class="btn btn-sm" href="${esc(edit(p.path))}">Fix in the editor</a>`}${i.severity === 'info' ? '' : `<button class="btn btn-sm btn-ghost" data-keep="${i.id}" title="Do not show this again">Ignore</button>`}</span></li>`).join('')}</ul>` : '<p class="hint">Nothing to fix.</p>'}
           ${p.answer.suggestions.length ? `<details class="seo-more"><summary>${p.answer.suggestions.length} way${p.answer.suggestions.length === 1 ? '' : 's'} to be quoted more by AI assistants</summary>${p.answer.suggestions.map(s => `<div class="seo-tip"><strong>${esc(s.title)}</strong><span class="hint">${esc(s.text)}</span></div>`).join('')}</details>` : ''}</div></section>`);
+        card.onclick = async e => {
+          const f = e.target.closest('[data-fix]'), k = e.target.closest('[data-keep]');
+          const i = p.issues.find(x => x.id === ((f || k || {}).dataset || {})[f ? 'fix' : 'keep']);
+          if (!i) return;
+          if (f) return fixOne(p, i, f).catch(fail);
+          try { await api('seo/checks/fix', { method: 'POST', json: { path: p.path, id: i.id, do: 'ignore' } }); } catch (err) { return fail(err); }
+          r.ignored.push({ path: p.path, url: p.url, id: i.id, message: i.message });
+          p.issues = p.issues.filter(x => x !== i); draw(); drawStats();
+        };
         list.append(card);
+      }
+      if (r.ignored.length) {
+        const d = h(`<details class="opt-past"><summary>${r.ignored.length} ignored</summary>${r.ignored.map(x => `<div class="opt-past__row"><span class="grow"><span class="mono">${esc(x.url)}</span> ${esc(x.message)}</span><button class="btn btn-xs" data-un="${x.id}" data-path="${esc(x.path)}">Show again</button></div>`).join('')}</details>`);
+        d.onclick = async e => { const b = e.target.closest('[data-un]'); if (!b) return; try { await api('seo/checks/fix', { method: 'POST', json: { path: b.dataset.path, id: b.dataset.un, do: 'unignore' } }); show('checks'); } catch (err) { fail(err); } };
+        list.append(d);
       }
     };
     filter.oninput = draw;
     filter.querySelector('[data-again]').onclick = () => show('checks');
+    const all = filter.querySelector('[data-all]');
+    if (all) all.onclick = async () => {
+      if (!await confirmBox(`Fix ${total} problem${total === 1 ? '' : 's'}?`, `${words() ? 'Claude writes the missing titles and descriptions, one small request for each page, billed to your Claude API key. ' : ''}${pictures().length ? `${pictures().length} heavy picture${pictures().length === 1 ? ' is' : 's are'} made lighter. ` : ''}Every page keeps its version from before. Nothing goes live until you publish. Problems with a question to answer stay in the list.`, { ok: 'Fix them' })) return;
+      all.disabled = true;
+      const failed = [];
+      let fixed = 0;
+      const pics = pictures();
+      for (const [n, t] of pics.entries()) {
+        progress('Making pictures lighter', Math.round(100 * n / pics.length), t.split('/').pop());
+        try { await lighter(t); fixed++; } catch (err) { failed.push(`/${t}: ${err.message}`); }
+      }
+      try {
+        const s = r.auto ? await api('seo/checks/fix-all', { method: 'POST', json: {} }) : { job: null };
+        while (s.job) {
+          const j = await api('jobs?id=' + encodeURIComponent(s.job)).catch(() => null);
+          if (!j || j.state === 'gone') break;
+          progress('Fixing the problems', j.total ? Math.round(100 * j.done / j.total) : 0, j.message || '');
+          if (j.state !== 'running') {
+            if (j.state === 'failed') failed.push(j.error);
+            const x = j.result || {};
+            fixed += x.fixed || 0; failed.push(...(x.failed || []));
+            break;
+          }
+          await new Promise(x => setTimeout(x, 1000));
+        }
+      } catch (err) { failed.push(err.message); }
+      toast(`${fixed} fixed${failed.length ? `, ${failed.length} not` : ''}. Publish to put it on the site.`, failed.length ? '' : 'ok');
+      if (failed.length) modal({ title: 'Not fixed', body: `<ul>${failed.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` });
+      show('checks');
+    };
     draw();
   }
 

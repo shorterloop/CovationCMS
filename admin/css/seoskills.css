@@ -234,3 +234,4 @@ th[aria-sort=descending] .sk-sort::after { content: ' ▼'; font-size: 10px; }
   .sk-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sk-row-actions { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; text-align: left; }
 }
+.sk-site { margin: 2px 0 0; overflow-wrap: anywhere; }

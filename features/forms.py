@@ -4,8 +4,10 @@ A form on a page is <div data-cms-form="contact" data-design="stacked">…</div>
 the form as saved in Forms, so a change to a form reaches every page that has it at the next publish.
 Submissions go to POST /_forms/submit (works without JavaScript: 303 back to the page). Everything is kept in the
 store (ctx.store): forms at 'forms/defs/<id>', submissions at 'forms/submissions/<form>/<id>' (left out of the activity log).
+The forms a theme brings with it are sent here too (features/_siteforms.py): they have a record with 'site': True.
 """
 import clientip  # the visitor's address behind proxies: TRUST_PROXY
+import collections
 import csv
 import datetime
 import hashlib
@@ -19,6 +21,7 @@ import urllib.parse
 import urllib.request
 
 from features import _formkit as kit
+from features import _siteforms as sf
 from features import _themekit as tk
 from features._formkit import esc
 
@@ -108,7 +111,8 @@ TEMPLATES = {
 }
 FORM_DEFAULTS = {'design': 'stacked', 'title': '', 'intro': '', 'note': '', 'image': '', 'imageAlt': '', 'submitLabel': 'Send',
                  'success': {'mode': 'message', 'message': 'Thank you. We got your message.', 'url': ''},
-                 'notify': {'to': [], 'subject': ''}, 'autoresponder': {'enabled': False, 'subject': '', 'body': ''}, 'accent': ''}
+                 'notify': {'to': [], 'subject': ''}, 'autoresponder': {'enabled': False, 'subject': '', 'body': ''}, 'accent': '',
+                 'leadType': ''}        # leadType '': worked out from the form's name (_siteforms.lead_type)
 
 
 def complete(form):
@@ -167,7 +171,7 @@ def clean_form(b, fid, check_page=False):
     accent = str(b.get('accent') or '').strip()
     if accent and not re.fullmatch(r'#[0-9a-fA-F]{3,8}', accent):
         raise ValueError('Write the colour like #1f2937')
-    return {'id': fid, 'name': name, 'design': b.get('design') if b.get('design') in DESIGN_IDS else 'stacked',
+    return {'id': fid, 'name': name, 'leadType': b.get('leadType') if b.get('leadType') in sf.TYPE_IDS else '', 'design': b.get('design') if b.get('design') in DESIGN_IDS else 'stacked',
             'title': str(b.get('title') or '').strip()[:160], 'intro': str(b.get('intro') or '').strip()[:500],
             'note': kit.clean_html(b.get('note') or '', 800), 'image': image, 'imageAlt': str(b.get('imageAlt') or '')[:200],
             'submitLabel': str(b.get('submitLabel') or 'Send').strip()[:60], 'accent': accent, 'fields': fields,
@@ -181,7 +185,23 @@ def clean_form(b, fid, check_page=False):
 
 def endpoint():
     base = conf()['endpoint'].strip().rstrip('/')
+    if not base:
+        try:                                         # a site on another host sends to this CMS's public address
+            from features import stats
+            base = stats.configured_address() if stats.hosting()['elsewhere'] else ''
+        except Exception:
+            base = ''
     return (base + SUBMIT_PATH) if base else SUBMIT_PATH
+
+
+def no_address(env=None):
+    """True when the pages of env go to another host and the CMS has no public address for them to send forms to."""
+    try:
+        from features import stats
+        ho = stats.hosting()
+        return ho['elsewhere'] and endpoint() == SUBMIT_PATH and (env is None or env in ho['envs'])
+    except Exception:
+        return False
 
 
 def render(form, design=None, n=1, env='preview', hidden=None):
@@ -289,7 +309,10 @@ def client_css():
 # ================================================================ pages: draw forms again on every build
 
 def transform_html(text, rel, env, c):
-    if not kit.is_page(rel, text) or 'data-cms-form' not in text:
+    if not kit.is_page(rel, text):
+        return text
+    text = send_site_forms(text, rel, env)
+    if 'data-cms-form' not in text:
         return text
     forms_ = all_forms()
     counts = {}
@@ -314,7 +337,60 @@ def transform_html(text, rel, env, c):
 
 
 def pages(c):
-    return {'_cms/forms.js': kit.min_js(kit.asset('forms.js'))}
+    return {'_cms/forms.js': kit.min_js(kit.asset('forms.js')), '_cms/siteforms.js': kit.min_js(kit.asset('siteforms.js'))}
+
+
+# ================================================================ the theme's own forms
+
+KEPT = ('name', 'leadType', 'mode', 'submitLabel', 'success', 'notify', 'created', 'updated', 'pages')     # what people set; the rest follows the theme
+
+
+def remember(found, rel, keep=True):
+    """The records of the theme's forms found on a page: made the first time, then kept up with the theme."""
+    out, page = {}, sf.address(rel)
+    with _lock:
+        saved = {f['id']: db().get(f'forms/defs/{f["id"]}') for f in found}
+        for f in found:
+            new, old = sf.record(f, rel), saved[f['id']]
+            if old:
+                new.update({k: old[k] for k in KEPT if k in old})
+            else:
+                new['created'] = ctx().stamp()
+            if page not in new.get('pages', []) and not page.startswith('/404'):
+                new['pages'] = (new.get('pages') or [])[:49] + [page]
+            if keep and new != old:
+                put_form(new)
+                saved[f['id']] = new
+            out[f['id']] = new
+    return out
+
+
+def send_site_forms(text, rel, env):
+    """Marks the theme's forms on a page so they reach Leads. Left as they are when there is nowhere to send them to."""
+    found = sf.read(text)
+    if not found or (env != 'preview' and no_address(env)):
+        return text
+    test = env == 'preview'
+    url = SUBMIT_PATH if test else endpoint()
+    text, n = sf.mark(text, found, remember(found, rel, keep=not test), url, test, rel)
+    if not n:
+        return text
+    return kit.add_to_head(text, f'<script src="/_cms/siteforms.js" defer data-url="{esc(url)}"{" data-test" if test else ""}></script>')
+
+
+def find_site_forms():
+    """{form id: [addresses]} of the theme's forms in the drafts; the records of new ones are made on the way."""
+    c, out = ctx(), {}
+    for p in c.walk(c.SITE, c.PAGE_EXT):
+        rel = c.rel_of(p)
+        try:
+            found = sf.read(c.read(p))
+        except Exception:
+            continue
+        if found:
+            for fid in remember(found, rel):
+                out.setdefault(fid, []).append(sf.address(rel))
+    return out
 
 
 # ================================================================ taking a submission
@@ -362,6 +438,11 @@ def allowed_origins(handler):
     out |= {origin_of(o) for o in conf().get('allowedOrigins') or []}
     if conf()['endpoint']:
         out.add(origin_of(conf()['endpoint']))
+    try:
+        from features import stats
+        out |= stats.deployed_origins()              # my-site.pages.dev and the like
+    except Exception:
+        pass
     out.discard('')
     return out
 
@@ -415,7 +496,8 @@ def validate(form, values):
     return clean, errors
 
 
-def spam_reason(values, clean, t0):
+def spam_reason(values, clean, kind=''):
+    """kind: the type of lead. A security report has code and links in it, an application several links."""
     if any(v.strip() for v in values.get('_website', [])):
         return 'filled the hidden field'
     raw = (values.get('_t') or [''])[0]
@@ -429,9 +511,9 @@ def spam_reason(values, clean, t0):
         if age > 86400 * 7 or age < -60:
             return 'stale page'
     text = ' '.join(clean.values())
-    if len(re.findall(r'https?://|www\.', text, re.I)) > 3:
+    if len(re.findall(r'https?://|www\.', text, re.I)) > (12 if kind in ('security', 'careers') else 3):
         return 'too many links'
-    if re.search(r'\[url=|<a\s+href', text, re.I):
+    if kind != 'security' and re.search(r'\[url=|<a\s+href', text, re.I):
         return 'link markup'
     return ''
 
@@ -448,6 +530,28 @@ def verify_turnstile(token, ip):
             return bool(json.loads(r.read()).get('success'))
     except Exception:
         return False
+
+
+def came_from(handler, values, page):
+    """Where the person came from. First the visit Analytics is following; without one, what their browser sent with the
+    form: the campaign in the page's address, or the site that linked to it ('partial': only this page is known).
+    None when neither says, or they asked not to be followed. Nothing is kept on their device."""
+    from features import stats
+    from features import _stats_parse as P
+    came = stats.lead_source(handler, page)
+    if came or '_r' not in values:
+        return came
+    if stats.conf()['respectGpc'] and (handler.headers.get('Sec-GPC') == '1' or handler.headers.get('DNT') == '1'):
+        return None
+    ref = values['_r'][0][:500]
+    q = urllib.parse.parse_qs(values.get('_q', [''])[0].lstrip('?')[:1000])
+    utm = {k: q[k][0][:64] for k in ('utm_source', 'utm_medium', 'utm_campaign', 'ref') if q.get(k)}
+    own = {P.host_of(o) for o in allowed_origins(handler)}
+    if not utm.get('utm_source') and not utm.get('ref') and ref and P.host_of(ref) in own:
+        return None                                  # they came from another page of the site: the first one is not known
+    got = P.source(ref, utm, own)
+    return {**got, 'utm_source': utm.get('utm_source', ''), 'utm_medium': utm.get('utm_medium', ''), 'utm_campaign': utm.get('utm_campaign', ''),
+            'landing': '', 'page': page if page.startswith('/') else '', 'pages': 0, 'env': '', 'partial': True}
 
 
 def submit(handler):
@@ -477,6 +581,11 @@ def _answer(handler, ok, message, status=200, errors=None, redirect=None, origin
         elif redirect:
             body['redirect'] = redirect
         return handler.json(body, status, headers=headers)
+    if getattr(handler, 'plain_answer', ''):          # the page has no place to show an answer: a short page of its own, with the way back
+        return handler.send(f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                            f'<meta name="robots" content="noindex"><title>{"Sent" if ok else "Not sent"}</title>'
+                            f'<body style="font:17px/1.6 system-ui,sans-serif;max-width:36em;margin:15vh auto;padding:0 24px"><p>{esc(message)}</p>'
+                            f'<p><a href="{esc(handler.plain_answer)}">Back to the page</a></p>', 'text/html; charset=utf-8', status=status)
     handler.send_response(303)
     handler.send_header('Location', extra.get('download') or redirect or '/')
     handler.send_header('Content-Length', '0')
@@ -505,27 +614,33 @@ def _submit(handler):
     fid = values.get('_form', [''])[0]
     form = all_forms().get(fid)
     referer = handler.headers.get('Referer') or ''
-    back = referer if origin_of(referer) in allowed else (ctx().settings().get('liveUrl') or '/')
+    back = referer if origin_of(referer) in allowed else (ok_origin or ctx().settings().get('liveUrl') or '/')
     back = back.split('#')[0]
+    at = values.get('_p', [''])[0][:300]
+    if at.startswith('/') and not at.startswith(('//', '/\\')) and origin_of(back):      # from another host the Referer has no page in it
+        back = origin_of(back) + at
     if not form:
         return _answer(handler, False, 'This form no longer exists.', 404, origin=ok_origin, js=js, redirect=back)
     form = complete(form)
     p = f'cmsf-{fid}'
+    site = bool(form.get('site'))
+    handler.plain_answer = back if site and not js else ''     # a theme's form without JavaScript: see _answer
     ip = client_ip(handler)
     limit = int(conf()['rateLimit'] or 5)
     if not rate_ok(ip, limit if values.get('_t', [''])[0] else max(1, limit // 2)):
         return _answer(handler, False, 'Too many messages from here. Please wait a few minutes and try again.', 429,
                        origin=ok_origin, js=js, redirect=f'{back}#{p}-error')
-    clean, errors = validate(form, values)
+    clean, errors = sf.clean(form, values) if site else validate(form, values)
     if errors:
-        return _answer(handler, False, 'Please check the highlighted fields.', 400, errors=errors, origin=ok_origin, js=js,
+        return _answer(handler, False, errors.get('_') or 'Please check the highlighted fields.', 400, errors=errors, origin=ok_origin, js=js,
                        redirect=f'{back}#{p}-error')
     if values.get('_preview', [''])[0] == '1':      # sent from a preview in the admin: checked, then nothing is kept
         return _answer(handler, True, 'Preview: the form works. Nothing was saved and no email was sent; '
                        'forms on the published site create leads.', 200, origin=ok_origin, js=js,
                        redirect=None if js else f'{back}#{p}-sent')
-    reason = spam_reason(values, clean, time.time())
-    if not reason and conf()['turnstileSiteKey'].strip():
+    kind = sf.lead_type(form, clean)
+    reason = spam_reason(values, clean, kind)
+    if not reason and not site and conf()['turnstileSiteKey'].strip():      # a theme's form has no Turnstile box to complete
         if not verify_turnstile(values.get('cf-turnstile-response', [''])[0], ip):
             return _answer(handler, False, 'Please complete the check that you are a person.', 400, origin=ok_origin, js=js,
                            redirect=f'{back}#{p}-error')
@@ -534,9 +649,10 @@ def _submit(handler):
              'spam': bool(reason)}
     if reason:
         entry['reason'] = reason
-    try:                      # where they came from, from the visit Analytics is following (features/stats.py); nothing on their device
-        from features import stats
-        came = stats.lead_source(handler, values.get('_p', [''])[0] or referer)
+    if site and sent_before(fid, entry):             # pressed twice, or the theme's script sent it again: one lead
+        return _answer(handler, True, form['success']['message'], 200, origin=ok_origin, js=js)
+    try:
+        came = came_from(handler, values, at or referer)
     except Exception:
         came = None
     if came:
@@ -575,6 +691,11 @@ def store(fid, entry):
 def load_subs(fid):
     out = [db().get(k) for k in db().keys(sub_key(fid))]
     return sorted((s for s in out if s), key=lambda s: s.get('time', ''))
+
+
+def sent_before(fid, entry):
+    cut = (datetime.datetime.fromisoformat(entry['time']) - datetime.timedelta(minutes=10)).isoformat(timespec='seconds')
+    return any(s.get('ip') == entry['ip'] and s.get('data') == entry['data'] and s.get('time', '') >= cut and bool(s.get('spam')) == entry['spam'] for s in load_subs(fid))
 
 
 def update_subs(fid, ids, change):
@@ -616,10 +737,16 @@ def notify(form, entry):
         text = '\n'.join(f'{labels.get(k, k)}: {v}' for k, v in entry['data'].items() if v)
         reply = next((v for f in form['fields'] if f['type'] == 'email' for k, v in entry['data'].items() if k == f['id'] and EMAIL.match(v or '')), None)
         if form['notify']['to']:
-            subject = form['notify']['subject'] or f'New message from the {form["name"]} form'
+            kind = sf.lead_type(form, entry['data'])
+            who = re.sub(r'\s+', ' ', who_is(form, entry)['name'] or reply or '')[:80]
+            subject = form['notify']['subject'] or (f'{dict(sf.TYPES)[kind]}' + (f' from {who}' if who else '') if form.get('site') else f'New message from the {form["name"]} form')
+            src = source_of(entry)
+            facts = [('Type', dict(sf.TYPES)[kind]), ('Source', src['label'] if src['label'] == src['channelName'] else f'{src["label"]} ({src["channelName"]})')]
+            fact_html = ''.join(f'<br>{k}: {esc(v)}' for k, v in facts)
+            fact_text = ''.join(f'\n{k}: {v}' for k, v in facts)
             try:
                 c.mailer.send(form['notify']['to'], f'{subject}', f'<p>{esc(site)}: {esc(form["name"])}</p><table>{rows}</table>'
-                              f'<p style="color:#666">Sent from {esc(entry["page"])}</p>', f'{text}\n\nSent from {entry["page"]}', reply_to=reply)
+                              f'<p style="color:#666">Sent from {esc(entry["page"])}{fact_html}</p>', f'{text}\n\nSent from {entry["page"]}{fact_text}', reply_to=reply)
                 result['notified'] = 'Emailed ' + ', '.join(form['notify']['to'])
             except Exception as e:
                 result['notified'] = f'Email failed: {e}'[:300]
@@ -639,16 +766,22 @@ def notify(form, entry):
 # ================================================================ admin API
 
 def api_list(h, login):
+    used, places = used_on(), find_site_forms()
     out = []
     for f in all_forms().values():
         subs = load_subs(f['id'])
-        out.append({**complete(f), 'count': sum(1 for s in subs if not s.get('spam')), 'unread': sum(1 for s in subs if not s.get('spam') and not s.get('read')),
+        out.append({**complete(f), 'type': sf.lead_type(f, {}), 'count': sum(1 for s in subs if not s.get('spam')), 'unread': sum(1 for s in subs if not s.get('spam') and not s.get('read')),
                     'spam': sum(1 for s in subs if s.get('spam')), 'last': max((s['time'] for s in subs if not s.get('spam')), default=None)})
     c = ctx()
-    h.json({'forms': sorted(out, key=lambda f: f['name'].lower()), 'designs': [{'id': i, 'name': n, 'description': d} for i, n, d in DESIGNS],
+    out.sort(key=lambda f: f['name'].lower())
+    for f in out:
+        if f.get('site'):                            # in the drafts, else (pages made from content) where a publish last found it
+            f['on'] = places.get(f['id']) or f.get('pages') or []
+    h.json({'forms': [f for f in out if not f.get('site')], 'siteForms': [f for f in out if f.get('site')], 'noAddress': no_address(),
+            'leadTypes': [{'id': k, 'label': v} for k, v in sf.TYPES], 'designs': [{'id': i, 'name': n, 'description': d} for i, n, d in DESIGNS],
             'types': TYPES, 'templates': {k: v['name'] for k, v in TEMPLATES.items()}, 'settings': conf(), 'endpoint': endpoint(),
             'email': c.mailer.status(), 'turnstileSecret': bool(c.envfile.get('TURNSTILE_SECRET')),
-            'usedOn': used_on(), 'theme': tk.to_client(tk.get(c))})
+            'usedOn': used, 'theme': tk.to_client(tk.get(c))})
 
 
 def used_on():
@@ -684,13 +817,29 @@ def api_save(h, login):
     with _lock:
         forms_ = all_forms()
         fid = str(b.get('id') or '')
-        if fid and fid not in forms_:
+        if fid and (fid not in forms_ or forms_[fid].get('site')):
             raise ValueError('No such form')
         if not fid:
             fid = kit.new_id(b.get('name') or 'form', set(forms_))
         f = clean_form(b, fid, check_page=True)
         f['created'] = forms_.get(fid, {}).get('created') or ctx().stamp()
         f['updated'] = ctx().stamp()
+        put_form(f)
+    h.json(f)
+
+
+def api_site(h, login):
+    """What people choose for a form of the theme: its name and type, how it is sent, who is emailed, the thank-you."""
+    b = h.body_json()
+    with _lock:
+        f = all_forms().get(str(b.get('id') or ''))
+        if not f or not f.get('site'):
+            raise ValueError('No such form')
+        if b.get('mode', f['mode']) not in sf.MODES:
+            raise ValueError('Choose how the form is sent')
+        got = clean_form({**f, **{k: b[k] for k in ('name', 'leadType', 'submitLabel', 'success', 'notify') if k in b}, 'fields': [{'type': 'email', 'label': 'Email'}]}, f['id'], check_page=True)
+        f = {**f, **{k: got[k] for k in ('name', 'submitLabel', 'success', 'notify')}, 'mode': b.get('mode', f['mode']),
+             'leadType': got['leadType'] or f['leadType'], 'updated': ctx().stamp()}
         put_form(f)
     h.json(f)
 
@@ -714,6 +863,8 @@ def api_delete(h, login):
         forms_ = all_forms()
         if fid not in forms_:
             raise ValueError('No such form')
+        if forms_[fid].get('site') and fid in find_site_forms():
+            raise ValueError('This form is part of your theme, so it comes back by itself. To keep it out of Leads, choose "Theme only".')
         used = used_on().get(fid)
         if used:
             shown = ['/' + re.sub(r'(^|/)index[.]html?$|[.]html?$', '', u).strip('/') for u in used[:3]]   # addresses, never file names
@@ -851,6 +1002,16 @@ def _field_value(form, s, test):
     return ''
 
 
+def source_of(s):
+    """{'channel', 'channelName', 'label'}: the one source a lead is counted under, 'Not known' when nothing told it."""
+    from features import _stats_parse as P
+    f = s.get('from') if isinstance(s.get('from'), dict) else None
+    if not f or not f.get('channel'):
+        return {'channel': 'unknown', 'channelName': 'Not known', 'label': 'Not known'}
+    name = P.CHANNELS.get(f['channel'], f['channel'])
+    return {'channel': f['channel'], 'channelName': name, 'label': str(f.get('source') or f.get('ref') or name)[:60]}
+
+
 def _came_from(s):
     """[[label, value]] for where the lead's visit came from (Analytics), [] when it was not counted."""
     try:
@@ -860,15 +1021,26 @@ def _came_from(s):
         return []
 
 
-def lead_of(form, s):
-    """A submission as a lead: who it is (name, email, phone, company), what they wrote, and where it stands."""
+def type_of(form, s):
+    if s.get('type') in sf.TYPE_IDS:                 # set by hand
+        return s['type']
+    return 'download' if s.get('downloads') else sf.lead_type(form, s.get('data') or {})
+
+
+def who_is(form, s):
     email = _field_value(form, s, lambda f, w: f['type'] == 'email' or 'email' in w)
     name = _field_value(form, s, lambda f, w: f['type'] == 'text' and 'name' in w and 'company' not in w and 'last' not in w)
     last = _field_value(form, s, lambda f, w: f['type'] == 'text' and ('last name' in w or 'surname' in w or 'lastname' in w))
     if last and last not in name:
         name = (name + ' ' + last).strip()
+    return {'name': name, 'email': email}
+
+
+def lead_of(form, s):
+    """A submission as a lead: who it is (name, email, phone, company), what they wrote, its type and source, and where it stands."""
+    name, email = who_is(form, s).values()
     message = _field_value(form, s, lambda f, w: f['type'] == 'textarea')
-    return {'id': s['id'], 'form': form['id'], 'formName': form.get('name', form['id']), 'time': s.get('time', ''),
+    return {'type': type_of(form, s), 'source': source_of(s), 'id': s['id'], 'form': form['id'], 'formName': form.get('name', form['id']), 'time': s.get('time', ''),
             'name': name[:200], 'email': email[:200],
             'phone': _field_value(form, s, lambda f, w: f['type'] == 'tel' or 'phone' in w)[:60],
             'company': _field_value(form, s, lambda f, w: f['type'] == 'text' and any(x in w for x in ('company', 'organisation', 'organization', 'business')))[:200],
@@ -889,7 +1061,7 @@ def all_leads():
 
 def _lead_match(x, words):
     return all(w in ' '.join(str(v) for v in (x['name'], x['email'], x['phone'], x['company'], x['message'], x['formName'],
-                                                  ' '.join(str(b) for _, b in x['fields']))).lower() for w in words.split())
+                                                  x['source']['label'], ' '.join(str(b) for _, b in x['fields']))).lower() for w in words.split())
 
 
 def api_leads(h, login):
@@ -899,8 +1071,13 @@ def api_leads(h, login):
     for x in leads:
         counts[x['status']] += 1
     forms = sorted({(x['form'], x['formName']) for x in leads}, key=lambda f: f[1].lower())
+    types, sources = collections.Counter(x['type'] for x in leads), collections.Counter(x['source']['label'] for x in leads)
     if q.get('form'):
         leads = [x for x in leads if x['form'] == q['form']]
+    if q.get('type'):
+        leads = [x for x in leads if x['type'] == q['type']]
+    if q.get('source'):
+        leads = [x for x in leads if x['source']['label'] == q['source']]
     if q.get('status') in LEAD_STATUS_IDS:
         leads = [x for x in leads if x['status'] == q['status']]
     if q.get('q', '').strip():
@@ -908,11 +1085,38 @@ def api_leads(h, login):
     h.json({'leads': leads[:2000], 'total': len(leads), 'counts': counts, 'all': sum(counts.values()),
             'unread': sum(1 for x in leads if not x['read']),
             'statuses': [{'id': k, 'label': v} for k, v in LEAD_STATUSES], 'forms': [{'id': i, 'name': n} for i, n in forms],
+            'types': [{'id': k, 'label': v, 'n': types[k]} for k, v in sf.TYPES], 'sources': [{'id': k, 'n': n} for k, n in sources.most_common(60)],
             'canDelete': ctx().can(login, 'forms.manage')})
 
 
+def api_leads_summary(h, login):
+    """The report over the list: leads of the last ?days= against the days before, by type, source, page and day."""
+    try:
+        days = int(h.query().get('days') or 30)
+    except ValueError:
+        days = 30
+    days = max(1, min(days, 365))
+    today = datetime.date.fromisoformat(ctx().stamp()[:10])
+    day = lambda back: (today - datetime.timedelta(days=back)).isoformat()
+    first, before = day(days - 1), day(2 * days - 1)
+    leads = all_leads()
+    now = [x for x in leads if x['time'][:10] >= first]
+    page = lambda x: sf.address(urllib.parse.urlsplit(x['page']).path.lstrip('/'))
+    per = collections.Counter(x['time'][:10] for x in now)
+    names, src = dict(sf.TYPES), {}
+    for x in now:
+        s = src.setdefault(x['source']['label'], {'id': x['source']['label'], 'label': x['source']['label'], 'channel': x['source']['channelName'], 'n': 0})
+        s['n'] += 1
+    count = lambda c, label=lambda k: k: [{'id': k, 'label': label(k), 'n': n} for k, n in c.most_common(8)]
+    h.json({'days': days, 'total': len(now), 'before': sum(1 for x in leads if before <= x['time'][:10] < first), 'all': len(leads),
+            'won': sum(1 for x in now if x['status'] == 'won'), 'open': sum(1 for x in now if x['status'] == 'new'),
+            'types': count(collections.Counter(x['type'] for x in now), lambda k: names.get(k, k)),
+            'sources': sorted(src.values(), key=lambda s: -s['n'])[:8], 'pages': count(collections.Counter(page(x) for x in now)),
+            'perDay': [{'d': day(i), 'n': per.get(day(i), 0)} for i in range(days - 1, -1, -1)]})
+
+
 def api_leads_change(h, login):
-    """{items: [{form, id}], action: status|note|read|unread|spam|delete, status, note}"""
+    """{items: [{form, id}], action: status|type|note|read|unread|spam|delete, status, type, note}"""
     b = h.body_json()
     items = [(str(i.get('form', '')), str(i.get('id', ''))) for i in (b.get('items') or []) if isinstance(i, dict)][:500]
     action = b.get('action')
@@ -923,6 +1127,10 @@ def api_leads_change(h, login):
         if b.get('status') not in LEAD_STATUS_IDS:
             raise ValueError('Unknown status')
         change = lambda s: {**s, 'status': b['status'], 'read': True}
+    elif action == 'type':
+        if b.get('type') not in sf.TYPE_IDS:
+            raise ValueError('Unknown type')
+        change = lambda s: {**s, 'type': b['type'], 'read': True}
     elif action == 'note':
         note = str(b.get('note') or '').strip()[:4000]
         if not note:
@@ -952,11 +1160,11 @@ def api_leads_export(h, login):
     buf = io.StringIO()
     w = csv.writer(buf)
     came = ['Channel', 'Source', 'Campaign', 'Landing page', 'Form page', 'Pages viewed before sending']
-    w.writerow(['Received', 'Status', 'Name', 'Email', 'Phone', 'Company', 'Form', 'Page', 'Message', 'Notes'] + came)
-    labels = dict(LEAD_STATUSES)
+    w.writerow(['Received', 'Type', 'Status', 'Name', 'Email', 'Phone', 'Company', 'Form', 'Page', 'Message', 'Notes'] + came)
+    labels, types = dict(LEAD_STATUSES), dict(sf.TYPES)
     for x in leads:
-        f = dict(x.get('from') or [])
-        w.writerow([safe_cell(v) for v in (x['time'], labels[x['status']], x['name'], x['email'], x['phone'], x['company'], x['formName'],
+        f = {'Channel': x['source']['channelName'], 'Source': x['source']['label'], **dict(x.get('from') or [])}
+        w.writerow([safe_cell(v) for v in (x['time'], types[x['type']], labels[x['status']], x['name'], x['email'], x['phone'], x['company'], x['formName'],
                                            x['page'], x['message'], ' | '.join(n['text'] for n in x['notes']))] + [safe_cell(f.get(k, '')) for k in came])
     name = f'leads-{datetime.date.today().isoformat()}.csv'
     h.send('﻿' + buf.getvalue(), 'text/csv; charset=utf-8', headers=[('Content-Disposition', f'attachment; filename="{name}"')])
@@ -966,6 +1174,7 @@ ROUTES = {
     ('GET', 'forms'): ('site.view', api_list),
     ('POST', 'forms/save'): ('forms.manage', api_save),
     ('POST', 'forms/new'): ('forms.manage', api_new),
+    ('POST', 'forms/site'): ('forms.manage', api_site),
     ('POST', 'forms/delete'): ('forms.manage', api_delete),
     ('GET', 'forms/render'): ('site.view', api_render),
     ('POST', 'forms/preview'): ('site.view', api_preview),
@@ -976,6 +1185,7 @@ ROUTES = {
     ('GET', 'forms/assets'): ('site.view', api_assets),
     ('GET', 'leads'): ('forms.view', api_leads),
     ('POST', 'leads'): ('forms.view', api_leads_change),
+    ('GET', 'leads/summary'): ('forms.view', api_leads_summary),
     ('GET', 'leads/export'): ('forms.view', api_leads_export),
 }
 

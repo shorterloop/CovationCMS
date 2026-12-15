@@ -129,3 +129,31 @@ export async function uploadFile(file, { folder = 'media', onStage } = {}) {
   }
   return { item: res, before: file.size, after: (res.converted && res.converted.after) || p.blob.size, converted: p.converted || res.converted, kept: res.kept };
 }
+
+// A picture of the site made lighter than limit bytes, in the same place: pages that use it keep working (a new format is
+// followed in every page), and the file as it was stays in its history. path: from the site's root. Quality goes down first,
+// then the size in pixels; a picture that cannot get light enough is an error and is left alone.
+export async function lighten(path, limit = 300 * 1024) {
+  const res = await fetch('/admin/preview/' + path.split('/').map(encodeURIComponent).join('/'), { cache: 'no-store' });
+  if (!res.ok) throw new Error('The picture could not be read');
+  const file = await res.blob(), src = await decode(file);
+  const [w, h] = sizeOf(src);
+  const webp = await canEncodeWebp();
+  let best = null;
+  for (const max of [2000, 1600, 1280, 1000, 800]) {
+    const k = Math.min(1, max / Math.max(w, h));
+    if (k === 1 && best) continue;                       // smaller than this already: tried at full size
+    const c = scaleTo(src, w * k, h * k);
+    const type = webp ? 'image/webp' : hasAlpha(c) ? 'image/png' : 'image/jpeg';
+    for (const q of type === 'image/png' ? [1] : [0.82, 0.74, 0.66]) {
+      const blob = await toBlob(c, type, q);
+      if (!best || blob.size < best.size) best = blob;
+      if (blob.size <= limit * 0.97) { best = blob; break; }
+    }
+    if (best.size <= limit) break;
+  }
+  if (src.close) src.close();
+  if (!best || best.size > limit || best.size >= file.size) throw new Error('This picture cannot get under 300 KB and still look right. Replace it in Media.');
+  const r = await upload(`media/replace?path=${enc(path)}`, best);
+  return { before: file.size, after: best.size, path: r.path };
+}

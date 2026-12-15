@@ -12,13 +12,39 @@ Build forms in **Grow → Forms** and put them on any page. On a page, a form is
 - Each form can email its submissions once [email is set up](/self-hosting/keys).
 - Cloudflare Turnstile can protect forms from spam (`TURNSTILE_SECRET`). Spam stays in each form's messages.
 
+## Forms in your theme
+
+A theme often brings its own forms: contact, careers, newsletter. Every publish finds them and connects them to Leads. Your pages are not changed; only the published copy is. They are listed in **Grow → Forms → Forms in your theme**.
+
+Choose how each one is sent:
+
+| Choice | What happens |
+|---|---|
+| **Leads** | The page sends the form to Leads and thanks the visitor. The theme's own sending is not used. This is the default for a form that only opened the visitor's email app. |
+| **Theme and Leads** | The theme sends the form its own way, and Leads gets a copy. This is the default for every other form. |
+| **Theme only** | The form is left as it is. Nothing reaches Leads. |
+
+You can also set the name, the type of lead, the thank-you message and who is emailed. A form that opened an email app starts with that email address filled in.
+
+- Search boxes, sign-in forms and forms with nothing to write in are left out. To leave out any other form, add `data-cms-skip` to its `<form>` tag.
+- Files are not sent. Ask for a link, or for an email with the file.
+- When the site is hosted somewhere else, the forms need the CMS's public address: **Form settings → Spam check and hosting elsewhere → Form server address**.
+- After a form is sent in the **Leads** way, it fires the `cms:lead` event. A theme can listen for it to send the form somewhere else too.
+
+## Text fields and text boxes
+
+Text fields on the site have no scrollbar and no height limit: they grow while someone types. A box of text in a page with its own scrollbar opens to its full height. Menus, dialogs, code and tables keep their scrolling. To leave an element as the theme made it, add `data-keep-scroll` to it.
+
 ## Leads
 
 **Leads** (`/admin/leads`) is one inbox of everyone who sent a form, newest first. Name, email, phone and company are picked out of each form, with what they wrote.
 
+- The report on top shows how many leads came in over the last 7, 30 or 90 days, by type, source and page. Select a type or a source to list those leads.
+- Each lead has a **type**: Contact, Demo request, Job application, Newsletter, Download, Partner, Waiting list, Security report, Feedback, Question or Other. It comes from the form. On a contact form, a reason such as "Request a demo" decides it. You can change it on the lead.
+- Each lead has a **source**, such as Google, ChatGPT, LinkedIn or Direct.
 - Give each lead a status: New, Contacted, Qualified, Won or Lost.
 - Add notes only your team sees, email or call them, change several at once, or download every lead as CSV.
 - The navigation shows how many leads are unread.
-- With [analytics](/settings/analytics) on, each lead shows **Where they came from**: channel, source, campaign, landing page, form page and the number of pages viewed before sending.
+- With [analytics](/settings/analytics) on, each lead shows **Where they came from**: channel, source, campaign, landing page, form page and the number of pages viewed before sending. Without a counted visit, the source comes from the campaign in the page's address or the site that linked to it. When neither is there, it is "Not known".
 
 People who can see form messages can use Leads; deleting needs the right to manage forms.

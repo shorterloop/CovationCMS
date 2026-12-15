@@ -101,3 +101,31 @@ button.seo-issue:disabled { cursor: default; opacity: 1; color: var(--text); bac
 .opt-ed { margin: 12px 0 16px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .opt-ed .row { margin-bottom: 6px; flex-wrap: wrap; gap: 8px; }
 .opt-ed__over { margin: 6px 0 0; overflow-wrap: anywhere; }
+
+/* the button of each problem, at the end of its line */
+.seo-issue > .grow { min-width: 0; }
+.seo-issue__do { flex: none; display: flex; gap: 4px; align-items: center; }
+.seo-issue__do .btn { white-space: nowrap; }
+@media (max-width: 700px) { .seo-issue { flex-wrap: wrap; } .seo-issue > .grow { flex: 1 1 0; } .seo-issue__do { flex-basis: 100%; padding-left: 18px; } }
+
+/* what "Optimize the site" did, and what is left to decide */
+.opt-facts { margin: 16px 0 4px; display: grid; gap: 8px; }
+.opt-facts h3 { margin: 0; font-size: 14px; }
+.opt-fact, .opt-tip { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+.opt-fact { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.opt-fact > .grow, .opt-tip > .grow { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.opt-fact .hint, .opt-tip .hint { display: block; }
+.opt-fact__tick { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--ok, #1a7f4b); border: 1.5px solid currentColor; }
+.opt-fact__tick--no { color: var(--warn); }
+.seo-tip.opt-tip { flex-direction: row; }
+.opt-tip__do { flex: none; gap: 4px; }
+.opt-diff { margin-top: 6px; display: grid; gap: 4px; font-size: 13px; }
+.opt-diff del { color: var(--muted); text-decoration-color: var(--danger); }
+.opt-diff ins { text-decoration: none; font-weight: 500; }
+.opt-none { margin: 12px 0 0; }
+.opt-past { margin-top: 12px; }
+.opt-past > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.opt-past__row { display: flex; gap: 8px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.opt-past__row:last-child { border-bottom: 0; }
+.opt-past__row > .grow { min-width: 0; }
+.opt-facts + .hint, .opt-site .card__body > .hint:last-child { margin-top: 12px; }

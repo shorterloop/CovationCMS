@@ -5,8 +5,12 @@ Content lives in the CMS store (ctx.store: JSON files or MySQL): 'blog/posts/<id
 'blog/categories' and 'blog/authors'. Every change is in the activity log too. Published items become pages through pages(ctx): /blog/, /blog/<slug>/, archives by
 category, tag and author, feeds, a search index, /resources/ and /glossary/. They are framed by a page of the site
 (its head, shared header and footer), so they look like the rest of it, and are published like any other page.
+
+Posts and resources the theme brought as finished pages are items here too, each linked to its page (_theme_posts.py), and
+the theme's own lists follow the CMS when the site is built (_theme_lists.py).
 """
 import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
+import contextlib
 import datetime
 import html as htmllib
 import http.client
@@ -30,6 +34,8 @@ from features import _themekit as tk
 from features import _categories as cats
 from features import _collection_pages as cp
 from features import _gate as gate
+from features import _theme_posts as tp
+from features import _theme_lists as tl
 
 PERMS = {
     'blog.write': 'Write blog posts, resources and glossary terms, and submit them for review',
@@ -48,7 +54,7 @@ COLLS = {
     'glossary': {'label': 'Glossary', 'one': 'term', 'base': 'glossary'},
 }
 STATUSES = ('draft', 'review', 'scheduled', 'published')
-RESOURCE_TYPES = {'guide': 'Guide', 'ebook': 'E-book', 'template': 'Template', 'webinar': 'Webinar', 'report': 'Report',
+RESOURCE_TYPES = {'guide': 'Guide', 'ebook': 'E-book', 'template': 'Template', 'webinar': 'Webinar', 'report': 'Report', 'whitepaper': 'White paper',
                   'checklist': 'Checklist', 'case-study': 'Case study', 'video': 'Video', 'tool': 'Tool'}
 DEFAULTS = {
     'titles': {'posts': 'Blog', 'resources': 'Resources', 'glossary': 'Glossary'},
@@ -76,6 +82,15 @@ RATIOS = ('16/9', '3/2', '4/3', '1/1')
 
 ctx = None
 lock = threading.RLock()
+
+
+@contextlib.contextmanager
+def both():
+    """The server's lock, then ours: for work that may write a theme page. Publishing takes them in this order too."""
+    with ctx.lock, lock:
+        yield
+
+
 _items = {}                 # coll -> {id: item}
 _version = [0]
 _cache = {'key': None, 'pages': {}}
@@ -126,7 +141,9 @@ def load_all():
         for coll in COLLS:
             _items[coll] = {}
             for key in ctx.store.keys(KEYS[coll]):
-                reload_key(key)
+                it = sget(key)
+                if isinstance(it, dict) and it.get('id') == key[len(KEYS[coll]):]:
+                    _items[coll][it['id']] = normalize(coll, it)
         bump()
 
 
@@ -138,8 +155,11 @@ def reload_key(key):
             iid = key[len(prefix):]
             if isinstance(it, dict) and it.get('id') == iid:
                 _items.setdefault(coll, {})[iid] = normalize(coll, it)
+                tp.saved(coll, _items[coll][iid])           # an undo: its theme page says the same again
             else:
-                _items.setdefault(coll, {}).pop(iid, None)
+                gone = _items.setdefault(coll, {}).pop(iid, None)
+                if gone:
+                    tp.removed(coll, gone)
             bump()
             return True
     if key.startswith('blog/'):
@@ -162,7 +182,7 @@ def follow_activity():
     if _seen['id'] is None:
         _seen['id'] = top
         return
-    with lock:
+    with both():
         for r in sorted(rows, key=lambda r: r['id']):
             if r['id'] > _seen['id'] and str(r.get('target', '')).startswith('doc:'):
                 reload_key(r['target'][4:])
@@ -193,6 +213,7 @@ def default_category(coll, it):
 
 def write_item(coll, it, note=''):
     default_category(coll, it)
+    tp.saved(coll, it)                      # a post that is a page of the theme: the page follows
     sput(KEYS[coll] + it['id'], it, note)
     _items.setdefault(coll, {})[it['id']] = it
     bump()
@@ -646,6 +667,8 @@ def words(text):
 
 
 def reading_minutes(it):
+    if it.get('page') and it.get('minutes'):
+        return it['minutes']                # as its page says, until its text changes here
     return max(1, math.ceil(words(it.get('body', '')) / 225))
 
 
@@ -738,7 +761,7 @@ def shell():
     p = shell_page()
     if not p:
         return ' lang="en"', '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">', '', '', 'main', ''
-    text = ctx.read(p)
+    text = tp.rooted(ctx.read(p), ctx.rel_of(p))       # a theme's relative links are from its own page, not from ours
     html_attrs = (re.search(r'<html\b([^>]*)>', text, re.I) or [None, ' lang="en"'])[1]
     head = (re.search(r'<head\b[^>]*>(.*?)</head>', text, re.S | re.I) or [None, ''])[1]
     drops = [r'<title\b[^>]*>.*?</title>', r'<script\b[^>]*application/ld\+json[^>]*>.*?</script>',
@@ -1126,6 +1149,8 @@ def avatar(a, size=40):
 
 
 def url_of(coll, it, st):
+    if it.get('page'):
+        return ctx.page_url(it['page'])
     return f'/{st["bases"][coll]}/{it["slug"]}/'
 
 
@@ -1277,6 +1302,25 @@ def related_of(it, lst, n=3):
     return out[:n]
 
 
+def post_ld(it, st, url, desc=''):
+    """What search engines and assistants read about a post: BlogPosting, with its authors as people."""
+    seo, site = it['seo'], ctx.settings().get('siteName', '')
+    people = []
+    for a in [author_of(x) for x in it['authors']]:
+        same_as = [u for u in (a.get('links') or {}).values() if str(u).startswith('http')]
+        people.append({'@type': 'Person', 'name': a['name'], 'url': absu(tp.author_url(a['slug'])), **({'jobTitle': a['title']} if a.get('title') else {}),
+                       **({'sameAs': same_as} if same_as else {})})
+    image = seo.get('ogImage') or it.get('cover')
+    ld = {'@context': 'https://schema.org', '@type': 'BlogPosting', 'headline': it['title'][:110],
+          'description': desc or seo.get('description') or it.get('excerpt') or clip(it.get('body'), 158),
+          'datePublished': it.get('publishAt') or it['createdAt'], 'dateModified': it.get('updatedAt') or it.get('publishAt'),
+          'mainEntityOfPage': url, 'url': url, 'wordCount': words(it.get('body')), 'author': people or None,
+          'publisher': {'@type': 'Organization', 'name': site} if site else None,
+          'articleSection': cat_name(it['categories'][0]) if it['categories'] else None,
+          'keywords': ', '.join(it['tags']) or seo.get('keywords') or None, 'image': absu(image) if image else None}
+    return {k: v for k, v in ld.items() if v}
+
+
 def post_page(sh, it, st, lst, draft=False):
     show = st['show']
     b = st['bases']['posts']
@@ -1353,16 +1397,7 @@ def post_page(sh, it, st, lst, draft=False):
                    + f'{toc_block}{article}{extras}</article>{related}</div>')
     seo = it['seo']
     desc = seo.get('description') or it.get('excerpt') or clip(body, 158)
-    site = ctx.settings().get('siteName', '')
-    ld = {'@context': 'https://schema.org', '@type': 'BlogPosting', 'headline': it['title'][:110], 'description': desc,
-          'datePublished': it.get('publishAt') or it['createdAt'], 'dateModified': it.get('updatedAt') or it.get('publishAt'),
-          'mainEntityOfPage': absu(u), 'url': absu(u), 'wordCount': words(body),
-          'author': [{'@type': 'Person', 'name': a['name'], 'url': absu(f'/{b}/author/{a["slug"]}/')} for a in auths] or None,
-          'publisher': {'@type': 'Organization', 'name': site} if site else None,
-          'articleSection': cat_name(it['categories'][0]) if it['categories'] else None,
-          'keywords': ', '.join(it['tags']) or seo.get('keywords') or None,
-          'image': absu(seo.get('ogImage') or cover) if (seo.get('ogImage') or cover) else None}
-    ld = {k: v for k, v in ld.items() if v}
+    ld = post_ld(it, st, absu(u), desc)
     extra = ''
     if seo.get('keywords'):
         extra += f'\n<meta name="keywords" content="{esc(seo["keywords"])}">'
@@ -1539,6 +1574,49 @@ def redirect_page(to):
             f'<body><p>This page moved to <a href="{t}">{t}</a>.</p></body></html>\n')
 
 
+def own_page(it):
+    """The theme has this item's page: none is made for it. Without it (the theme was changed), the CMS makes one from the text."""
+    return bool(it.get('page')) and (tp.on_site(it) or not it.get('body'))
+
+
+def theme_addresses(out, st):
+    """Category and author pages the theme has are used in place of ours: ours are not made, and links go to the theme's."""
+    if not tp.held():
+        return out
+    swap, drop = {}, []
+    used = {'posts': (set(), set()), 'resources': (set(), set())}
+    for coll in used:
+        for it in sorted_live(coll):
+            if not own_page(it):
+                used[coll][0].update(it.get('categories') or [])
+                used[coll][1].update((it.get('authors') or []) if coll == 'posts' else [it.get('type')])
+    for coll in ('posts', 'resources'):
+        b = st['bases'][coll]
+        listed = (ctx.SITE / b / 'index.html').is_file()
+        for c in cats.listing(coll):
+            own, mine = tp.category_page(coll, c['slug']), f'{b}/category/{c["slug"]}/'
+            if own:
+                swap['/' + mine] = ctx.page_url(own)
+            if own or listed and c['slug'] not in used[coll][0]:      # nothing leads to it: the theme's list does not know it
+                drop.append(mine)
+        if listed:
+            drop.append(f'{b}/page/')
+            if coll == 'resources':
+                drop += [f'{b}/type/{k}/' for k in RESOURCE_TYPES if k not in used[coll][1]]
+            else:
+                drop += [f'{b}/author/{a["slug"]}/' for a in authors() if a['slug'] not in used[coll][1]]
+    for a in authors():
+        own, mine = tp.author_page(a['slug']), f'{st["bases"]["posts"]}/author/{a["slug"]}/'
+        if own:
+            swap['/' + mine] = ctx.page_url(own)
+            drop.append(mine)
+    out = {rel: text for rel, text in out.items() if not any(rel.startswith(d) for d in drop)}
+    if swap:
+        pat = re.compile('(' + '|'.join(re.escape(k) for k in sorted(swap, key=len, reverse=True)) + r')(?=["\'])')
+        out = {rel: pat.sub(lambda m: swap[m.group(1)], text) if isinstance(text, str) else text for rel, text in out.items()}
+    return out
+
+
 def build_pages():
     st = settings()
     sh = shell()
@@ -1567,7 +1645,8 @@ def build_pages():
             out.update(list_pages(sh, 'posts', lst, st, f'/{b}/author/{a}/', prof['name'], intro,
                                   trail + [(prof['name'], f'/{b}/author/{a}/')]))
         for p in posts:
-            out[f'{b}/{p["slug"]}/index.html'] = post_page(sh, p, st, posts)
+            if not own_page(p):
+                out[p.get('page') or f'{b}/{p["slug"]}/index.html'] = post_page(sh, p, st, posts)
             for old in p.get('oldSlugs') or []:
                 if old != p['slug'] and not any(q['slug'] == old for q in posts):
                     out.setdefault(f'{b}/{old}/index.html', redirect_page(url_of('posts', p, st)))
@@ -1584,16 +1663,18 @@ def build_pages():
         b = st['bases']['resources']
         out.update(cp.collection_pages(sh, 'resources', res, st))
         for r in res:
-            out[f'{b}/{r["slug"]}/index.html'] = resource_page(sh, r, st)
+            if not own_page(r):
+                out[r.get('page') or f'{b}/{r["slug"]}/index.html'] = resource_page(sh, r, st)
     terms = sorted_live('glossary')
     if terms:
         b = st['bases']['glossary']
         out.update(glossary_index(sh, terms, st))
         for t in terms:
-            out[f'{b}/{t["slug"]}/index.html'] = term_page(sh, t, st, terms)
+            if not own_page(t):
+                out[t.get('page') or f'{b}/{t["slug"]}/index.html'] = term_page(sh, t, st, terms)
     if posts or res or terms:
         out[f'{st["bases"]["posts"]}/search.json'] = search_index(st)
-    return out
+    return theme_addresses(out, st)
 
 
 def cache_key():
@@ -1603,7 +1684,8 @@ def cache_key():
     except OSError:
         sk = None
     s = ctx.settings()
-    return (_version[0], sk, s.get('liveUrl'), s.get('siteName'), _kit().get('sig'))
+    there = tuple(tp.on_site(it) for coll in COLLS for it in items(coll) if it.get('page'))
+    return (_version[0], sk, s.get('liveUrl'), s.get('siteName'), _kit().get('sig'), there)
 
 
 # ================================================================ hooks
@@ -1640,7 +1722,9 @@ def latest_block(coll, count, layout, st=None):
 
 
 def transform_html(text, rel, env, ctx_):
-    """Blocks of latest posts on ordinary pages are filled in with the posts as they are when the page is built."""
+    """Blocks of latest posts on ordinary pages are filled in with the posts as they are when the page is built, and the
+    theme's own lists of posts follow the CMS."""
+    text = theme_page(tl.sync(text, rel), rel)
     if 'data-blog-latest' not in text:
         return text
     st = settings()
@@ -1662,12 +1746,27 @@ def transform_html(text, rel, env, ctx_):
     return tk.add_bridge(''.join(out), _kit()) if pos else ''.join(out)
 
 
+def theme_page(text, rel):
+    """A post that is a page of the theme: what search engines read about a post, and the styles of blocks added here."""
+    coll, it = next(((c, i) for c in ('posts', 'resources') for i in items(c) if i.get('page') == rel and i['status'] == 'published'), (None, None))
+    if not it or '</head>' not in text:
+        return text
+    add = ''
+    if coll == 'posts' and not re.search(r'"@type"\s*:\s*"(?:BlogPosting|Article|NewsArticle|TechArticle)"', text):
+        add += jsonld(post_ld(it, settings(), absu(url_of(coll, it, {}))))
+    if 'class="blg-prose"' in text and 'data-cms-blog' not in text:
+        add += f'<style data-cms-blog>{css(settings())}</style>'
+    return text.replace('</head>', add + '</head>', 1) if add else text
+
+
 def scheduler():
     n = 0
     while True:
         try:
             if n % 3 == 0:
                 follow_activity()
+            if n % 12 == 1:
+                bring_in()
             n += 1
             tick()
         except Exception:
@@ -1675,9 +1774,25 @@ def scheduler():
         time.sleep(5)
 
 
+def bring_in():
+    """The theme's posts and resources join the CMS, and items follow pages that were changed in the page editor."""
+    if not ctx.READY.is_set():
+        return {}
+    follow_activity()
+    with both():
+        made = tp.adopt()
+        for coll in COLLS:
+            for it in items(coll):
+                if it.get('page'):
+                    tp.refresh(coll, it)
+    return made
+
+
 def tick():
     due = []
-    with lock:
+    if not any(it['status'] == 'scheduled' for coll in COLLS for it in items(coll)):
+        return
+    with both():
         for coll in COLLS:
             for it in items(coll):
                 if it['status'] == 'scheduled' and (parse_time(it.get('publishAt')) or now_utc()) <= now_utc():
@@ -1694,8 +1809,7 @@ def tick():
     entry = {'time': iso(), 'items': [i['title'] for _, i in due], 'published': False}
     if st['autoPublish']:
         env = st['autoPublishEnv'] if st['autoPublishEnv'] in ctx.env_ids() else ctx.PROD
-        bases = {st['bases'][c] for c, _ in due} | {st['bases']['posts']}
-        paths = [c['path'] for c in ctx.changes(env) if any(c['path'].startswith(b + '/') for b in bases)]
+        paths = paths_for([c for c, _ in due], env)
         try:
             if paths:
                 ctx.publish('scheduler', f'Scheduled: {names}', env, only=paths)
@@ -1815,7 +1929,7 @@ def save_item(coll, data, login, autosave=False, base=None, note=''):
     if not can(login, 'blog.write'):
         raise PermissionError('Your role does not allow writing')
     publisher = can(login, 'blog.publish')
-    with lock:
+    with both():
         iid = str(data.get('id') or '')
         old = _items.get(coll, {}).get(iid) if iid else None
         if iid and not old:
@@ -1850,7 +1964,9 @@ def save_item(coll, data, login, autosave=False, base=None, note=''):
         it['status'] = status
         if not it['title'].strip() and not autosave and status != 'draft':
             raise ValueError('Give it a title first')
-        it['slug'] = unique_slug(coll, it.get('slug') or it['title'] or 'untitled', it['id'])
+        it['slug'] = old['slug'] if old and old.get('page') else unique_slug(coll, it.get('slug') or it['title'] or 'untitled', it['id'])
+        if old and old.get('page') and it.get('body') != old.get('body'):
+            it['minutes'] = tp.minutes_of(it['body'])
         if old and old.get('slug') and old['slug'] != it['slug'] and old['status'] == 'published':
             it['oldSlugs'] = sorted(set((it.get('oldSlugs') or []) + [old['slug']]) - {it['slug']})
         if old and old.get('slug') and old['slug'] != it['slug'] and sys.modules.get('features.seo'):   # its Search & AI record goes along
@@ -1859,6 +1975,8 @@ def save_item(coll, data, login, autosave=False, base=None, note=''):
         if coll == 'posts' and not it['authors']:
             it['authors'] = [default_author(login)]
         it['updatedAt'], it['updatedBy'] = iso(), login
+        if it.get('page') and not it.get('pageBody'):
+            it['body'], it['bodyDoc'] = old.get('body', ''), None             # its text is edited on the page
         write_item(coll, it, 'Autosaved' if autosave else '')
         if status != (old or {}).get('status') and (status in ('published', 'scheduled') or (old or {}).get('status') in ('published', 'scheduled')):
             what = {'published': 'published', 'scheduled': f'scheduled for {it["publishAt"]}'}.get(status, f'unpublished (now {status})')
@@ -1959,6 +2077,7 @@ def summary(coll, it, st):
                                   'categories', 'tags', 'authors', 'featured', 'cover', 'type', 'reviewNote')}
     out['excerpt'] = it.get('excerpt') or clip(it.get('definition') or it.get('body'), 140)
     out['url'] = url_of(coll, it, st) if it.get('slug') else ''
+    out['page'] = it.get('page') or ''
     out['words'] = words(it.get('body'))
     return out
 
@@ -1982,6 +2101,7 @@ def wrap(fn):
 def api_items(handler, login):
     q = handler.query()
     coll = check_coll(q.get('coll', 'posts'))
+    bring_in()
     st = settings()
     lst = sorted(items(coll), key=lambda i: i.get('updatedAt') or '', reverse=True)
     handler.json({'items': [summary(coll, i, st) for i in lst]})
@@ -1991,6 +2111,9 @@ def api_item(handler, login):
     q = handler.query()
     coll = check_coll(q.get('coll', 'posts'))
     it = get_item(coll, q.get('id', ''))
+    if it.get('page'):
+        with both():
+            it = tp.refresh(coll, it)
     revs = revisions(coll, it['id'])
     pending = None
     if revs and revs[0]['autosave'] and (revs[0]['time'] or '') >= (it.get('updatedAt') or ''):
@@ -2021,6 +2144,7 @@ def api_save(handler, login):
 
 
 def trash_item(coll, it):
+    tp.removed(coll, it)
     ctx.store.delete(KEYS[coll] + it['id'], note=f'Deleted "{it["title"]}" (undo it in the activity log)')
     _items[coll].pop(it['id'], None)
     bump()
@@ -2029,7 +2153,7 @@ def trash_item(coll, it):
 def api_delete(handler, login):
     b = handler.body_json()
     coll = check_coll(b.get('coll', 'posts'))
-    with lock:
+    with both():
         for iid in b.get('ids') or []:
             it = _items[coll].get(iid)
             if not it:
@@ -2045,7 +2169,7 @@ def api_bulk(handler, login):
     coll = check_coll(b.get('coll', 'posts'))
     action, value = b.get('action'), b.get('value')
     done = 0
-    with lock:
+    with both():
         for iid in b.get('ids') or []:
             it = _items[coll].get(iid)
             if not it:
@@ -2278,6 +2402,10 @@ def api_preview(handler, login):
 def render_one(coll, it, st, draft=True):
     sh = shell()
     it = {**it, 'slug': it.get('slug') or 'draft', 'title': it.get('title') or 'Untitled'}
+    own = tp.page_text(it) if it.get('page') else ''
+    if own:                                 # a page of the theme, with the item's words in it
+        text = ctx.features.transform_html(tp.write(own, it, coll), it['page'], 'preview', ctx)
+        return ctx.preview_html(text)
     if coll == 'posts':
         text = post_page(sh, it, st, sorted_live('posts'), draft=draft)
     elif coll == 'resources':
@@ -2334,7 +2462,8 @@ def api_design_preview(handler, login):
 def paths_for(colls, env):
     st = settings()
     bases = {st['bases'][c] for c in colls} | {st['bases']['posts']}     # the search index lives under the blog
-    return [c['path'] for c in ctx.changes(env) if any(c['path'].startswith(b + '/') for b in bases)]
+    own = {i['page'] for c in colls for i in items(c) if i.get('page')}  # white papers and guides have folders of their own
+    return [c['path'] for c in ctx.changes(env) if c['path'] in own or any(c['path'].startswith(b + '/') for b in bases)]
 
 
 def api_publish(handler, login):

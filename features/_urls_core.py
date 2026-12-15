@@ -341,7 +341,7 @@ def blog_items():
         out = {}
         for coll in BLOG_COLLS:
             for it in blog.items(coll):
-                if it.get('slug'):
+                if it.get('slug') and not it.get('page'):          # a page of the theme is followed as the file it is
                     out[f'{coll}:{it["id"]}'] = {'coll': coll, 'item': it, 'rel': blog.url_of(coll, it, st).strip('/') + '/index.html'}
         return out
     except Exception:
@@ -504,10 +504,11 @@ def sync(publishing=False, user='', rewrite=False, rollback=False):
         if publishing:
             publish_state(reg, rd, lf, t, rollback=rollback)
         ensure_rules(reg, rd, user)
+        unlisted = CTX.features.unlisted(CTX)                            # hidden from search in Search & AI
         for pid, r in pages.items():
             r['status'] = status_of(r)
             r['url'] = abs_url(r.get('path', ''), prim) if r.get('path') else ''
-            r['indexable'] = bool(served(r) and not r.get('noindex') and s.get('liveIndexing', True)
+            r['indexable'] = bool(served(r) and not r.get('noindex') and r.get('file') not in unlisted and s.get('liveIndexing', True)
                                   and not CTX.shadowed_by_app(r.get('file', '')))
             r['inSitemap'] = bool(r['indexable'] and r.get('liveKey') and r.get('liveKey') == r.get('key') and not r.get('canonicalOverride') and prim)
         save(REG, reg)

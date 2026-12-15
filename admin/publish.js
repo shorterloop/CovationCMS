@@ -1,5 +1,5 @@
 // "Where do you want to publish?": asked every time someone publishes, from the Overview or the editor.
-import { api, esc, h, toast, fail, modal, pageAddress } from './common.js';
+import { api, moment, esc, h, toast, fail, modal, pageAddress } from './common.js';
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -207,7 +207,7 @@ export function publishWidget() {
 export const watchPublish = () => { if (widget && widget.poke) widget.poke(); };
 
 function timeAgo(iso) {
-  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  const s = (Date.now() - moment(iso).getTime()) / 1000;
   if (s < 60) return 'just now';
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;

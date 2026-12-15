@@ -37,15 +37,23 @@ def where(page):
     return '/' + p.strip('/') if p.strip('/') else '/'
 
 
-def pdf(audit, site_name):
-    """The audit as a PDF report (bytes)."""
-    doc = PDF(footer=f'{site_name} · Website health report · {nice_time(audit.get("finished") or audit.get("time"))}')
+def host(url):
+    """https://www.example.com/ as people say it: www.example.com"""
+    return re.sub(r'^https?://', '', url or '').rstrip('/')
+
+
+def pdf(audit, site_name, site_url=''):
+    """The audit as a PDF report (bytes). site_url: the address of the site that was checked."""
+    at = host(site_url)
+    doc = PDF(title=f'Website health report: {site_name}' + (f' ({at})' if at else ''),
+              footer=f'{site_name}{" · " + at if at else ""} · Website health report · {nice_time(audit.get("finished") or audit.get("time"))}')
     m = doc.margin
     W = doc.w - 2 * m
     y = m
     doc.rect(0, 0, doc.w, 6, fill=ROSE)
     doc.text(m, y + 14, 'WEBSITE HEALTH REPORT', 9, True, ROSE)
     y = doc.para(m, y + 22, site_name, W, 22, True, NAVY)
+    y = doc.para(m, y + 2, site_url or 'No site address is set', W, 12, bool(site_url), ROSE if site_url else MUTED)
     y = doc.para(m, y + 2, f'Audit of the published site, {nice_time(audit.get("finished") or audit.get("time"))}. '
                            f'{len(audit.get("pages") or [])} pages checked. Started by {audit.get("by") or "the schedule"} ({audit.get("trigger", "manual")}).', W, 10, False, MUTED)
     if audit.get('status') != 'done':
@@ -128,13 +136,13 @@ def _bar(score):
             f'<td style="background:#EEEFF6;height:8px;font-size:0;line-height:0">&nbsp;</td></tr></table>')
 
 
-def email_audit(audit, site_name, link, heading=None):
+def email_audit(audit, site_name, link, heading=None, site_url=''):
     """(subject, html, text) for one audit."""
     e = htmllib.escape
     overall = audit.get('overall')
     counts = audit.get('counts') or {}
     cats = audit.get('scores') or {}
-    subject = heading or f'Website health for {site_name}: {overall if overall is not None else "—"}/100' + (f', {counts.get("critical")} critical' if counts.get('critical') else '')
+    subject = heading or f'Website health for {named(site_name, site_url)}: {overall if overall is not None else "—"}/100' + (f', {counts.get("critical")} critical' if counts.get('critical') else '')
     top = sorted([i for i in audit.get('issues') or [] if i.get('status') not in ('ignored',) and i.get('source') != 'ai'],
                  key=lambda i: C.SEVERITIES.index(i['sev']) if i['sev'] in C.SEVERITIES else 9)[:5]
     rows = ''.join(f'<tr><td style="padding:6px 0;color:#2A2D3A;font-size:14px;width:130px">{e(lab)}</td><td style="padding:6px 12px">{_bar((cats.get(cid) or {}).get("score"))}</td>'
@@ -154,6 +162,7 @@ def email_audit(audit, site_name, link, heading=None):
 <tr><td style="height:5px;background:#B4597F;border-radius:12px 12px 0 0;font-size:0;line-height:0">&nbsp;</td></tr>
 <tr><td style="padding:28px 28px 8px"><div style="font-size:12px;letter-spacing:.08em;color:#8C4265;font-weight:700">WEBSITE HEALTH</div>
 <h1 style="margin:6px 0 4px;font-size:22px;color:#3B4268">{e(site_name)}</h1>
+{_site_line(site_url)}
 <p style="margin:0;color:#5E6272;font-size:14px">Audit of the published site, {e(nice_time(audit.get('finished') or audit.get('time')))} · {len(audit.get('pages') or [])} pages</p></td></tr>
 <tr><td style="padding:16px 28px">{note}<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td style="width:150px;vertical-align:top"><div style="font-size:44px;font-weight:800;color:#3B4268;line-height:1">{'—' if overall is None else overall}<span style="font-size:16px;color:#8B8E9C;font-weight:500"> / 100</span></div>
@@ -164,7 +173,7 @@ def email_audit(audit, site_name, link, heading=None):
 <tr><td style="padding:24px 28px">{cta}</td></tr>
 <tr><td style="padding:0 28px 24px;color:#8B8E9C;font-size:12px">The score is the average of the measured categories (not measured ones are left out). You get this email because of the Website health email settings.</td></tr>
 </table></td></tr></table></body></html>"""
-    text = [f'Website health: {site_name}', f'Audit of {nice_time(audit.get("finished") or audit.get("time"))}, {len(audit.get("pages") or [])} pages', '',
+    text = [f'Website health: {site_name}', *([site_url] if site_url else []), f'Audit of {nice_time(audit.get("finished") or audit.get("time"))}, {len(audit.get("pages") or [])} pages', '',
             f'Health score: {"not measured" if overall is None else f"{overall}/100"} ({label_of(overall)})']
     text += [f'  {lab}: ' + ('not measured' if (cats.get(cid) or {}).get('score') is None else str((cats.get(cid) or {}).get('score'))) for cid, lab in C.CATEGORIES]
     text += ['', 'Issues: ' + ', '.join(f'{SEV_LABEL[s]} {counts.get(s, 0)}' for s in C.SEVERITIES)]
@@ -174,11 +183,20 @@ def email_audit(audit, site_name, link, heading=None):
     return subject, html_, '\n'.join(text)
 
 
-def email_alert(site_name, title, body, link):
+def named(site_name, site_url):
+    return f'{site_name} ({host(site_url)})' if site_url else site_name
+
+
+def _site_line(site_url):
+    e = htmllib.escape
+    return f'<p style="margin:0 0 6px;font-size:14px"><a href="{e(site_url)}" style="color:#8C4265">{e(host(site_url))}</a></p>' if site_url else ''
+
+
+def email_alert(site_name, title, body, link, site_url=''):
     e = htmllib.escape
     html_ = f"""<!doctype html><html><head><meta charset="utf-8"><title>{e(title)}</title></head><body style="margin:0;padding:24px 12px;background:#F6F6F8;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #E5E5EC;border-radius:12px"><tr><td style="padding:24px">
-<div style="font-size:12px;letter-spacing:.08em;color:#8C4265;font-weight:700">{e(site_name.upper())}</div><h1 style="font-size:18px;color:#3B4268;margin:6px 0 8px">{e(title)}</h1>
+<div style="font-size:12px;letter-spacing:.08em;color:#8C4265;font-weight:700">{e(site_name.upper())}</div>{_site_line(site_url)}<h1 style="font-size:18px;color:#3B4268;margin:6px 0 8px">{e(title)}</h1>
 <p style="color:#2A2D3A;font-size:14px;line-height:1.5;margin:0 0 16px">{e(body)}</p>{f'<a href="{e(link)}" style="display:inline-block;background:#4A5279;color:#fff;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:6px;font-size:14px">Open in the admin</a>' if link else ''}
 </td></tr></table></body></html>"""
-    return title, html_, f'{title}\n\n{body}\n' + (f'\n{link}\n' if link else '')
+    return title, html_, f'{title}\n{named(site_name, site_url)}\n\n{body}\n' + (f'\n{link}\n' if link else '')

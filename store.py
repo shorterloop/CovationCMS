@@ -284,7 +284,8 @@ def _record(key, before, after, note=''):
         return
     user, t = actor(), time.time()
     last = backend.last_activity(user, 'doc:' + key)
-    if last and last.get('kind') == 'doc' and t - last['time'] < COALESCE_SECONDS and not last.get('revertedAt'):
+    if last and last.get('kind') == 'doc' and t - last['time'] < COALESCE_SECONDS and not last.get('revertedAt') \
+            and not getattr(_local, 'undoing', False):          # an undo is an entry of its own: what follows the log has to see it
         backend.update_activity(last['id'], after=a, time=t, summary=note or _summary(last.get('before'), a))
         return
     backend.add_activity({'time': t, 'user': user, 'kind': 'doc', 'action': 'deleted' if after is None else 'saved',
@@ -360,10 +361,14 @@ def revert(eid, user):
         if problem:
             raise ValueError(problem)
         set_actor(user)
-        if new is None:
-            delete(key, note=f'Undid change #{e["id"]}')
-        else:
-            put(key, new, note=f'Undid change #{e["id"]}')
+        _local.undoing = True
+        try:
+            if new is None:
+                delete(key, note=f'Undid change #{e["id"]}')
+            else:
+                put(key, new, note=f'Undid change #{e["id"]}')
+        finally:
+            _local.undoing = False
     else:
         fn = next((f for p, f in REVERTERS.items() if e.get('target', '').startswith(p)), None)
         fn(e, user)

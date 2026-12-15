@@ -237,12 +237,13 @@ function compareHtml(run) {
 
 function finished(box, run, data, ctx, reload) {
   box.innerHTML = '';
-  const can = data ? data.can : { run: true, fix: false };
+  const can = data ? data.can : { run: true, fix: false }, site = (data && data.site) || {};
   const fixable = run.findings.filter(f => f.page && f.status === 'open');
   const facts = [run.finished ? `Finished ${esc(ago(run.finished))}` : '', run.cost != null ? `Claude ${esc(money(run.cost))}` : '',
     run.units ? `${esc(run.units)} SE Ranking credits` : '', run.dfsCost ? `DataForSEO ${esc(money(run.dfsCost))}` : '', run.seCalls ? plural(run.seCalls, 'data call') : '', run.by ? `by ${esc(run.by)}` : ''].filter(Boolean);
   const head = h(`<section class="card sk-head"><div class="card__head"><div><h2>${esc(run.title)}</h2>
-    <p class="hint">${esc(run.target || '')}${facts.length ? ' · ' + facts.join(' · ') : ''}</p></div>${badge(STATUS[run.status] || [run.status, ''])}</div>
+    <p class="sk-site">${site.name ? `<strong>${esc(site.name)}</strong> ` : ''}${site.domain ? `<a href="https://${esc(site.domain)}" target="_blank" rel="noopener">https://${esc(site.domain)}</a>` : ''}</p>
+    <p class="hint">${run.target && run.target !== site.domain ? `About ${esc(run.target)}${facts.length ? ' · ' : ''}` : ''}${facts.join(' · ')}</p></div>${badge(STATUS[run.status] || [run.status, ''])}</div>
     <div class="card__body">${run.error ? `<div class="notice notice-warn">${esc(run.error)}</div>` : ''}${run.summary ? `<p class="sk-summary">${esc(run.summary)}</p>` : ''}
     ${run.status === 'done' ? `<div class="sk-next"><div class="sk-next__go">${fixable.length && can.fix ? `<button class="btn btn-primary" type="button" data-fixall>Fix ${plural(fixable.length, 'problem')}</button>` : ''}
       ${can.run ? `<button class="btn${fixable.length && can.fix ? '' : ' btn-primary'}" type="button" data-act>${run.acted ? 'Look for more fixes' : 'Turn into fixes and drafts'}</button>` : ''}

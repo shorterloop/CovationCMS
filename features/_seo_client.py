@@ -242,13 +242,14 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid #e3e6ec;font-size:1
 def render(S, c, g):
     b = c['colour'] or DEFAULT_COLOUR
     name = c['title'] or g['site'] or 'Search report'
-    client = c['client'] or g['site'] or ''
+    client = c['client'] or S.CTX.settings().get('siteName') or g['site'] or ''
     on = set(c['sections'])
+    link = f'<a href="https://{_e(g["site"])}">https://{_e(g["site"])}</a>' if g['site'] else ''
     parts = [f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
              f'<meta name="robots" content="noindex,nofollow"><title>{_e(client)} search report, {_e(_period(g))}</title>'
              f'<style>:root{{--b:{b}}}{STYLE}</style></head><body><main class="page">',
              f'<header><div><p class="muted small" style="margin:0 0 6px">{_e(name)}</p><h1>Search report{": " + _e(client) if client else ""}</h1>'
-             f'<p class="muted" style="margin:0">{_e(_period(g))}{" · " + _e(g["site"]) if g["site"] and g["site"] != client else ""}</p></div>'
+             f'<p class="muted" style="margin:0">{_e(_period(g))}{" · " + link if g["site"] else ""}</p></div>'
              + (f'<img src="{_e(c["logo"])}" alt="{_e(name)}">' if c.get('logo') else '') + '</header>']
     if c.get('intro'):
         parts.append(f'<p class="lead">{_e(c["intro"])}</p>')
@@ -380,10 +381,10 @@ def make(S, login, send=False):
         raise ValueError('There is nothing to report yet. Set up tracking and run a first check.')
     rid = secrets.token_hex(6)
     html = render(S, c, g)
-    title = f'{c["client"] or g["site"] or "Search"} report, {_period(g)}'
+    title = f'{c["client"] or S.CTX.settings().get("siteName") or g["site"] or "Search"} report, {_period(g)}'
     row = {'id': rid, 'time': S._now(), 'by': login, 'title': title, 'from': T._iso(g['from']), 'to': T._iso(g['to']), 'days': c['days'],
            'token': secrets.token_urlsafe(24) if c['share'] else '', 'emailed': '', 'emailError': ''}
-    S._put(ONE + rid, {'html': html, 'md': markdown(c, g), 'title': title, 'brand': c['title'] or g['site'] or ''})
+    S._put(ONE + rid, {'html': html, 'md': markdown(c, g), 'title': title, 'brand': c['title'] or g['site'] or '', 'site': g['site'] or ''})
     with S._lock:
         rows = reports(S)
         rows.insert(0, row)
@@ -492,4 +493,4 @@ def public(handler):
 
 def pdf(S, rid):
     row, body = get(S, rid)
-    return MD.pdf(body['title'], [tuple(x) for x in body.get('md') or []], f'Prepared by {body.get("brand") or ""}')
+    return MD.pdf(body['title'], [tuple(x) for x in body.get('md') or []], ' · '.join(x for x in (f'https://{body["site"]}' if body.get('site') else '', f'Prepared by {body.get("brand") or ""}') if x))

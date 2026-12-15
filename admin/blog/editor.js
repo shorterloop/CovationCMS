@@ -1,5 +1,5 @@
 // The full-screen editor for a post, resource or glossary term.
-import { api, esc, h, toast, fail, modal, confirmBox, formBox, popMenu, copyText, slugify, ago, when, go } from '../common.js';
+import { api, esc, h, toast, fail, modal, confirmBox, formBox, popMenu, copyText, slugify, ago, when, go, editUrl } from '../common.js';
 import { pickMedia } from '../media.js';
 import { COLL, STATUS, statusBadge, meta, toLocalInput, fromLocalInput, previewSrc, askAI, aiReady } from './shared.js';
 import { richEditor } from './rich.js';
@@ -25,7 +25,10 @@ export async function openEditor(coll, id, onClose = () => {}) {
   }
   let url = data ? data.url : '';
   const canEdit = !id || (data && data.canEdit);
-  const base = `/${m.settings.bases[coll]}/`;
+  // A post that came with the theme as a page keeps that page: its address is changed in Pages, and a page made of many
+  // different sections keeps its text in the page editor. Title, summary, picture, date and the rest are changed here.
+  const page = item.page || '', onPage = !!page && !item.pageBody;
+  const base = page && url ? url.replace(/[^/]*\/?$/, '') : `/${m.settings.bases[coll]}/`;
   const section = C.section;
   // Addresses: /admin/blog/new, /admin/blog/edit/<id> (and the same under resources and glossary); closing goes to the list.
   const listPath = `/admin/${section}`;
@@ -75,7 +78,9 @@ export async function openEditor(coll, id, onClose = () => {}) {
     ? writingEditor({ html: item.body, doc: item.bodyDoc, source: data && data.bodyHtml, onChange: () => touch(), placeholder: bodyPlaceholder,
       onWords: n => { words.textContent = n ? `${n.toLocaleString()} word${n === 1 ? '' : 's'}` : ''; } })
     : richEditor({ html: item.body, placeholder: bodyPlaceholder, onChange: () => touch() });
-  $('.be__body').append(body.el);
+  $('.be__body').append(onPage ? h(`<div class="be__onpage"><strong>The text is edited on the page</strong>
+    <p>This ${C.one} is a page of the theme with its own layout, so its text stays in the page editor. The title, summary, picture, date, categories and search texts are changed here, and the page follows.</p>
+    <a class="btn btn-primary btn-sm" href="${esc(editUrl(page))}">Edit the text on the page</a></div>`) : body.el);
 
   // The settings panel opens beside the text on wide screens; Focus hides everything but the writing.
   const sideBtn = $('[data-side]');
@@ -109,7 +114,7 @@ export async function openEditor(coll, id, onClose = () => {}) {
     </section>
     <section class="be__group"><h3>Address</h3>
       <div class="field"><div class="be__slug"><span class="hint mono">${esc(base)}</span><input class="input mono" data-k="slug" aria-label="Address" placeholder="made-from-the-title"><span class="hint mono">/</span></div>
-        <span class="hint be__url"></span></div>
+        <span class="hint be__url"></span>${page ? `<span class="hint">A page of the theme. Change its address in <a href="/admin/pages">Pages</a>, or <a href="${esc(editUrl(page))}">open it in the page editor</a>.</span>` : ''}</div>
     </section>
     ${coll === 'resources' ? `<section class="be__group"><h3>Resource</h3>
       <div class="field"><label for="be-type">Type</label><select id="be-type" class="input" data-k="type">${Object.entries(m.resourceTypes).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>
@@ -140,6 +145,7 @@ export async function openEditor(coll, id, onClose = () => {}) {
   S.addEventListener('input', () => touch());
   S.addEventListener('change', () => touch());
   let slugEdited = !!item.slug;
+  if (page) field('slug').readOnly = true;
   field('slug').addEventListener('input', () => { slugEdited = true; });
   title.addEventListener('input', () => { if (!slugEdited && !(item.status === 'published')) field('slug').value = slugify(title.value).slice(0, 120); });
 
@@ -276,8 +282,8 @@ export async function openEditor(coll, id, onClose = () => {}) {
 
   // one click for search, answers and AI: the post's record, applied over these fields when it is published
   const opt = optimizeBox({
-    path: () => { const s = field('slug').value || slugify(title.value); return s ? `${base}${s}/index.html`.replace(/^\/+/, '') : ''; },
-    html: () => `<!DOCTYPE html><html><head><title>${esc(title.value)}</title></head><body><main><h1>${esc(title.value)}</h1>${excerpt ? `<p>${esc(excerpt.value)}</p>` : ''}${def ? def.getHTML() : ''}${body.getHTML()}</main></body></html>`,
+    path: () => { if (page) return page; const s = field('slug').value || slugify(title.value); return s ? `${base}${s}/index.html`.replace(/^\/+/, '') : ''; },
+    html: () => onPage ? '' : `<!DOCTYPE html><html><head><title>${esc(title.value)}</title></head><body><main><h1>${esc(title.value)}</h1>${excerpt ? `<p>${esc(excerpt.value)}</p>` : ''}${def ? def.getHTML() : ''}${body.getHTML()}</main></body></html>`,
     own: () => ({ title: Q.querySelector('[data-s=title]').value || title.value, description: Q.querySelector('[data-s=description]').value || (excerpt ? excerpt.value : '') }),
   });
   if (canEdit) { Q.prepend(opt.el); opt.load(); }

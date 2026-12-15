@@ -48,7 +48,28 @@ Claude also suggests changes to the page's own text. Suggestions are never appli
 
 **The whole site.** **Search & AI → Site-wide → Optimize the site** writes the default description, the description of who runs the site, **About this site** and the `llms.txt` introduction. **Put back the texts from before** undoes the last run.
 
+It also does what can be done without asking, and lists it under **In place**:
+
+- Utility pages (search, booking confirmation, thank-you pages) are hidden from search engines, the sitemap and `llms.txt`. Visitors can still open them. Put a page back with **Show the list**, and it stays back.
+- Every title gets one format, such as "Pricing | Your site".
+
+What is left is under **For you to decide**: change the words (you see before and after, and can edit them), **I did this** or **Not for us**. A suggestion you have answered is not made again.
+
 Each page is one Claude request, billed to your key; the site-wide texts are one more. The cost is shown after each run. Optimizing every page runs in the background with a progress bar, at most 12 pages a minute and 400 AI requests a day per person.
+
+## Checks
+
+**Search & AI → Checks** reads every page and lists its problems, each with a button:
+
+| Problem | What the button does |
+| --- | --- |
+| Title or description missing, short, long or repeated | Claude writes it. Without a Claude key, or when its answer does not pass the checks, you write it |
+| Broken link | Suggests the page with the closest address, on this page or on every page with that link, or takes the link out |
+| Picture over 300 KB | Makes it lighter in your browser and replaces it everywhere |
+| No page links here | Adds a link in the footer, or hides the page from search |
+| Headings, language, structured data, share tags, picture sizes | Corrects the page |
+
+**Fix automatically** does all of them that need no answer from you, in the background. The question before it starts says how much of it uses Claude. Every page keeps its version from before, and nothing goes live until you publish. **Ignore** hides a problem that is meant to be; ignored problems are listed at the end.
 
 ## Search engine connections
 

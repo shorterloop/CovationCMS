@@ -19,6 +19,8 @@ import urllib.robotparser
 from html.parser import HTMLParser
 
 from . import _seo_optimize as OPT
+from . import _seo_site as SITE
+from . import _seo_fix as FIX
 
 CTX = None
 _lock = threading.RLock()
@@ -40,7 +42,10 @@ DEFAULTS = {
     'pages': {},                        # rel -> {summary, type, jsonld}
     'llms': {'enabled': True, 'full': True, 'markdown': True, 'intro': '', 'sections': []},   # markdown: /<page>/index.md for agents
     'indexnow': {'enabled': False, 'key': ''},
-    'siteAi': {},                       # the last site-wide optimize: time, user, suggestions, the texts before it
+    'siteAi': {},                       # the last site-wide optimize: time, user, the texts before it
+    # features/_seo_site.py: pages hidden from search (rel -> why), pages a person put back in search, one title format,
+    # Claude's suggestions with what became of each, and the problems in Checks that are meant to be
+    'hidden': {}, 'listed': [], 'titles': {}, 'siteTips': [], 'ignored': [], 'footerLinks': [],
 }
 
 
@@ -106,10 +111,12 @@ class Page(HTMLParser):
         self.times = 0
         self.lists = self.tables = 0
         self.words = []
+        self.main_words = 0        # of them, how many are in <main>: not the menu, not the footer
         self._stack = []
         self._cap = None           # (kind, cms, parts)
         self._in = {'title': False, 'script': None, 'style': False}
         self._skip = 0
+        self._hide = None          # depth of the aria-hidden element we are in: decoration and copies made for animation
         self.feed(text)
         self.close()
 
@@ -143,7 +150,11 @@ class Page(HTMLParser):
             self.tables += 1
         if tag in SKIP:
             self._skip += 1
-        if re.fullmatch(r'h[1-6]', tag):
+        if a.get('aria-hidden') == 'true' and self._hide is None and tag not in self.VOID:
+            self._hide = len(self._stack)
+        if self._hide is not None:
+            pass
+        elif re.fullmatch(r'h[1-6]', tag):
             self._cap = (tag, cms, [], bool(self._skip))
         elif tag in ('p', 'li', 'dd', 'blockquote') and self._cap is None and not self._skip:
             self._cap = (tag, cms, [], False)
@@ -166,7 +177,7 @@ class Page(HTMLParser):
             self._in['style'] = False
         if tag in SKIP and self._skip:
             self._skip -= 1
-        if self._cap and self._cap[0] == tag:
+        if self._cap and self._cap[0] == tag and self._hide is None:
             kind, cms, parts, skipped = self._cap
             text = re.sub(r'\s+', ' ', ''.join(parts)).strip()
             if kind.startswith('h'):
@@ -177,19 +188,24 @@ class Page(HTMLParser):
         if tag in self._stack:
             while self._stack and self._stack.pop() != tag:
                 pass
+            if self._hide is not None and len(self._stack) <= self._hide:
+                self._hide = None
 
     def handle_data(self, data):
         if self._in['title']:
             self.title += data
         elif self._in['script'] is not None:
             self._script.append(data)
-        elif self._in['style']:
+        elif self._in['style'] or self._hide is not None:
             pass
         else:
             if self._cap:
                 self._cap[2].append(data)
             if not self._skip:
-                self.words.extend(data.split())
+                new = data.split()
+                self.words.extend(new)
+                if 'main' in self._stack:
+                    self.main_words += len(new)
 
     @property
     def text(self):
@@ -197,9 +213,14 @@ class Page(HTMLParser):
 
 
 def visible_markdown(p):
-    """The page's main words, as Markdown-ish text for llms-full.txt."""
-    out = []
+    """The page's main words, as Markdown-ish text for llms-full.txt. The same heading or sentence again (tabs that repeat their
+    heading in every panel) is left out: a visitor sees it once."""
+    out, seen = [], set()
     for kind, text, _ in p.blocks:
+        if len(text) >= 20:
+            if text in seen:
+                continue
+            seen.add(text)
         if kind.startswith('h'):
             out.append('\n' + '#' * min(int(kind[1]) + 1, 6) + ' ' + text)
         elif kind == 'li':
@@ -211,8 +232,9 @@ def visible_markdown(p):
 
 # ---------------------------------------------------------------- checks
 
-def issue(sev, code, msg, cms=None, fix=''):
-    return {'severity': sev, 'code': code, 'message': msg, 'cms': cms, 'fix': fix}
+def issue(sev, code, msg, cms=None, fix='', target=''):
+    """target: the file or address it is about, for the Fix button (_seo_fix.py)."""
+    return {'severity': sev, 'code': code, 'message': msg, 'cms': cms, 'fix': fix, **({'target': target} if target else {})}
 
 
 def resolve_local(base_rel, href):
@@ -351,9 +373,9 @@ def check_page(rel, text, c, known=None, images=None):
             local = resolve_local(rel, src)
             size = images.get(local) if local else None
             if size and size > 1024 * 1024:
-                out.append(issue('error', 'img-heavy', f'A picture is {size // 1024} KB: {src[-60:]}. Keep pictures under 300 KB.', img['cms']))
+                out.append(issue('error', 'img-heavy', f'A picture is {size // 1024} KB: {src[-60:]}. Keep pictures under 300 KB.', img['cms'], target=local))
             elif size and size > 300 * 1024:
-                out.append(issue('warn', 'img-heavy', f'A picture is {size // 1024} KB: {src[-60:]}. Keep pictures under 300 KB.', img['cms']))
+                out.append(issue('warn', 'img-heavy', f'A picture is {size // 1024} KB: {src[-60:]}. Keep pictures under 300 KB.', img['cms'], target=local))
     canon = next((h for r, h in p.links if 'canonical' in r.split()), None)
     if not canon:
         out.append(issue('info', 'canonical', 'No canonical address in the draft. Publishing adds the page\'s own address on the primary domain.'))
@@ -370,7 +392,7 @@ def check_page(rel, text, c, known=None, images=None):
         try:
             data = json.loads(raw)
         except ValueError as e:
-            out.append(issue('error', 'jsonld-invalid', f'Structured data is not valid JSON{_where(e)}.'))
+            out.append({**issue('error', 'jsonld-invalid', f'Structured data is not valid JSON{_where(e)}.'), 'repairable': FIX.lenient(raw) is not None})
             continue
         items = data if isinstance(data, list) else data.get('@graph', [data]) if isinstance(data, dict) else []
         if isinstance(data, dict) and '@context' not in data:
@@ -386,7 +408,7 @@ def check_page(rel, text, c, known=None, images=None):
                 continue
             seen.add(local)
             if not exists(local, known):
-                out.append(issue('error', 'link-broken', f'Broken link to /{local}', cms, 'Fix the address in Links.'))
+                out.append(issue('error', 'link-broken', f'Broken link to /{local}', cms, target=local))
     return p, out
 
 
@@ -399,43 +421,120 @@ def site_pages():
     return out
 
 
-def run_checks():
-    c = conf()
-    pages = site_pages()
-    known = {CTX.rel_of(f) for f in CTX.walk(CTX.SITE)} | set(CTX.feature_pages())
-    images = {CTX.rel_of(f): f.stat().st_size for f in CTX.walk(CTX.SITE, {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif'})}
-    made = set(CTX.feature_pages())
-    results, titles, descs, linked = [], {}, {}, set()
-    for rel, text in sorted(pages.items()):
-        p, issues = check_page(rel, OPT.apply_head(text, (c['pages'] or {}).get(rel)), c, known, images)
-        t = re.sub(r'\s+', ' ', p.title).strip()
-        d = (p.metas.get('description') or '').strip()
-        if t:
-            titles.setdefault(t, []).append(rel)
-        if d:
-            descs.setdefault(d, []).append(rel)
+def known_paths(pages):
+    """Every address the published site answers: the drafts, pages features make, and the files Publish writes (llms.txt,
+    sitemap.xml, the Markdown copies...)."""
+    known = {CTX.rel_of(f) for f in CTX.walk(CTX.SITE)} | set(CTX.feature_pages()) | set(pages)
+    try:
+        known |= set(CTX.generated_files(CTX.SITE))
+    except Exception:
+        known |= {'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt'}
+    if site_url():
+        known.add('sitemap.xml')
+    if conf()['llms'].get('markdown', True):
+        known |= {md_rel(r) for r in pages}
+    return known
+
+
+def site_facts(pages, c):
+    """What a page's checks need to know about the others: the addresses there are, who has which title, who links where."""
+    f = {'known': known_paths(pages), 'made': set(CTX.feature_pages()), 'titles': {}, 'descs': {}, 'linked': {},
+         'images': {CTX.rel_of(x): x.stat().st_size for x in CTX.walk(CTX.SITE, {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif'})}}
+    for rel, text in pages.items():
+        text = SITE.head(text, rel, c)
+        p = _parsed(rel, text)
+        if not SITE.skipped(rel, text):
+            f['titles'].setdefault(re.sub(r'\s+', ' ', p.title).strip(), []).append(rel)
+            f['descs'].setdefault((p.metas.get('description') or '').strip(), []).append(rel)
         for href, _ in p.anchors:
             local = resolve_local(rel, href)
             if local is not None:
                 for cand in (local, local.rstrip('/') + '/index.html', local + '.html', 'index.html' if local in ('', '/') else None):
                     if cand:
-                        linked.add((cand, rel))
-        results.append({'path': rel, 'title': t, 'url': CTX.page_url(rel), 'made': rel in made, 'noindex': 'noindex' in (p.metas.get('robots') or ''),
-                        'issues': issues, 'answer': answerability(p, rel, c)})
-    for r in results:
-        dup_t = [x for x in titles.get(r['title'], []) if x != r['path']]
-        if r['title'] and dup_t:
-            r['issues'].append(issue('warn', 'title-dup', f'Same title as {", ".join(dup_t[:3])}.'))
-        p_desc = next((d for d, rels in descs.items() if r['path'] in rels and len(rels) > 1), None)
-        if p_desc:
-            r['issues'].append(issue('warn', 'desc-dup', f'Same description as {", ".join(x for x in descs[p_desc] if x != r["path"])[:120]}.'))
-        if r['path'] not in ('index.html', '404.html') and not r['noindex'] and not any(t == r['path'] and src != r['path'] for t, src in linked):
-            r['issues'].append(issue('warn', 'orphan', 'No other page links here, so visitors and crawlers struggle to find it.'))
+                        f['linked'].setdefault(cand, set()).add(rel)
+    for x in c['footerLinks']:                          # links the build adds to every footer
+        f['linked'].setdefault(x['path'], set()).add('')
+    try:
+        from features import consent
+        if consent.policy_exists() and consent.conf()['policy']['footerLink']:
+            for cand in (consent.policy_url().strip('/') + '/index.html', consent.policy_url().strip('/') + '.html'):
+                f['linked'].setdefault(cand, set()).add('')
+    except Exception:
+        pass
+    return f
+
+
+def page_result(rel, text, c, f, ai_ok):
+    p, issues = check_page(rel, SITE.head(text, rel, c), c, f['known'], f['images'])
+    t = re.sub(r'\s+', ' ', p.title).strip()
+    d = (p.metas.get('description') or '').strip()
+    noindex = 'noindex' in (p.metas.get('robots') or '').lower()
+    private = noindex or rel.rsplit('/', 1)[-1].startswith('404')
+    if private:                                         # search engines do not list it: its title and description are nobody's problem
+        on_purpose = rel in c['hidden'] or not noindex or (p.main_words or len(p.words)) <= SITE.UTILITY_WORDS or rel.rsplit('/', 1)[-1].startswith('404')
+        issues = [i for i in issues if i['code'] not in FIX.SEO_ONLY and not (i['code'] == 'noindex' and on_purpose)]
+    else:
+        dup_t, dup_d = [x for x in f['titles'].get(t, []) if x != rel], [x for x in f['descs'].get(d, []) if x != rel]
+        if t and dup_t:
+            issues.append(issue('warn', 'title-dup', f'Same title as {", ".join(CTX.page_url(x) for x in dup_t[:3])}.'))
+        if d and dup_d:
+            issues.append(issue('warn', 'desc-dup', f'Same description as {", ".join(CTX.page_url(x) for x in dup_d[:3])}.'))
+        if rel != 'index.html' and not f['linked'].get(rel, set()) - {rel}:
+            issues.append(issue('warn', 'orphan', 'No other page links here, so visitors and crawlers struggle to find it.'))
+    made, seen, out = rel in f['made'], set(), []
+    for i in issues:
+        i['id'] = FIX.key(rel, i)
+        if i['id'] in seen:                             # the same picture or heading twice is one problem
+            continue
+        seen.add(i['id'])
+        i['act'] = FIX.offer(rel, i, made, ai_ok)
+        out.append(i)
     order = {'error': 0, 'warn': 1, 'info': 2}
+    out.sort(key=lambda i: order[i['severity']])
+    return {'path': rel, 'title': t, 'url': CTX.page_url(rel), 'made': made, 'noindex': noindex, 'issues': out, 'answer': answerability(p, rel, c)}
+
+
+def checked(rel, pages=None):
+    """One page's checks, as run_checks() has them."""
+    c, pages = conf(), pages or site_pages()
+    return page_result(rel, pages[rel], c, site_facts(pages, c), FIX.ai_ready())
+
+
+def run_checks():
+    c, pages = conf(), site_pages()
+    f, ai_ok = site_facts(pages, c), FIX.ai_ready()
+    results = [page_result(rel, text, c, f, ai_ok) for rel, text in sorted(pages.items())]
+    skip, ignored = set(c['ignored']), []
     for r in results:
-        r['issues'].sort(key=lambda i: order[i['severity']])
-    return {'pages': results, 'time': CTX.stamp(),
-            'counts': {k: sum(1 for r in results for i in r['issues'] if i['severity'] == k) for k in order}}
+        ignored += [{'path': r['path'], 'url': r['url'], 'id': i['id'], 'message': i['message']} for i in r['issues'] if i['id'] in skip]
+        r['issues'] = [i for i in r['issues'] if i['id'] not in skip]
+    return {'pages': results, 'time': CTX.stamp(), 'ignored': ignored, 'auto': len(automatic(results, [r for r in pages if not r.endswith('404.html')])),
+            'counts': {k: sum(1 for r in results for i in r['issues'] if i['severity'] == k) for k in ('error', 'warn', 'info')}}
+
+
+def automatic(results, rels):
+    """The problems "Fix all" takes on: those with no question to ask (a broken link only when it is plain where it should go)."""
+    out, links = [], set()
+    for r in results:
+        words = set()
+        for i in r['issues']:
+            kind = (i.get('act') or {}).get('kind')
+            if i['severity'] == 'info' or i['code'] == 'noindex':
+                continue
+            if kind == 'ai' and i['code'] in FIX.TITLE + FIX.DESC:
+                which = 'title' if i['code'] in FIX.TITLE else 'description'
+                if which in words:                      # one new title settles every problem with the title
+                    continue
+                words.add(which)
+            elif kind == 'link':
+                best = FIX.nearest(i['target'], rels)
+                if i['target'] in links or not best or best[0][1] < FIX.AUTO_LINK:
+                    continue
+                links.add(i['target'])                  # put right on every page at once
+            elif kind not in ('auto', 'ai'):
+                continue
+            out.append((r['path'], i))
+    return out
 
 
 # ---------------------------------------------------------------- structured data, injected into every page
@@ -514,7 +613,7 @@ def transform_html(text, rel, env, ctx):
     if '</head>' not in text:
         return text
     c = conf()
-    text = OPT.apply_head(text, (c.get('pages') or {}).get(rel))      # Search & AI's title and description for this page
+    text = SITE.head(text, rel, c)      # Search & AI's title and description for this page, one title format, hidden from search or not
     text = re.sub(r'\s*<script type="application/ld\+json" data-cms-seo>.*?</script>', '', text, flags=re.S)
     add = []
     graph = jsonld_for(rel, text, c)
@@ -530,6 +629,7 @@ def transform_html(text, rel, env, ctx):
     add += site_head(text, env, site)
     if add:
         text = text.replace('</head>', '\n'.join(add) + '\n</head>', 1)
+    text = FIX.footer_links(text, rel, c)
     if env == CTX.PROD and site.get('bodyCode') and 'data-cms-body-code' not in text:
         i = text.lower().rfind('</body')
         snippet = f'<!-- data-cms-body-code -->{site["bodyCode"]}'
@@ -607,7 +707,7 @@ def _llms(src, c):
                 texts.setdefault(rel, text)
     pages = []
     for rel in sorted(texts, key=lambda r: (r not in ('index.html', 'index.htm'), r.count('/'), r)):
-        text = texts[rel]
+        text = SITE.head(texts[rel], rel, c)
         if rel.rsplit('/', 1)[-1] == '404.html' or re.search(r'<meta[^>]+name=["\']robots["\'][^>]*noindex', text, re.I):
             continue
         pages.append((rel, _parsed(rel, text)))
@@ -1027,6 +1127,14 @@ def record_moved(old, new):
         for sec in c['llms'].get('sections') or []:
             if old in (sec.get('pages') or []):
                 sec['pages'], hit = [new if x == old else x for x in sec['pages']], True
+        for k in ('hidden',):
+            if old in c[k]:
+                c[k][new], hit = c[k].pop(old), True
+        if old in c['listed']:
+            c['listed'], hit = [new if x == old else x for x in c['listed']], True
+        for x in c['footerLinks']:
+            if x['path'] == old:
+                x['path'], hit = new, True
         if rec or hit:
             save_conf(c)
 
@@ -1129,18 +1237,74 @@ def post_seo_optimize_site(h, login):
     why = ai.allow(login)
     if why:
         raise ValueError(why)
+    pages = site_pages()
+    with _lock:
+        c = conf()
+        did = SITE.run(c, pages, login)             # first what needs no advice, so Claude is told it is done
+        if did:
+            save_conf(c)
     meta = {}
-    res = OPT.ask_site(sys.modules[__name__], site_pages(), meta)
+    res = OPT.ask_site(sys.modules[__name__], pages, c, meta)
     with _lock:
         c = conf()
         before = {k: c[g].get(f, '') for k, (g, f) in SITE_KEYS.items()}
         for k, v in res['fields'].items():
             g, f = SITE_KEYS[k]
             c[g][f] = v
-        c['siteAi'] = {'time': CTX.stamp(), 'user': login, 'suggestions': res['suggestions'], 'before': before}
+        fresh = SITE.take(c, res['suggestions'], pages, login)
+        c['siteAi'] = {'time': CTX.stamp(), 'user': login, 'before': before}
         save_conf(c)
-    h.json({'ok': True, 'fields': res['fields'], 'suggestions': res['suggestions'], 'before': before,
+    h.json({'ok': True, 'fields': res['fields'], 'did': did, 'suggestions': len(fresh), 'before': before, 'work': SITE.state(c, pages),
             'cost': ai.price_of(meta.get('model') or ai.model(), meta.get('usage') or {})})
+
+
+def get_seo_site_work(h, login):
+    h.json(SITE.state(conf(), site_pages()))
+
+
+def post_seo_site_tip(h, login):
+    """An answer to one of Claude's suggestions: fix, done, dismiss or undo."""
+    b = h.body_json()
+    if b.get('do') in ('fix', 'undo') and not CTX.can(login, 'pages.edit'):
+        raise ValueError('Your role may not change pages.')
+    with CTX.lock, _lock:
+        c = conf()
+        tip, page = SITE.answer(c, str(b.get('id') or ''), str(b.get('do') or ''), login, b.get('replace'))
+        if page is not None:
+            CTX.write_text(CTX.SITE / 'index.html', page, login, f'Search & AI: {tip["title"]}')
+        save_conf(c)
+    h.json({'ok': True, 'work': SITE.state(c, site_pages())})
+
+
+def post_seo_site_hide(h, login):
+    """Hide pages from search, or put one back."""
+    b = h.body_json()
+    rels = [str(r) for r in b.get('paths') or [b.get('path')] if r]
+    pages = site_pages()
+    with _lock:
+        c = conf()
+        for rel in rels:
+            if b.get('hidden') is False:
+                SITE.show(c, rel)
+            elif rel in pages:
+                SITE.hide(c, {rel: 'Hidden by hand'}, login)
+        save_conf(c)
+    h.json({'ok': True, 'work': SITE.state(c, pages)})
+
+
+def post_seo_site_titles(h, login):
+    """One title format on, or off (and then the next Optimize leaves it off)."""
+    on = h.body_json().get('on') is True
+    with _lock:
+        c = conf()
+        c['titles'] = {'one': True, 'time': CTX.stamp()} if on else {'off': True}
+        save_conf(c)
+    h.json({'ok': True, 'work': SITE.state(c, site_pages())})
+
+
+def unlisted(ctx):
+    """Pages search engines must not be sent to: left out of sitemap.xml."""
+    return set(conf()['hidden'])
 
 
 def post_seo_optimize_all(h, login):
@@ -1149,8 +1313,9 @@ def post_seo_optimize_all(h, login):
     ai = _ai_ready(login)
     b = h.body_json()
     mode = 'all' if b.get('mode') == 'all' else 'missing'
-    pages = {r: t for r, t in site_pages().items() if _optimizable(r, t)}
-    done = conf()['pages']
+    c = conf()
+    pages = {r: t for r, t in site_pages().items() if _optimizable(r, t) and r not in c['hidden']}
+    done = c['pages']
     todo = sorted(r for r in pages if mode == 'all' or not (done.get(r) or {}).get('ai'))
     if not todo:
         return h.json({'ok': True, 'job': None, 'pages': 0})
@@ -1189,7 +1354,7 @@ def get_seo_pages(h, login):
     c = conf()
     out = []
     for rel, text in sorted(site_pages().items(), key=lambda kv: (kv[0] not in ('index.html', 'index.htm'), kv[0])):
-        if not _optimizable(rel, text):
+        if not _optimizable(rel, text) or rel in c['hidden']:
             continue
         p = _parsed(rel, text)
         rec = (c['pages'] or {}).get(rel) or {}
@@ -1209,10 +1374,53 @@ def post_seo_analyze(h, login):
     rel = str(b.get('path', '')).lstrip('/')
     text = str(b.get('html', ''))
     c = conf()
-    known = {CTX.rel_of(f) for f in CTX.walk(CTX.SITE)} | set(CTX.feature_pages())
-    p, issues = check_page(rel, OPT.apply_head(text, (c['pages'] or {}).get(rel)), c, known, None)
+    p, issues = check_page(rel, SITE.head(text, rel, c), c, known_paths(site_pages()), None)
     h.json({'path': rel, 'issues': issues, 'answer': answerability(p, rel, c), 'page': (c['pages'] or {}).get(rel, {}),
             'jsonld': jsonld_for(rel, text, c)})
+
+
+def post_seo_checks_fix(h, login):
+    """Put one problem right, or say it is meant to be. Returns what was done and the page's checks after it."""
+    b = h.body_json()
+    rel, iid = _page_rel(b), str(b.get('id') or '')
+    if b.get('do') in ('ignore', 'unignore'):
+        with _lock:
+            c = conf()
+            c['ignored'] = [x for x in c['ignored'] if x != iid][-2000:] + ([iid] if b['do'] == 'ignore' else [])
+            save_conf(c)
+        return h.json({'ok': True})
+    if not CTX.can(login, 'pages.edit'):
+        raise ValueError('Your role may not change pages.')
+    meta = {}
+    from . import ai
+    try:
+        said = FIX.fix(rel, iid, login, b, meta)
+    except ai.AIError as e:
+        raise ValueError(str(e))
+    skip = set(conf()['ignored'])
+    page = checked(rel) if rel in site_pages() else None
+    if page:
+        page['issues'] = [i for i in page['issues'] if i['id'] not in skip]
+    h.json({'ok': True, 'did': said, 'page': page, 'cost': ai.price_of(meta.get('model') or ai.model(), meta.get('usage') or {}) if meta else 0})
+
+
+def get_seo_checks_link(h, login):
+    """Where a broken link may have meant to go, and how many pages have it."""
+    local = str(h.query().get('target') or '')
+    best = FIX.nearest(local, [r for r, t in site_pages().items() if not SITE.skipped(r, t)])
+    h.json({'best': [{'url': u, 'score': s} for u, s in best], 'pages': len(FIX.pages_linking(local))})
+
+
+def post_seo_checks_fix_all(h, login):
+    """Every problem that needs no question, in the background."""
+    if not CTX.can(login, 'pages.edit'):
+        raise ValueError('Your role may not change pages.')
+    r = run_checks()
+    todo = automatic(r['pages'], [p for p in site_pages() if not p.endswith('404.html')])
+    if not todo:
+        return h.json({'ok': True, 'job': None, 'todo': 0})
+    j = CTX.jobs.start('Fixing the problems found', lambda job: FIX.fix_all(todo, login, job, FIX.ai_ready(login)), login)
+    h.json({'ok': True, 'job': j.id, 'todo': len(todo)})
 
 
 def get_seo_crawlers(h, login):
@@ -1257,6 +1465,13 @@ ROUTES = {
     ('GET', 'seo/pages'): ('seo.manage', get_seo_pages),
     ('POST', 'seo/optimize/page'): ('seo.manage', post_seo_optimize_page),
     ('POST', 'seo/optimize/site'): ('seo.manage', post_seo_optimize_site),
+    ('POST', 'seo/checks/fix'): ('seo.manage', post_seo_checks_fix),
+    ('GET', 'seo/checks/link'): ('seo.manage', get_seo_checks_link),
+    ('POST', 'seo/checks/fix-all'): ('seo.manage', post_seo_checks_fix_all),
+    ('GET', 'seo/site/work'): ('seo.manage', get_seo_site_work),
+    ('POST', 'seo/site/tip'): ('seo.manage', post_seo_site_tip),
+    ('POST', 'seo/site/hide'): ('seo.manage', post_seo_site_hide),
+    ('POST', 'seo/site/titles'): ('seo.manage', post_seo_site_titles),
     ('POST', 'seo/optimize/all'): ('seo.manage', post_seo_optimize_all),
     ('GET', 'seo/checks'): ('seo.manage', get_seo_checks),
     ('POST', 'seo/analyze'): ('seo.manage', post_seo_analyze),

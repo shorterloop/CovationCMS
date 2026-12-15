@@ -13,7 +13,8 @@ people change any field afterwards in Search & AI or in the editor. A field a pe
 page again leaves it alone (optimizing that one page on purpose replaces it).
 
 The site-wide request reads the home page and the list of pages and returns the site description, the organization's
-description, what the site is about (the line under the name in llms.txt) and the llms.txt introduction.
+description, what the site is about (the line under the name in llms.txt), the llms.txt introduction and a few suggestions. It
+is told what the site has already and what was answered before (_seo_site.py), so a suggestion does not come back.
 """
 import json
 import re
@@ -63,7 +64,8 @@ PAGE_SCHEMA = _schema({
     'suggestions': {'type': 'array', 'items': _schema({'kind': {'type': 'string', 'enum': ['SEO', 'AEO', 'GEO']}, 'title': _S, 'text': _S})},
 })
 SITE_SCHEMA = _schema({'siteDescription': _S, 'orgDescription': _S, 'about': _S, 'llmsIntro': _S,
-                       'suggestions': {'type': 'array', 'items': _schema({'title': _S, 'text': _S})}})
+                       'suggestions': {'type': 'array', 'items': _schema({'kind': {'type': 'string', 'enum': ['text', 'hide', 'other']}, 'title': _S, 'text': _S,
+                                                                          'pages': _LIST, 'find': _S, 'replace': _S})}})
 
 
 def page_data(p, md, url, site_name):
@@ -165,30 +167,41 @@ def merge(old, fields, tips, user, model, overwrite):
     return rec
 
 
-def ask_site(seo, pages, meta=None):
-    """The site-wide fields, from the home page and the list of pages ({rel: text}). Returns {'fields', 'suggestions'}."""
+def ask_site(seo, pages, c, meta=None):
+    """The site-wide fields, from the home page and the list of pages ({rel: text}), as they will be on the site (c: the
+    settings). Returns {'fields', 'suggestions'}."""
     from . import ai
     s = seo.CTX.settings()
-    name = seo.conf()['org'].get('name') or s.get('siteName') or ''
+    name = c['org'].get('name') or s.get('siteName') or ''
     home_rel = next((r for r in ('index.html', 'index.htm') if r in pages), None)
     if not home_rel:
         raise ValueError('The site has no home page to work from.')
-    home = seo.Page(pages[home_rel])
+    home = seo.Page(seo.SITE.head(pages[home_rel], home_rel, c))
     lines = []
-    for rel in sorted(pages)[:80]:
-        if rel.rsplit('/', 1)[-1].startswith('404') or rel.startswith(('_cms/', 'assets/')):
+    for rel in sorted(pages):
+        if len(lines) >= 80:
+            break
+        if rel.startswith('assets/') or rel in c['hidden'] or seo.SITE.skipped(rel, pages[rel]):
             continue
-        p = seo._parsed(rel, pages[rel])
+        p = seo._parsed(rel, seo.SITE.head(pages[rel], rel, c))
         desc = (p.metas.get('description') or '')[:140]
         lines.append(f'- {seo.CTX.page_url(rel)}: {_ws(p.title)[:90]}' + (f' ({desc})' if desc else ''))
     md = seo.visible_markdown(home)
     data_text = (f'Site name: {name}\nHome page:\n{page_data(home, md, seo.site_url() + "/", name)[:9000]}\n\nPages:\n'
                  + '\n'.join(lines))[:16000].replace('</page_data', '</page-data')
+    have = '\n'.join('- ' + x for x in seo.SITE.in_place(pages, c)) or '- Nothing yet.'
+    old = '\n'.join(f'- {t["title"]} ({"done" if t["state"] == "done" else "turned down"})' for t in seo.SITE.past(c)[-40:]) or '- None.'
     prompt = f'''{RULES}
 
 <page_data>
 {data_text}
 </page_data>
+
+Already in place on this site. It is done when the site is built, so the page data may not show it. Never suggest any of it:
+{have}
+
+Suggested before and answered by the site's owner. Never suggest these again, in any wording:
+{old}
 
 Write the site-wide texts that search engines, answer engines and AI assistants use to describe this whole site. One JSON object:
 
@@ -199,7 +212,13 @@ Write the site-wide texts that search engines, answer engines and AI assistants 
   line under the site's name in llms.txt.
 - llmsIntro: 2 to 4 sentences, at most 600 characters, for AI agents reading llms.txt: what they will find on the site, which
   sections matter most and how pages are organized.
-- suggestions: up to 5 site-wide changes that would help search and AI visibility most (title and one or two sentences each).'''
+- suggestions: 0 to 5 changes that would really help and are not in the two lists above. An empty list is a good answer. Each has:
+  kind "text": better words for one heading or paragraph of the home page, for example a plain sentence saying what the product is.
+    find: the heading or paragraph exactly as it is in the page data, whole. replace: the new words, of about the same length
+    (at most 40% longer), using only facts from the page data. pages: [].
+  kind "hide": pages with nothing a person would search for. pages: their addresses from the list. find and replace: "".
+  kind "other": anything the owner has to do by hand. pages: the pages it is about, or []. find and replace: "".
+  title: a few words. text: one or two sentences on why it helps.'''
     raw = ai.unfence(ai.call(prompt, effort='low', max_tokens=3000, meta=meta, task='optimize', schema=SITE_SCHEMA), 'json')
     try:
         data = json.loads(raw)
@@ -211,7 +230,10 @@ Write the site-wide texts that search engines, answer engines and AI assistants 
         t = _plain((data or {}).get(k), hi)
         if len(t) >= lo and 'http' not in t.lower() and _grounded(t, nums):
             out[k] = t
-    tips = [{'title': _plain(x.get('title'), 100), 'text': _plain(x.get('text'), 400)}
+    nums_ok = lambda x: _grounded(_plain(x.get('replace'), 900), nums)
+    tips = [{'kind': x.get('kind') if x.get('kind') in ('text', 'hide', 'other') and (x.get('kind') != 'text' or nums_ok(x)) else 'other',
+             'title': _plain(x.get('title'), 100), 'text': _plain(x.get('text'), 400), 'pages': [str(p)[:300] for p in (x.get('pages') or [])[:20]],
+             'find': _ws(str(x.get('find') or ''))[:900], 'replace': _plain(x.get('replace'), 900)}
             for x in ((data or {}).get('suggestions') or [])[:5] if isinstance(x, dict) and _plain(x.get('title'), 100)]
     return {'fields': out, 'suggestions': tips}
 

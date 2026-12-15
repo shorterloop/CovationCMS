@@ -238,7 +238,7 @@ def overview(login):
     rows = (_get(RUNS, []) or [])[:50]
     return {'groups': [{'id': g, 'title': t, 'summary': d} for g, t, d in CAT.GROUPS], 'skills': catalogue(),
             'fields': {'labels': CAT.FIELD_LABELS, 'hints': CAT.FIELD_HINTS}, 'connections': connections(), 'runs': rows,
-            'site': {'domain': site_domain(), 'hosts': sorted(site_hosts())}, 'settings': conf(), 'schedules': T.schedules(_self()),
+            'site': {'name': CTX.settings().get('siteName') or '', 'domain': site_domain(), 'hosts': sorted(site_hosts())}, 'settings': conf(), 'schedules': T.schedules(_self()),
             'skillsState': {k: AS.state().get(k) for k in ('status', 'running', 'error', 'lastSync')},
             'can': {'run': CTX.can(login, 'seoskills.run'), 'manage': CTX.can(login, 'seoskills.manage'), 'fix': CTX.can(login, 'health.fix')}}
 
@@ -1109,7 +1109,9 @@ def findings_csv(run):
 
 
 def _meta_line(run):
-    bits = [run['title'], ', '.join(f'{CAT.FIELD_LABELS.get(k, k)}: {v}' for k, v in run['inputs'].items() if k != 'notes'),
+    name, at = CTX.settings().get('siteName') or '', site_domain()
+    site = f'{name} (https://{at})' if name and at else f'https://{at}' if at else name
+    bits = [run['title'], f'Site: {site}' if site else '', ', '.join(f'{CAT.FIELD_LABELS.get(k, k)}: {v}' for k, v in run['inputs'].items() if k != 'notes'),
             f'run {run["time"][:16].replace("T", " ")} UTC', 'Covation Labs CMS with SE Ranking data']
     return ' · '.join(b for b in bits if b)
 

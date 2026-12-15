@@ -161,7 +161,8 @@ def shell(title, description, main_html):
     if not home.exists():
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
                 f'<title>{esc(title)}</title><meta name="description" content="{esc(description)}"></head><body>{main_html}</body></html>')
-    t = c.read(home)
+    from features import _theme_posts
+    t = _theme_posts.rooted(c.read(home), 'index.html')      # relative links are from the home page, not from ours
     head_m = re.search(r'<head\b[^>]*>(.*?)</head\s*>', t, re.S | re.I)
     head = head_m.group(1) if head_m else ''
     head = re.sub(r'<title>.*?</title>', f'<title>{esc(title)}</title>', head, flags=re.S | re.I)
@@ -352,11 +353,12 @@ FOOT = re.compile(r'<(footer|div|section)\b(?=[^>]*\bdata-part=["\']?footer\b)[^
 SEP = r'(?:\s*(?:[|\u00b7\u2022/]|&middot;|&bull;|&#183;|&#8226;)\s*|\s*<span\b[^>]*>\s*(?:[|\u00b7\u2022/]|&middot;|&bull;)\s*</span>\s*)'
 
 
-def footer_link(text, rel=''):
+def footer_link(text, rel='', url=None, label=None, beside=()):
     """Put a link to the cookie policy in the page's footer, next to the privacy link, made like that link (its class, its
-    list item, the mark between links). A footer that links to the policy already is left alone."""
+    list item, the mark between links). A footer that links to the policy already is left alone. url, label, beside: another
+    page to link to instead, next to the last link whose address matches one of these patterns."""
     from features.sitelogo import _end_of
-    url = policy_url()
+    url = policy_url() if url is None else url
     found = None
     for m in FOOT.finditer(text):
         end = _end_of(text, m.start(), (m.group(1) or m.group(2)).lower())
@@ -371,11 +373,11 @@ def footer_link(text, rel=''):
     slug = re.escape(url.rstrip('/'))
     if re.search(rf'<a\b[^>]*\shref\s*=\s*["\']?(?:https?://[^/"\'\s>]+)?{slug}(?:/|\.html|/index\.html)?(?=["\'\s>#?])', foot, re.I):
         return text
-    label = esc(conf()['text']['policy'])
+    label = esc(conf()['text']['policy'] if label is None else label)
     here = ' aria-current="page"' if rel and clean_path(rel) == url else ''
     anchors = [(m.start(), m.end(), m.group(1)) for m in re.finditer(r'<a\b([^>]*)>(?:(?!</a\s*>).)*</a\s*>', foot, re.I | re.S)]
     by = lambda pat: [a for a in anchors if re.search(pat, (re.search(r'\shref\s*=\s*["\']?([^"\'\s>]*)', a[2], re.I) or [0, ''])[1], re.I)]
-    near = by(r'privacy|datenschutz|confidentialite|privacidad') or by(r'terms|legal|imprint|impressum|security|gdpr')
+    near = next((x for x in (by(b) for b in beside) if x), None) or by(r'privacy|datenschutz|confidentialite|privacidad') or by(r'terms|legal|imprint|impressum|security|gdpr')
     if not near:
         box = f'<p class="cms-policy-link" style="margin:0;padding:1rem;text-align:center"><a href="{url}"{here}>{label}</a></p>'
         cut = foot.rfind('</')

@@ -62,6 +62,9 @@ body.be-open { overflow: hidden; }
 .be__slug { display: flex; align-items: center; gap: 4px; }
 .be__slug .input { flex: 1; min-width: 0; }
 .be__slug .hint { white-space: nowrap; }
+.be__slug .input[readonly] { background: none; color: var(--muted); }
+.be__onpage { margin: 24px 0; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.be__onpage p { margin: 6px 0 14px; color: var(--muted); }
 .be__url a { word-break: break-all; }
 .be__cover img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-bottom: 8px; }
 .be__drop { width: 100%; aspect-ratio: 16/9; border: 2px dashed var(--border-strong); border-radius: var(--radius); background: var(--sunken); color: var(--muted); cursor: pointer; font-weight: 500; }

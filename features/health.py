@@ -142,7 +142,7 @@ def _send_alert(item):
     if not _claim_mail(key):
         return
     try:
-        subject, html_, text = R.email_alert(CTX.settings()['siteName'], item['title'], item['body'], admin_link(item['link']) if item['link'] else '')
+        subject, html_, text = R.email_alert(CTX.settings()['siteName'], item['title'], item['body'], admin_link(item['link']) if item['link'] else '', site_of())
         CTX.mailer.send(to, subject, html_, text)
         _mail_done(key, 'sent', to)
     except Exception as e:
@@ -617,7 +617,7 @@ def email_audit(aid):
     if not _claim_mail(key):
         return 'already sent'
     try:
-        subject, html_, text = R.email_audit(hydrate(a), CTX.settings()['siteName'], admin_link(f'/admin/health/audit?id={aid}'))
+        subject, html_, text = R.email_audit(hydrate(a), CTX.settings()['siteName'], admin_link(f'/admin/health/audit?id={aid}'), site_url=site_of(a))
         CTX.mailer.send(to, subject, html_, text)
         _mail_done(key, 'sent', to)
         return 'sent'
@@ -640,8 +640,8 @@ def email_summary(kind):
     if not _claim_mail(key):
         return 'already sent'
     try:
-        subject, html_, text = R.email_audit(hydrate(a), CTX.settings()['siteName'], admin_link('/admin/health'),
-                                             heading=f'{"Weekly" if kind == "weekly" else "Monthly"} website health summary for {CTX.settings()["siteName"]}: '
+        subject, html_, text = R.email_audit(hydrate(a), CTX.settings()['siteName'], admin_link('/admin/health'), site_url=site_of(a),
+                                             heading=f'{"Weekly" if kind == "weekly" else "Monthly"} website health summary for {R.named(CTX.settings()["siteName"], site_of(a))}: '
                                                      + (f'{a["overall"]}/100' if a.get('overall') is not None else 'not measured'))
         CTX.mailer.send(to, subject, html_, text)
         _mail_done(key, 'sent', to)
@@ -661,9 +661,15 @@ def _fix_status():
     return out
 
 
+def site_of(a=None):
+    """The address of the site an audit checked, as it was then; without an audit, the live site's address now."""
+    return str(((a or {}).get('settings') or {}).get('liveUrl') or CTX.settings().get('liveUrl') or '').rstrip('/')
+
+
 def hydrate(a):
     """An audit as the admin shows it: words for each check, and each issue's status (open, ignored, fixing…)."""
     a = json.loads(json.dumps(a))
+    a['site'] = {'name': CTX.settings()['siteName'], 'url': site_of(a)}
     states = _get('health/states', {}) or {}
     fixes = _fix_status()
     for i in a.get('issues') or []:
@@ -1125,8 +1131,9 @@ def get_report_pdf(h, login):
     a = _audit_or_latest(h.query())
     if not a:
         return h.fail('No audit yet', 404)
-    data = R.pdf(hydrate(a), CTX.settings()['siteName'])
-    name = f'website-health-{a["id"][:15]}.pdf'
+    data = R.pdf(hydrate(a), CTX.settings()['siteName'], site_of(a))
+    at = re.sub(r'[^a-z0-9]+', '-', R.host(site_of(a)).lower()).strip('-')[:60]
+    name = f'website-health-{at + "-" if at else ""}{a["id"][:15]}.pdf'
     h.send(data, 'application/pdf', headers=[('Content-Disposition', f'{"inline" if h.query().get("inline") else "attachment"}; filename="{name}"')])
 
 
@@ -1280,7 +1287,7 @@ def post_email_test(h, login):
     a = _latest(full=True)
     if not a:
         raise ValueError('Run an audit first: the test sends the latest report')
-    subject, html_, text = R.email_audit(hydrate(a), CTX.settings()['siteName'], admin_link(f'/admin/health/audit?id={a["id"]}'))
+    subject, html_, text = R.email_audit(hydrate(a), CTX.settings()['siteName'], admin_link(f'/admin/health/audit?id={a["id"]}'), site_url=site_of(a))
     CTX.mailer.send(to, '[Test] ' + subject, html_, text)
     h.json({'ok': True, 'to': to})
 

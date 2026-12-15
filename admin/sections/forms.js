@@ -91,7 +91,62 @@ async function formsView(main, ctx) {
     }
     main.append(grid);
   }
+  if (d.siteForms.length) main.append(siteFormsCard(d, ctx, manage));
   if (manage) main.append(formsSettings(d));
+}
+
+// The forms the theme brings with it: how each is sent, what kind of lead it makes and who is emailed.
+const MODES = { send: ['Leads', 'This site sends the form to Leads and thanks the visitor. The theme’s own sending is not used.'],
+  copy: ['Theme and Leads', 'The theme sends the form its own way, as before. Leads gets a copy.'],
+  off: ['Theme only', 'Only the theme sends it. Nothing reaches Leads.'] };
+
+function siteFormsCard(d, ctx, manage) {
+  const types = Object.fromEntries(d.leadTypes.map(t => [t.id, t.label]));
+  const card = h(`<section class="card fx-gap"><div class="card__head"><h2>Forms in your theme</h2></div>
+    <div class="card__body"><p class="hint">These forms came with your pages. Each publish connects them to Leads, so a change here goes live at the next publish.</p>
+      ${d.noAddress ? `<div class="notice notice-warn fx-gap-s">Your site is hosted somewhere else, and the CMS does not know its own public address yet. Until you fill in “Form server address” under Form settings › Spam check and hosting elsewhere, these forms stay as they are.</div>` : ''}</div>
+    <div class="fx-table-wrap"><table class="table"><thead><tr><th>Form</th><th>Type</th><th>How it is sent</th><th>Emailed to</th><th>Messages</th><th></th></tr></thead><tbody></tbody></table></div></section>`);
+  const tb = card.querySelector('tbody');
+  for (const f of d.siteForms) {
+    const on = f.on || [];
+    const tr = h(`<table><tbody><tr><td><strong>${esc(f.name)}</strong><div class="hint">${on.length ? `On ${on.slice(0, 3).map(esc).join(', ')}${on.length > 3 ? ` and ${on.length - 3} more` : ''}` : 'Not on any page now'}</div></td>
+      <td>${esc(types[f.type] || '')}</td><td>${esc(MODES[f.mode][0])}</td><td>${f.notify.to.length ? esc(f.notify.to.join(', ')) : '<span class="hint">Nobody</span>'}</td>
+      <td>${f.count}${f.unread ? ` <span class="badge badge-brand">${f.unread} new</span>` : ''}${f.spam ? `<div class="hint">${f.spam} spam</div>` : ''}</td>
+      <td class="fx-nowrap">${manage ? '<button class="btn btn-sm" data-edit>Edit</button> ' : ''}<button class="btn btn-sm" data-subs>Messages</button></td></tr></tbody></table>`).querySelector('tr');
+    tr.querySelector('[data-edit]')?.addEventListener('click', () => siteFormBox(f, d, ctx));
+    tr.querySelector('[data-subs]').onclick = () => go(`forms?id=${f.id}&view=subs`);
+    tb.append(tr);
+  }
+  return card;
+}
+
+function siteFormBox(f, d, ctx) {
+  const body = h(`<div>
+    <div class="fx-cols"><div class="field"><label for="sf-name">Name</label><input id="sf-name" class="input"></div>
+      <div class="field"><label for="sf-type">Type of lead</label><select id="sf-type" class="input">${d.leadTypes.map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join('')}</select></div></div>
+    <h3 class="fx-h3">How it is sent</h3>
+    ${Object.entries(MODES).map(([k, [l, hint]]) => `<label class="check fx-gap-s"><input type="radio" name="sf-mode" value="${k}"> <span>${l}<span class="hint" style="display:block">${hint}</span></span></label>`).join('')}
+    <div data-send><div class="field fx-gap"><label for="sf-msg">Thank-you message</label><textarea id="sf-msg" class="input" rows="2"></textarea></div>
+      ${f.mailto ? '<div class="field"><label for="sf-btn">Button text</label><input id="sf-btn" class="input"><span class="hint">It replaces the theme’s text, such as “Write the email”.</span></div>' : ''}</div>
+    <div data-told><h3 class="fx-h3">Who is told</h3>
+      ${d.email.configured ? '' : '<div class="notice notice-warn">Email is not set up, so nobody is emailed until it is. Leads keeps every message.</div>'}
+      <div class="field fx-gap"><label for="sf-to">Email new messages to</label><input id="sf-to" class="input" placeholder="sales@company.com, you@company.com"></div>
+      <div class="field"><label for="sf-subj">Subject (optional)</label><input id="sf-subj" class="input" placeholder="${esc(d.leadTypes.find(t => t.id === f.type)?.label || '')} from the person’s name"></div></div></div>`);
+  const $ = s => body.querySelector(s);
+  $('#sf-name').value = f.name; $('#sf-type').value = f.type; $('#sf-msg').value = f.success.message; $('#sf-to').value = f.notify.to.join(', '); $('#sf-subj').value = f.notify.subject;
+  if (f.mailto) $('#sf-btn').value = f.submitLabel;
+  const mode = () => body.querySelector('[name=sf-mode]:checked').value;
+  const show = () => { $('[data-send]').hidden = mode() !== 'send'; $('[data-told]').hidden = mode() === 'off'; };
+  body.querySelectorAll('[name=sf-mode]').forEach(r => { r.checked = r.value === f.mode; r.onchange = show; });
+  show();
+  modal({ title: 'Form in your theme', body, actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', onClick: async () => {
+    try {
+      await api('forms/site', { method: 'POST', json: { id: f.id, name: $('#sf-name').value, leadType: $('#sf-type').value, mode: mode(), submitLabel: f.mailto ? $('#sf-btn').value : f.submitLabel,
+        success: { ...f.success, message: $('#sf-msg').value }, notify: { to: $('#sf-to').value, subject: $('#sf-subj').value } } });
+      toast('Saved. Publish to put it on the site.', 'ok');
+      ctx.route();
+    } catch (err) { fail(err); return false; }
+  } }] });
 }
 
 function formsSettings(d) {
@@ -140,6 +195,7 @@ async function formEditor(main, ctx, id) {
   const d = await api('forms').catch(fail);
   if (!d) return;
   const saved = d.forms.find(f => f.id === id);
+  if (!saved && d.siteForms.some(f => f.id === id)) { go('forms'); return; }       // a theme's form is changed from the list
   if (!saved) { main.append(h('<div class="empty"><strong>This form does not exist</strong><a href="/admin/forms">All forms</a></div>')); return; }
   const form = JSON.parse(JSON.stringify(saved));
   let dirty = false;
@@ -247,7 +303,9 @@ async function formEditor(main, ctx, id) {
     left.innerHTML = '';
     const box = h(`<div><div class="field"><label>Design</label>${designTiles(d.designs, form.design, 'fdesign', d.theme)}</div>
       <div class="fx-cols"><div class="field"><label for="fl-name">Name in the admin</label><input id="fl-name" class="input" data-k="name"></div>
-      <div class="field"><label for="fl-btn">Button text</label><input id="fl-btn" class="input" data-k="submitLabel"></div></div>
+      <div class="field"><label for="fl-btn">Button text</label><input id="fl-btn" class="input" data-k="submitLabel"></div>
+      <div class="field"><label for="fl-type">Type of lead</label><select id="fl-type" class="input" data-k="leadType"><option value="">From its name (${esc(d.leadTypes.find(t => t.id === saved.type)?.label || '')})</option>${d.leadTypes.map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join('')}</select>
+        <span class="hint">Messages from this form get this type in Leads.</span></div></div>
       <div class="field"><label for="fl-title">Heading above the form (optional)</label><input id="fl-title" class="input" data-k="title"></div>
       <div class="field"><label for="fl-intro">Line under the heading (optional)</label><textarea id="fl-intro" class="input" rows="2" data-k="intro"></textarea></div>
       <div class="field"><label for="fl-note">Small print under the fields (optional)</label><textarea id="fl-note" class="input" rows="2" data-k="note" placeholder="We never share your details. See our &lt;a href=&quot;/privacy/&quot;&gt;privacy policy&lt;/a&gt;."></textarea>
@@ -312,10 +370,10 @@ async function formEditor(main, ctx, id) {
 async function submissionsView(main, ctx, id) {
   const d = await api('forms').catch(fail);
   if (!d) return;
-  const form = d.forms.find(f => f.id === id);
+  const form = [...d.forms, ...d.siteForms].find(f => f.id === id);
   if (!form) { main.append(h('<div class="empty"><strong>This form does not exist</strong><a href="/admin/forms">All forms</a></div>')); return; }
   ctx.header(main, `Messages: ${esc(form.name)}`, '<a href="/admin/forms">Forms</a> › Messages',
-    `<a class="btn" href="/admin/api/forms/export?id=${encodeURIComponent(id)}" download>Download CSV</a>${ctx.can('forms.manage') ? ' <button class="btn" data-edit>Edit form</button>' : ''}`);
+    `<a class="btn" href="/admin/api/forms/export?id=${encodeURIComponent(id)}" download>Download CSV</a>${ctx.can('forms.manage') && !form.site ? ' <button class="btn" data-edit>Edit form</button>' : ''}`);
   main.querySelector('[data-edit]')?.addEventListener('click', () => go('forms?id=' + id));
   const bar = h(`<div class="row fx-gap"><div class="tabs fx-tabs-inline"><button class="tab on" data-spam="0">Inbox <span class="badge">${form.count}</span></button>
     <button class="tab" data-spam="1">Spam <span class="badge">${form.spam}</span></button></div>

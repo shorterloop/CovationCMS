@@ -67,7 +67,8 @@ def wrap(text, size, max_width, bold=False):
 
 
 class PDF:
-    def __init__(self, size=A4, margin=48, footer=''):
+    def __init__(self, size=A4, margin=48, footer='', title='Website health report'):
+        self.title = title
         self.w, self.h = size
         self.margin = margin
         self.footer = footer
@@ -169,7 +170,7 @@ class PDF:
             kids.append(page)
         objs[pages_id - 1] = f'<< /Type /Pages /Kids [{" ".join(f"{k} 0 R" for k in kids)}] /Count {len(kids)} >>'.encode()
         catalog = add(f'<< /Type /Catalog /Pages {pages_id} 0 R >>'.encode())
-        info = add(b'<< /Producer (Covation Labs CMS) /Title (Website health report) >>')
+        info = add(b'<< /Producer (Covation Labs CMS) /Title (' + _esc(_enc(self.title)) + b') >>')
         out = bytearray(b'%PDF-1.4\n%\xe2\xe3\xcf\xd3\n')
         offsets = []
         for i, body in enumerate(objs, 1):

@@ -410,3 +410,4 @@ a.hl-note:hover { background: var(--hover); }
   .hl-drawer, .hl-drawer-back, .hl-pop { animation: none; }
   .hl-ring__bar, .hl-progress__bar span { transition: none; }
 }
+.hl-meta__site { margin-bottom: 2px; overflow-wrap: anywhere; }

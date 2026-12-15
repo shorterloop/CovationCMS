@@ -109,7 +109,7 @@ def forms():
     """Forms people can put on the home page or in front of a download: {id: name}. Empty when there is no forms feature."""
     try:
         from features import forms as f
-        return {k: (v.get('name') or v.get('title') or k) for k, v in f.all_forms().items()}
+        return {k: (v.get('name') or v.get('title') or k) for k, v in f.all_forms().items() if not v.get('site')}
     except Exception:
         return {}
 

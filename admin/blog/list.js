@@ -1,5 +1,5 @@
 // The list of posts, resources or glossary terms: filters, search, bulk actions.
-import { api, esc, h, toast, fail, popMenu, confirmBox, ago, go, where } from '../common.js';
+import { api, esc, h, toast, fail, popMenu, confirmBox, ago, go, where, editUrl } from '../common.js';
 import { COLL, STATUS, statusBadge, meta, catName, authorName, fmtDate, previewSrc } from './shared.js';
 import { openEditor } from './editor.js';
 import { designView, authorsBox, importBox, publishBox } from './manage.js';
@@ -105,7 +105,7 @@ export async function listView(main, ctx, coll) {
       const tr = h(`<tr class="${selected.has(it.id) ? 'on' : ''}">
         <td class="bl__check"><input type="checkbox" aria-label="Select ${esc(it.title)}" ${selected.has(it.id) ? 'checked' : ''}></td>
         <td class="bl__cell"><div class="bl__main">${it.cover ? `<img class="bl__thumb" src="${esc(previewSrc(it.cover))}" alt="" loading="lazy">` : `<span class="bl__thumb bl__thumb--none" aria-hidden="true"></span>`}
-          <div class="bl__text"><button class="link bl__title" data-open>${esc(it.title || 'Untitled')}</button>${it.featured ? ' <span class="badge badge-brand" title="Featured">★ Featured</span>' : ''}
+          <div class="bl__text"><button class="link bl__title" data-open>${esc(it.title || 'Untitled')}</button>${it.featured ? ' <span class="badge badge-brand" title="Featured">★ Featured</span>' : ''}${it.page ? ` <span class="badge" title="It came with the theme as a page (${esc(it.page)}) and keeps the theme's design. Changes here go to the page.">Theme page</span>` : ''}
           <div class="hint bl__ex">${esc(it.excerpt || '')}</div></div></div></td>
         <td>${statusBadge(it.status)}${it.status === 'review' && it.reviewNote ? `<div class="hint">${esc(it.reviewNote)}</div>` : ''}</td>
         ${coll === 'posts' ? `<td class="hint">${esc(it.authors.map(a => authorName(m, a)).join(', '))}</td><td class="hint">${it.categories.map((c, i) => i ? esc(catOf(c)) : `<strong>${esc(catOf(c))}</strong>`).join(', ')}</td>` : ''}
@@ -116,6 +116,7 @@ export async function listView(main, ctx, coll) {
       tr.querySelector('input').onchange = e => { e.target.checked ? selected.add(it.id) : selected.delete(it.id); tr.classList.toggle('on', e.target.checked); bulk(); };
       tr.querySelector('[data-menu]').onclick = e => popMenu(e.currentTarget, [
         { label: 'Preview', onClick: () => open(`/admin/api/blog/preview?coll=${coll}&id=${it.id}`, '_blank') },
+        ...(it.page && it.status === 'published' ? [{ label: 'Open in the page editor', onClick: () => { location.href = editUrl(it.page); } }] : []),
         { label: 'View on the site', disabled: it.status !== 'published', onClick: () => open('/admin/preview' + it.url, '_blank') },
         ...(P['blog.publish'] && P.publish ? [{ label: it.status === 'published' ? 'Publish to the site now…' : 'Publish now…', onClick: () => publishBox(coll, it, m, () => reload()) }] : []),
         '-',

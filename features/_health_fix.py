@@ -146,7 +146,7 @@ def page_data(d, url, site_name):
             f'Headings:\n' + '\n'.join(head) + '\nText:\n' + '\n'.join(paras))[:9000].replace('page_data>', 'page-data>')   # the page cannot close the data block
 
 
-def ask_ai(d, url, site_name, need):
+def ask_ai(d, url, site_name, need, task='fix'):
     """One request for the words this page's fixes need. Returns the checked answer (dict) or raises."""
     from . import ai
     want, schema = [], {}
@@ -165,7 +165,7 @@ def ask_ai(d, url, site_name, need):
         pics = '\n<pictures>\n' + '\n'.join(f'index {p["index"]}: file "{p["file"]}"; near: "{p["near"]}"' for p in need['alts']) + '\n</pictures>'
     prompt = (f'{DATA_RULES}\n\n<page_data>\n{page_data(d, url, site_name)}{pics}\n</page_data>\n\n'
               'Answer with one JSON object with exactly these keys and nothing else:\n' + '\n'.join(want) + '\nPlain text only: no HTML, no Markdown, no links.')
-    raw = ai.unfence(ai.call(prompt, effort='low', max_tokens=3000, task='fix'), 'json')   # Claude with the seo skill
+    raw = ai.unfence(ai.call(prompt, effort='low', max_tokens=3000, task=task), 'json')   # 'fix': Claude with the seo skill
     try:
         data = json.loads(raw)
     except ValueError:
