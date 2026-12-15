@@ -8,13 +8,14 @@ var C = JSON.parse(cfgEl.textContent), KEY = 'cms-consent', box = null, reopen =
 var B = C.btn || { main: 'cms-btn cms-btn--primary', choose: 'cms-btn cms-btn--secondary' };
 var IDS = C.cats.map(function (c) { return c.id; });
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-function saved() {
+function record() {
   try {
     var s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.v === C.v && s.c && Date.now() - s.t < C.days * 864e5) return s.c;
+    if (s && s.v === C.v && s.c && Date.now() - s.t < C.days * 864e5) return s;
   } catch (e) {}
   return null;
 }
+function saved() { var s = record(); return s ? s.c : null; }
 function store(c) {
   try { localStorage.setItem(KEY, JSON.stringify({ v: C.v, t: Date.now(), c: c })); } catch (e) {}
   var on = IDS.filter(function (k) { return c[k]; }).join('.');
@@ -105,34 +106,80 @@ function show(detail) {
 function drawDetail() {
   var cur = saved() || all(false), T = C.text, d = box.querySelector('.cmsc__detail');
   d.innerHTML = C.cats.map(function (c) {
-    return '<label class="cmsc__cat"><input type="checkbox" data-cat="' + esc(c.id) + '"' + (c.locked || cur[c.id] ? ' checked' : '') + (c.locked ? ' disabled' : '') + '>' +
-      '<span><strong>' + esc(c.label) + '</strong><small>' + esc(c.description) + '</small></span></label>';
+    return '<label class="cmsc__cat"><span><strong>' + esc(c.label) + '</strong><small>' + esc(c.description) + '</small></span>' +
+      '<span class="cms-sw"><input type="checkbox" role="switch" data-cat="' + esc(c.id) + '"' + (c.locked || cur[c.id] ? ' checked' : '') + (c.locked ? ' disabled' : '') + '><i></i></span></label>';
   }).join('');
   d.hidden = false;
   box.classList.add('cmsc--open');
   var ch = box.querySelector('[data-act=choose]');
-  ch.setAttribute('data-act', 'save'); ch.textContent = T.save;
+  if (ch) { ch.setAttribute('data-act', 'save'); ch.textContent = T.save; }
   var first = d.querySelector('input:not([disabled])');
   if (first) first.focus();
 }
 function showReopen() {
-  if (!C.reopen || reopen) { if (reopen) reopen.hidden = false; return; }
+  if (!C.reopen || reopen || document.querySelector('[data-cms-consent-panel]')) { if (reopen) reopen.hidden = false; return; }
   reopen = document.createElement('button');
   reopen.type = 'button';
   reopen.className = 'cmsc-reopen cmsc-reopen--' + (C.corner || 'left');
   reopen.setAttribute('aria-label', C.text.reopen);
   reopen.title = C.text.reopen;
-  reopen.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10 3.5 3.5 0 0 1-3.5-3.5A3.5 3.5 0 0 1 15 5a3 3 0 0 1-3-3Zm-3.5 7a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm-7 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"/></svg>';
+  reopen.innerHTML = '<svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false"><path d="M16 3A13 13 0 1 0 29 16a4.5 4.5 0 0 1-4.5-4.5 4 4 0 0 1-4-4A4.5 4.5 0 0 1 16 3z" fill="#e3ae68" stroke="#b5763a" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10.5" cy="13" r="1.8" fill="#6b3e1f"/><circle cx="15.5" cy="20.5" r="1.8" fill="#6b3e1f"/><circle cx="21.5" cy="19" r="1.5" fill="#6b3e1f"/><circle cx="9.5" cy="20" r="1.3" fill="#6b3e1f"/><circle cx="15" cy="11.5" r="1.2" fill="#6b3e1f"/></svg>';
   reopen.addEventListener('click', function () { show(true); });
   document.body.appendChild(reopen);
+  stepAside();
+}
+// The round button would sit on the footer's words. When the footer has its own "Cookie settings", the button is not
+// needed there: it fades out while the footer is on screen.
+var OPENERS = '[data-cms-consent-open], [data-cookie-open], a[href$="#cookie-settings"]';
+function stepAside() {
+  var foots = document.querySelectorAll('footer, [data-part="footer"]'), foot = foots[foots.length - 1];
+  if (!foot || !window.IntersectionObserver || !foot.querySelector(OPENERS)) return;
+  new IntersectionObserver(function (seen) {
+    reopen.classList.toggle('cmsc-reopen--away', seen[seen.length - 1].isIntersecting);
+  }).observe(foot.querySelector(OPENERS));
+}
+// The choices on the cookie policy page: the same switches as the banner, showing what is chosen now.
+function panel() {
+  var el = document.querySelector('[data-cms-consent-panel]');
+  if (!el) return;
+  var inputs = el.querySelectorAll('input[data-cat]'), status = el.querySelector('[data-status]');
+  function draw(note) {
+    var s = record(), c = s ? s.c : all(false), on = [];
+    inputs.forEach(function (i) { i.checked = i.hasAttribute('data-locked') || !!c[i.getAttribute('data-cat')]; i.disabled = i.hasAttribute('data-locked'); });
+    C.cats.forEach(function (k) { if (!k.locked && c[k.id]) on.push(k.label); });
+    document.querySelectorAll('[data-cms-consent-state]').forEach(function (b) {
+      var yes = !!c[b.getAttribute('data-cms-consent-state')];
+      b.textContent = yes ? 'On for you' : 'Off for you';
+      b.setAttribute('data-on', yes ? '1' : '0');
+      b.hidden = false;
+    });
+    var day = '';
+    if (s) { try { day = new Date(s.t).toLocaleDateString(/^en/i.test(document.documentElement.lang) ? 'en-GB' : document.documentElement.lang || undefined, { day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) {} }
+    status.textContent = (note ? note + ' ' : '') + (s ? (on.length ? 'You allow: ' + on.join(', ') + '.' : 'You allow necessary cookies only.') + (day ? ' Chosen on ' + day + '.' : '')
+      : 'You have not chosen yet, so only necessary cookies are used.');
+  }
+  el.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-panel]');
+    if (!b) return;
+    var act = b.getAttribute('data-panel'), c = all(act === 'accept');
+    if (act === 'save') inputs.forEach(function (i) { c[i.getAttribute('data-cat')] = i.checked || i.disabled; });
+    lastFocus = null;
+    choose(c);
+    draw('Saved.');
+  });
+  document.addEventListener('cms:consent', function () { draw(''); });
+  el.setAttribute('data-ready', '');
+  draw('');
 }
 window.cmsConsent = { open: function () { show(true); }, get: saved, acceptAll: function () { choose(all(true)); }, rejectAll: function () { choose(all(false)); } };
+// Before the page's own scripts: a template's "Cookie settings" button (data-cookie-open) opens this banner, not its own.
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('[data-cms-consent-open], a[href$="#cookie-settings"]');
-  if (t) { e.preventDefault(); show(true); }
-});
+  var t = e.target.closest && e.target.closest(OPENERS);
+  if (t) { e.preventDefault(); e.stopPropagation(); show(true); }
+}, true);
 function start() {
   var c = saved();
+  panel();
   if (c) { activate(c); document.dispatchEvent(new CustomEvent('cms:consent', { detail: c })); showReopen(); }
   else show(false);
 }

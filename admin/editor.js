@@ -5,7 +5,7 @@ import { thumb, stylesOf, groupBy } from './blocks.js';
 import { historyBox } from './history.js';
 import { revealHidden, SHOWN } from './reveal.js';
 import { PLUGINS } from './editor-plugins/index.js';
-import { publishDialog } from './publish.js';
+import { publishDialog, publishWidget } from './publish.js';
 import { setupLayers, nameFor } from './editor-layers.js';
 
 const $ = id => document.getElementById(id);
@@ -63,6 +63,7 @@ async function init() {
     box.innerHTML = `<strong>This page could not be opened</strong><span class="hint">${esc(err.status === 404 ? `There is no page at ${pageAddress(askedFor)}.` : err.message)}</span><a class="btn btn-sm" style="margin-top:10px" href="/admin/pages">Back to pages</a>`;
     return;
   }
+  publishWidget();
   showPageName();
   $('previewBtn').href = PREFIX + pageSlug(pagePath);
   $('publishBtn').hidden = !(me.perms || []).includes('publish');

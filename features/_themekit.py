@@ -446,6 +446,15 @@ def build_kit(rules, buttons, inputs, heads):
         padded = any(k in d for k in ('padding', 'padding-inline', 'padding-left', 'min-height', 'height', 'padding-block'))
         return (filled or bordered) and padded
 
+    def holds_words(name, d):
+        """False for a button made for a picture only (a menu, close or arrow button): a fixed square, or named so. Words
+        in it would run over the edges."""
+        if re.search(r'(?:^|[\s_-])(?:icon|close|burger|hamburger|menu|toggle|switch|arrow|chevron|prev|next|dot|tab|play|social)(?:$|[\s_-]|btn|button)', name, re.I):
+            return False
+        px = lambda v: re.fullmatch(r'\s*([\d.]+)(px|rem|em)\s*', resolve(v) or '') if v else None
+        w = px(d.get('width') or d.get('inline-size'))
+        return not (w and float(w.group(1)) * (1 if w.group(2) == 'px' else 16) <= 72)
+
     def kind_of(d):
         bg = bg_color(d)
         if bg and not transparent(resolve(bg)):
@@ -463,7 +472,7 @@ def build_kit(rules, buttons, inputs, heads):
         if not base:
             continue
         d = merged(set(base), b['tag'])
-        if not looks_like_button(d):
+        if not looks_like_button(d) or not holds_words(' '.join(base), d):
             continue
         k = ' '.join(base)
         e = combos.setdefault(k, {'classes': k, 'count': 0, 'kind': kind_of(d), 'tags': set(), 'sample': '', 'sizes': set(), 'decls': d})
@@ -476,8 +485,9 @@ def build_kit(rules, buttons, inputs, heads):
 
     def score_primary(e):
         name = e['classes'].lower()
-        return (e['kind'] == 'filled') * 100 + e['count'] * 3 + (8 if re.search(r'primary|solid|main|accent|brand|cta|fill', name) else 0) + \
-            (4 if BTN_NAME.search(name) else 0) + (2 if 'button' in e['tags'] else 0) - (6 if re.search(r'secondary|outline|ghost|light|alt|link', name) else 0)
+        # named like a button counts for more than being everywhere: a menu item is on every page too
+        return (e['kind'] == 'filled') * 100 + min(e['count'], 12) * 3 + (8 if re.search(r'primary|solid|main|accent|brand|cta|fill', name) else 0) + \
+            (40 if BTN_NAME.search(name) else 0) + (2 if 'button' in e['tags'] else 0) - (6 if re.search(r'secondary|outline|ghost|light|alt|link', name) else 0)
     primary = max(found, key=score_primary) if found else None
     if primary and primary['kind'] != 'filled' and any(e['kind'] == 'filled' for e in found):
         primary = max((e for e in found if e['kind'] == 'filled'), key=score_primary)
@@ -489,7 +499,7 @@ def build_kit(rules, buttons, inputs, heads):
         def score_secondary(e):
             name = e['classes'].lower()
             shared = len(pbase & set(e['classes'].split()))
-            return (shared > 0) * 20 + (e['kind'] in ('outline', 'text')) * 10 + e['count'] + \
+            return (shared > 0) * 20 + (e['kind'] in ('outline', 'text')) * 10 + min(e['count'], 12) + \
                 (12 if re.search(r'secondary|outline|ghost|alt|border|light|line', name) else 0)
         if cands:
             secondary = max(cands, key=score_secondary)
@@ -755,7 +765,7 @@ def gutter_width(resolve, vars_):
     """The space the template keeps at the sides of its container (--gutter: clamp(16px, 4vw, 40px))."""
     for name in ('--gutter', '--container-padding', '--page-gutter', '--gutter-x', '--pad-x', '--side-padding'):
         v = resolve(vars_.get(name, '') or '').strip()
-        if re.fullmatch(r'\d{1,3}(?:\.\d+)?(?:px|rem|em|vw)|(?:clamp|min|max)\([\w\s.,%+*/-]{3,80}\)', v):
+        if re.fullmatch(r'\d{1,3}(?:\.\d+)?(?:px|rem|em|vw)|(?:clamp|min|max|calc)\([\w\s.,%+*/()-]{3,120}\)', v) and v.count('(') == v.count(')'):
             return v
     return ''
 

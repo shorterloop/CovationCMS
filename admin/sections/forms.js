@@ -576,6 +576,8 @@ async function consentView(main, ctx) {
     ${d.ownPolicy ? `<p class="hint">Your site has its own policy page at <code>${esc(d.policyUrl)}</code>; the banner links to it.</p>` : `
     <label class="check"><input type="checkbox" data-p="auto"> Write the cookie policy page for me at <code>/cookie-policy/</code></label>
     <p class="hint">It lists every tool set up in Analytics with its cookies, and updates itself when tools change.</p>`}
+    <label class="check fx-gap-s"><input type="checkbox" data-p="footerLink"> Link to the cookie policy in the footer of every page</label>
+    <p class="hint">It goes next to your privacy link and looks like it. A footer that already links to the policy stays as it is.</p>
     <div class="fx-cols"><div class="field"><label>Company name</label><input class="input" data-p="company"></div>
       <div class="field"><label>Email for questions</label><input class="input" type="email" data-p="email"></div>
       <div class="field"><label>Last updated</label><input class="input" type="date" data-p="updated"><span class="hint">Changing it asks everyone again.</span></div></div>

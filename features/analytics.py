@@ -35,7 +35,7 @@ TOOLS = {
             'cookies': [('_ga', '2 years', 'Tells visitors apart'), ('_ga_*', '2 years', 'Keeps track of a visit')]},
     'gtm': {'name': 'Google Tag Manager', 'category': 'analytics', 'provider': 'Google', 'label': 'Container ID', 'placeholder': 'GTM-XXXXXXX',
             'pattern': r'GTM-[A-Z0-9]{4,10}', 'help': 'In Tag Manager, at the top of your workspace.', 'privacy': 'https://policies.google.com/privacy',
-            'purpose': 'Loads the tags set up in Google Tag Manager.', 'cookies': [('Depends on your tags', '', 'Set by the tags in the container')],
+            'purpose': 'Loads the tags set up in Google Tag Manager.', 'cookies': [('Depends on the tags in use', '', 'Set by the tools loaded through Tag Manager')],
             'options': [{'id': 'beforeConsent', 'type': 'checkbox', 'label': 'Load before consent and let Consent Mode hold tags back',
                          'hint': 'Only if every tag in the container respects Google Consent Mode.'}]},
     'clarity': {'name': 'Microsoft Clarity', 'category': 'analytics', 'provider': 'Microsoft', 'label': 'Project ID', 'placeholder': 'abcd1234ef',

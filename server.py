@@ -1768,8 +1768,19 @@ def publish_checklist(eid=''):
     open_ = any(x['state'] in ('pending', 'running') for x in steps)
     failed = any(x['state'] == 'failed' for x in steps)
     name = next((x['name'] for x in envs() if x['id'] == env), env)
-    return {'active': True, 'running': open_, 'entry': (e or {}).get('id', ''), 'env': env, 'envName': name,
-            'title': (f'Publishing to {name}' if open_ else f'Publishing to {name} did not finish' if failed else f'Published to {name}'),
+    # Seconds since its last step ended, counted here: the browser's clock or time zone may differ from the server's.
+    ids = [(e or {}).get('job'), host.get('job'), gh_.get('job'), (e or {}).get('searchJob')]
+    ends = [j.finished for j in (jobs.get(i) for i in ids if i) if j and j.finished]
+    try:
+        ends.append(datetime.datetime.fromisoformat(str((e or {}).get('time'))).timestamp())
+    except (TypeError, ValueError):
+        pass
+    age = 0 if open_ or not ends else max(0, round(time.time() - max(ends)))
+    back = bool((e or {}).get('rollback')) or (e is None and any(x.get('label') == 'Put back the version before' for x in build_steps))
+    run = str(PUB['started']) if e is None or PUB['entry'] == e.get('id') else e.get('id', '')     # the same from the first step to the last
+    return {'active': True, 'age': age, 'run': run, 'running': open_, 'entry': (e or {}).get('id', ''), 'env': env, 'envName': name,
+            'title': (f'Going back on {name}' if open_ and back else f'{name} went back to the version before' if back and not failed else
+                      f'Publishing to {name}' if open_ else f'Publishing to {name} did not finish' if failed else f'Published to {name}'),
             'percent': min(pct, 99) if open_ else 100, 'failed': failed, 'steps': steps, 'files': (e or {}).get('files'),
             'seconds': round(time.time() - PUB['started'], 1) if PUB['running'] else (e or {}).get('seconds'), 'time': (e or {}).get('time', '')}
 
@@ -1911,7 +1922,7 @@ def promote(user, source, note=''):
     target = next_env(source)
     if not target:
         raise ValueError('Production is the last environment')
-    entry = None
+    entry, err = None, ''
     with lock:
         if not env_src(source).exists():
             raise ValueError(f'Nothing is on {source} yet. Publish to it first.')
@@ -1922,15 +1933,35 @@ def promote(user, source, note=''):
             write_made(tmp, made_in(env_src(source)))   # fresh_copy leaves hidden files out
             put_on(target, tmp)
             entry = release(user, note, target, changed, promoted=source)
+        except Exception as e:
+            err = str(e) or e.__class__.__name__
+            raise
         finally:
-            pub_end(entry)
+            pub_end(entry, err)
     return entry
 
 
 def rollback(user):
+    entry, err = None, ''
     with lock:
         if not PREVIOUS.exists():
             raise ValueError('There is no earlier version to go back to')
+        pub_begin(PROD, 'Copying the version before')
+        PUB['steps'] = [{'id': 'copy', 'label': 'Put back the version before', 'state': 'running'},
+                        {'id': 'history', 'label': 'Save the publish history', 'state': 'pending'}]
+        try:
+            _swap_back()
+            entry = release(user, 'Went back to the version before', PROD, [], rollback=True)
+        except Exception as e:
+            err = str(e) or e.__class__.__name__
+            raise
+        finally:
+            pub_end(entry, err)
+
+
+def _swap_back():
+    """Swap production (the built site and its sources) with the version before it."""
+    with lock:
         tmp = HOME / 'published.swap'
         shutil.rmtree(tmp, ignore_errors=True)
         PUBLISHED.rename(tmp)
@@ -1945,7 +1976,6 @@ def rollback(user):
             PROD_PREVIOUS_SRC.rename(cur)
             if swap.exists():
                 swap.rename(PROD_PREVIOUS_SRC)
-    release(user, 'Went back to the version before', PROD, [], rollback=True)
 
 
 # ================================================================ users

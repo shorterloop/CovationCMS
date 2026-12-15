@@ -171,15 +171,19 @@ let widget = null;
 export function publishWidget() {
   if (widget) return;
   widget = { el: null, closed: sessionStorage.getItem('cms-pubw-closed') || '', min: sessionStorage.getItem('cms-pubw-min') === '1' };
+  let timer = 0, soon = 0;
   const tick = async () => {
+    clearTimeout(timer);
     let p = null;
     if (!document.hidden) p = await api('publish/progress').catch(() => null);
-    const key = p && (p.entry || 'running');
-    const recent = p && p.active && (p.running || (p.time && Date.now() - new Date(p.time).getTime() < 3 * 60 * 1000));
-    const show = recent && key !== widget.closed && !document.querySelector('.pubdlg');
-    if (show) draw(p, key); else hide();
-    setTimeout(tick, p && p.running ? 1500 : 6000);
+    const key = p && String(p.run || p.entry || '');
+    const recent = p && p.active && (p.running || p.age < 180);       // age: counted by the server, so clocks and time zones do not matter
+    if (recent && key !== widget.closed && !document.querySelector('.pubdlg')) draw(p, key); else hide();
+    clearTimeout(timer);
+    timer = setTimeout(tick, p && p.running ? 1200 : Date.now() < soon ? 400 : 5000);
   };
+  widget.poke = () => { soon = Date.now() + 8000; tick(); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   const hide = () => { if (widget.el) { widget.el.remove(); widget.el = null; } };
   const draw = (p, key) => {
     if (!widget.el) {
@@ -198,6 +202,9 @@ export function publishWidget() {
   };
   tick();
 }
+
+// Something that publishes has just started (a move to the next environment, going back): show it at once.
+export const watchPublish = () => { if (widget && widget.poke) widget.poke(); };
 
 function timeAgo(iso) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;

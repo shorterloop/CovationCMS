@@ -98,6 +98,25 @@ def _pictures(text, start, end):
         i = e
 
 
+HOME = re.compile(r'^(?:https?://[^/?#]+)?(?:\.{0,2}/)*(?:index\.html?)?(?:[?#].*)?$', re.I)
+
+
+def _other_controls(text, start, end):
+    """Spans of the buttons, and of the links that go somewhere other than the home page, between start and end: the
+    picture in one of those (the envelope beside an email address, a LinkedIn icon) is an icon, never the logo."""
+    out = []
+    for m in re.compile(r'<(a|button)\b[^>]*>', re.I | re.S).finditer(text, start, end):
+        name, tag = m.group(1).lower(), m.group(0)
+        if name == 'a':
+            h = re.search(r'\shref\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))', tag, re.I)
+            href = next((g for g in h.groups() if g is not None), '').strip() if h else ''
+            if HOME.match(href) or _is_logo_holder(tag):
+                continue
+        e = _end_of(text, m.start(), name)
+        out.append((m.start(), e if 0 < e <= end else end))
+    return out
+
+
 def _logo_spans(text, labels=None):
     """Spans of the theme's logo pictures. labels, when given, collects the spans of logo links' aria-label values."""
     spans = set()
@@ -114,7 +133,8 @@ def _logo_spans(text, labels=None):
             end = _end_of(text, m.start(), name)
             if end < 0 or end > re_:
                 continue
-            pics = _pictures(text, m.end(), end)
+            icons = [] if name in ('a', 'button') else _other_controls(text, m.end(), end)   # site-footer__brand can hold more than the logo
+            pics = [sp for sp in _pictures(text, m.end(), end) if not any(s <= sp[0] < e for s, e in icons)]
             for sp in pics:
                 spans.add(sp)
             lab = re.search(r'\baria-label\s*=\s*(["\'])(.*?)\1', m.group(0), re.I | re.S)

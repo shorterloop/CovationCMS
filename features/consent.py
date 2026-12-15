@@ -37,7 +37,7 @@ DEFAULTS = {
              'accept': 'Accept all', 'reject': 'Reject all', 'customise': 'Choose', 'save': 'Save my choices',
              'policy': 'Cookie policy', 'reopen': 'Cookie settings'},
     'categories': {k: {'label': v[0], 'description': v[1]} for k, v in CATEGORY_TEXT.items()},
-    'policy': {'auto': True, 'company': '', 'email': '', 'updated': '', 'extra': ''},
+    'policy': {'auto': True, 'footerLink': True, 'company': '', 'email': '', 'updated': '', 'extra': ''},
 }
 SETTINGS_DEFAULTS = {'consent': DEFAULTS}
 POLICY_PATHS = ('cookie-policy/index.html', 'cookie-policy.html', 'cookies/index.html', 'cookies.html')
@@ -78,7 +78,7 @@ def policy_url():
     c = ctx()
     for rel in POLICY_PATHS:
         if (c.SITE / rel).exists():
-            return '/' + rel[:-len('index.html')] if rel.endswith('index.html') else '/' + rel[:-5] + '/'   # clean addresses
+            return clean_path(rel)               # clean addresses
     return '/cookie-policy/' if conf()['policy']['auto'] else ''
 
 
@@ -126,9 +126,13 @@ def default_snippet(v):
 
 
 def transform_html(text, rel, env, c):
-    if not kit.is_page(rel, text) or 'data-cms-consent-default' in text or not active():
+    if not kit.is_page(rel, text):
         return text
     s = conf()
+    if s['policy']['footerLink'] and policy_exists():
+        text = footer_link(text, rel)
+    if 'data-cms-consent-default' in text or not active():
+        return text
     cfg = config_for_page(env)
     k = tk.get(ctx(), env)
     style = css() + colors_css(s)
@@ -189,57 +193,205 @@ def shell(title, description, main_html):
             f'<main class="cmsp">{main_html}</main>{"".join(after)}{scripts}</body></html>\n')
 
 
+MONTHS = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December')
+BROWSERS = (('Chrome', 'https://support.google.com/chrome/answer/95647'),
+            ('Safari', 'https://support.apple.com/guide/safari/manage-cookies-sfri11471/mac'),
+            ('Firefox', 'https://support.mozilla.org/en-US/kb/clear-cookies-and-site-data-firefox'),
+            ('Edge', 'https://support.microsoft.com/en-us/microsoft-edge/delete-cookies-in-microsoft-edge-63947406-40ac-c3b8-57b9-2a946a29ae09'))
+PRIVACY_PATHS = ('privacy-policy/index.html', 'privacy/index.html', 'privacy-policy.html', 'privacy.html', 'legal/privacy/index.html')
+
+
+def nice_date(v):
+    """2026-12-15 as 15 December 2026."""
+    m = re.fullmatch(r'(\d{4})-(\d{2})-(\d{2})', v or '')
+    return f'{int(m.group(3))} {MONTHS[int(m.group(2)) - 1]} {m.group(1)}' if m and 1 <= int(m.group(2)) <= 12 else (v or '')
+
+
+def nice_days(n):
+    n = int(n)
+    months = round(n / 30.4)
+    return f'{n} day{"" if n == 1 else "s"}' + (f' (about {months} months)' if months >= 2 else '')
+
+
+def clean_path(rel):
+    return '/' + rel[:-len('index.html')] if rel.endswith('index.html') else '/' + rel[:-5] + '/'
+
+
+def policy_tools(s, company):
+    """{category: [(name, who provides it, what it does, [(cookie, how long, what for)], privacy link)]}, the site's own
+    parts included, so the page names everything the banner asks about."""
+    from features import analytics
+    out = {'necessary': [('This website', company, 'Remembers the choice you make about cookies, so we do not ask on every page.',
+                          [('cms_consent', f'{s["expiryDays"]} days', 'Your choice, as a cookie'),
+                           ('cms-consent', 'Until you clear it', 'Your choice and its date, kept in your browser (local storage)')], '')]}
+    if ctx().settings().get('colourMode') == 'switch':
+        out['necessary'].append(('Light or dark', company, 'Remembers whether you picked the light or the dark look.',
+                                 [('cms-colour-mode', 'Until you clear it', 'The look you picked, kept in your browser (local storage)')], ''))
+    try:
+        from features import stats
+        if stats.needs_consent():
+            out['analytics'] = [('Visitor statistics', company, 'Counts visits, the pages people read and how fast they load. It starts only after you agree. '
+                                 'We run it ourselves, and it does not store your IP address.', [], '')]
+    except Exception:
+        pass
+    for t in analytics.active_tools():
+        spec, o = analytics.TOOLS[t['type']], t.get('options') or {}
+        if t['type'] == 'custom':
+            row = (t['value'], o.get('provider') or '', o.get('purpose') or '', None, '')
+        elif t['type'] == 'posthog' and o.get('cookieless'):
+            row = (spec['name'], spec['provider'], spec['purpose'], [], spec['privacy'])
+        else:
+            row = (spec['name'], spec['provider'], spec['purpose'], [tuple(x) for x in spec['cookies']], spec['privacy'])
+        out.setdefault(analytics.category(t), []).append(row)
+    return out
+
+
+def tool_html(name, provider, purpose, cookies, link):
+    by = f' <span class="cmsp__by">by {esc(provider)}</span>' if provider else ''
+    more = f' <a class="cmsp__a" href="{esc(link)}" rel="noopener">{esc(provider or name)} privacy policy</a>' if link else ''
+    none = ' It sets no cookies.' if cookies == [] else ''
+    text = f'{esc(purpose)}{none}{more}'.strip()
+    table = ''
+    if cookies:
+        rows = ''.join(f'<tr><th scope="row">{esc(n) if " " in n else "<code>" + esc(n) + "</code>"}</th><td data-l="What for">{esc(why)}</td>'
+                       f'<td data-l="Kept for">{esc(keep or "Varies")}</td></tr>' for n, keep, why in cookies)
+        table = f'<table><thead><tr><th scope="col">Name</th><th scope="col">What for</th><th scope="col">Kept for</th></tr></thead><tbody>{rows}</tbody></table>'
+    return f'<div class="cmsp__tool"><div class="cmsp__toolhead"><h4>{esc(name)}{by}</h4>{f"<p>{text}</p>" if text else ""}</div>{table}</div>'
+
+
+def choice_panel(s, cats, k):
+    """The banner's choices, on the page itself: assets/consent.js shows what is chosen now and saves changes."""
+    opts = ''.join(
+        f'<label class="cmsp__opt"><span><strong>{esc(c["label"])}</strong><small>{esc(c["description"])}</small></span>'
+        f'<span class="cms-sw"><input type="checkbox" role="switch" data-cat="{esc(c["id"])}" disabled{" checked data-locked" if c.get("locked") else ""}><i></i></span></label>' for c in cats)
+    main, other = tk.btn(k, 'primary'), tk.btn(k, 'secondary')
+    tx = s['text']
+    return (f'<div class="cmsp__panel" data-cms-consent-panel><p class="cmsp__status" data-status role="status">Turn on JavaScript to change your choice here.</p>'
+            f'<div class="cmsp__opts">{opts}</div><div class="cmsp__acts">'
+            f'<button type="button" class="cmsp__btn {esc(main)}" data-panel="accept">{esc(tx["accept"])}</button>'
+            f'<button type="button" class="cmsp__btn {esc(main)}" data-panel="reject">{esc(tx["reject"])}</button>'
+            f'<button type="button" class="cmsp__btn {esc(other)}" data-panel="save">{esc(tx["save"])}</button></div></div>')
+
+
 def policy_page():
     from features import analytics
     c, s = ctx(), conf()
+    k = tk.get(c)
     site = c.settings().get('siteName') or 'this site'
     p = s['policy']
     company = p.get('company') or site
-    tools_by_cat = {}
-    for t in analytics.active_tools():
-        tools_by_cat.setdefault(analytics.category(t), []).append(t)
-    rows = []
-    for cat in analytics.CATEGORIES:
-        label, desc = s['categories'][cat]['label'], s['categories'][cat]['description']
-        tools = tools_by_cat.get(cat, [])
-        items = []
-        if cat == 'necessary':
-            items.append(('This website', company, 'Remembers your cookie choice.', [('cms-consent (local storage), cms_consent', f'{s["expiryDays"]} days', 'Your choice')], ''))
-        for t in tools:
-            spec = analytics.TOOLS[t['type']]
-            o = t.get('options') or {}
-            if t['type'] == 'custom':
-                items.append((t['value'], o.get('provider') or '', o.get('purpose') or '', [], ''))
-            else:
-                items.append((spec['name'], spec['provider'], spec['purpose'], [tuple(x) for x in spec['cookies']], spec['privacy']))
-        if not items:
-            continue
-        trs = ''.join(
-            f'<tr><td><strong>{esc(n)}</strong>{f"<br><small>{esc(pr)}</small>" if pr else ""}</td><td>{esc(purpose)}</td>'
-            f'<td>{"<br>".join(f"<code>{esc(ck[0])}</code>" + (f" ({esc(ck[1])})" if ck[1] else "") for ck in cookies) or "None"}</td>'
-            f'<td>{f"<a href={chr(34)}{esc(link)}{chr(34)} rel={chr(34)}noopener{chr(34)}>Privacy policy</a>" if link else ""}</td></tr>'
-            for n, pr, purpose, cookies, link in items)
-        rows.append(f'<h2>{esc(label)}</h2><p>{esc(desc)}</p><div class="cmsp__table"><table><thead><tr><th>Tool</th><th>What it does</th>'
-                    f'<th>Cookies (how long)</th><th></th></tr></thead><tbody>{trs}</tbody></table></div>')
-    updated = p.get('updated') or ''
-    contact = f'<h2>Questions</h2><p>Write to <a href="mailto:{esc(p["email"])}">{esc(p["email"])}</a>.</p>' if p.get('email') else ''
-    extra = f'<div class="cmsp__extra">{kit.clean_html(p.get("extra") or "", 20000)}</div>' if p.get('extra') else ''
-    main = (f'<div class="cmsp__wrap"><h1>Cookie policy</h1>'
-            f'{f"<p class={chr(34)}cmsp__meta{chr(34)}>Last updated {esc(updated)}</p>" if updated else ""}'
-            f'<p>This page explains the cookies and similar technologies {esc(company)} uses on this website, what they do, and how you choose which ones we may use.</p>'
-            f'<h2>What cookies are</h2><p>Cookies are small files a website stores in your browser. Some are needed for the site to work. '
-            f'Others are only set if you agree.</p>'
-            f'<h2>Your choice</h2><p>When you first visit, we ask which kinds of cookies we may use. Nothing other than necessary cookies is set before you choose. '
-            f'You can change your mind at any time.</p><p><button type="button" class="cmsp__button {tk.btn(tk.get(c), "secondary")}" data-cms-consent-open>Change my cookie settings</button></p>'
-            f'{"".join(rows)}{extra}{contact}</div>')
-    style = ('<style data-cms-policy>.cmsp{display:block}.cmsp__wrap{max-width:820px;margin:3rem auto;padding:0 1.25rem}'
-             ':where(.cmsp__wrap){line-height:1.6}:where(.cmsp__wrap h1){font-size:2.2em;line-height:1.15;margin:0 0 .4em;font-family:var(--cms-heading-font,inherit)}'
-             ':where(.cmsp__wrap h2){font-size:1.3em;margin:2em 0 .4em;font-family:var(--cms-heading-font,inherit)}'
-             ':where(.cmsp__meta){opacity:.7}.cmsp__table{overflow-x:auto}.cmsp table{width:100%;border-collapse:collapse}:where(.cmsp table){font-size:.95em}'
-             '.cmsp th,.cmsp td{text-align:left;vertical-align:top}:where(.cmsp th,.cmsp td){padding:.6em .75em .6em 0;border-bottom:1px solid var(--cms-border,color-mix(in srgb,currentColor 15%,transparent))}'
-             ':where(.cmsp a){color:var(--cms-link,inherit)}</style>')
-    page = shell(f'Cookie policy · {site}', f'The cookies {site} uses and how to choose which ones we may use.', main)
-    return tk.add_styles(page, tk.get(c), style)
+    asks = active()
+    cats = config_for_page()['cats'] if asks else []
+    tools = policy_tools(s, company)
+    if not asks:
+        tools['necessary'] = tools['necessary'][1:]              # no banner: there is no choice to remember
+    shown = [x for x in analytics.CATEGORIES if tools.get(x) or x in [y['id'] for y in cats]]
+    kinds = []
+    for cat in shown:
+        tag = '<span class="cmsp__tag">Always on</span>' if cat == 'necessary' else \
+            '<span class="cmsp__tag">Only if you agree</span>' + f'<span class="cmsp__tag" data-cms-consent-state="{cat}" hidden></span>' if asks else ''
+        body = ''.join(tool_html(*x) for x in tools.get(cat, [])) or '<p>We use no tools of this kind at the moment.</p>'
+        kinds.append(f'<div class="cmsp__kind"><div class="cmsp__kindhead"><h3 class="cmsp__h3">{esc(s["categories"][cat]["label"])}</h3>{tag}</div>'
+                     f'<p>{esc(s["categories"][cat]["description"])}</p>{body}</div>')
+    plain = ''
+    try:
+        from features import stats
+        st = stats.conf()
+        if st['enabled'] and st['envs'] and not stats.needs_consent():
+            plain = '<p class="cmsp__kind">We also count visits to our pages. That works without cookies, and it does not store your IP address.</p>'
+    except Exception:
+        pass
+    secs = []            # (id, heading, html)
+    if asks:
+        secs.append(('your-choice', 'Your choice', '<p>Choose which kinds of cookies we may use. You can change this at any time, and saying no does not '
+                     'stop you from using the site.</p>' + choice_panel(s, cats, k)))
+    secs.append(('cookies-we-use', 'Cookies we use', ('<p>These are the tools on this website, what each one is for, and the cookies it stores.</p>' + ''.join(kinds) + plain)
+                 if kinds else '<p>This website has no tools set up that store cookies.</p>' + plain))
+    secs.append(('what-cookies-are', 'What cookies are', '<p>A cookie is a small text file that a website saves in your browser. It lets the site remember something '
+                 'between pages or visits. Some sites also keep information in the browser\u2019s local storage, which works in a similar way. On this page, '
+                 '\u201ccookies\u201d means both.</p>'))
+    if asks:
+        secs.append(('how-long', 'How long we keep your choice', f'<p>We remember your choice for {esc(nice_days(s["expiryDays"]))} in the browser you made it in, then ask again. '
+                     'We also ask again when we start using a new kind of cookie. On another browser or device, you choose again.</p>'))
+    links = ', '.join(f'<a href="{u}" rel="noopener">{n}</a>' for n, u in BROWSERS[:-1]) + f' or <a href="{BROWSERS[-1][1]}" rel="noopener">{BROWSERS[-1][0]}</a>'
+    secs.append(('browser', 'Delete or block cookies in your browser', f'<p>You can delete the cookies already stored, or block new ones, in your browser\u2019s settings. '
+                 f'See the steps for {links}.</p>' + ('<p>Deleting cookies also deletes the choice you made here, so we ask you again.</p>' if asks else '')))
+    if p.get('extra'):
+        secs.append(('more', 'More about cookies on this site', f'<div class="cmsp__extra">{kit.clean_html(p["extra"], 20000)}</div>'))
+    priv = next((clean_path(r) for r in PRIVACY_PATHS if (c.SITE / r).exists()), '')
+    ask = []
+    if p.get('email'):
+        ask.append(f'Write to {esc(company)} at <a href="mailto:{esc(p["email"])}">{esc(p["email"])}</a>.')
+    if priv:
+        ask.append(f'Our <a href="{priv}">privacy policy</a> explains how we handle personal data.')
+    if ask:
+        secs.append(('questions', 'Questions', f'<p>{" ".join(ask)}</p>'))
+    updated = nice_date(p.get('updated'))
+    meta = f'<p class="cmsp__meta">Last updated <time datetime="{esc(p["updated"])}">{esc(updated)}</time></p>' if updated else ''
+    body = ''.join(f'<section class="cmsp__sec" id="{i}"><h2 class="cmsp__h2">{h}</h2>{x}</section>' for i, h, x in secs)
+    toc = ''.join(f'<li><a href="#{i}">{h}</a></li>' for i, h, _ in secs)
+    lead = f'The cookies {esc(company)} uses on this website, what each one does, and how to choose which ones we may use.' if asks else \
+        f'The cookies {esc(company)} uses on this website and what each one does.'
+    main = (f'<div class="cmsp__wrap"><div class="cmsp__head"><h1 class="cmsp__h1">Cookie policy</h1><p class="cmsp__lead">{lead}</p>{meta}</div>'
+            f'<div class="cmsp__cols"><div class="cmsp__body">{body}</div>'
+            f'<nav class="cmsp__toc" aria-label="On this page"><p>On this page</p><ul>{toc}</ul></nav></div></div>')
+    page = shell(f'Cookie policy · {site}', f'The cookies {site} uses, what each one does, and how to choose which ones we may use.' if asks
+                 else f'The cookies {site} uses and what each one does.', main)
+    return tk.add_styles(page, k, f'<style data-cms-policy>{kit.min_css(kit.asset("cookie-policy.css"))}</style>')
+
+
+# ================================================================ the link to the policy in the site's footer
+
+def policy_exists():
+    """The site's own policy page, or the one written here: the page a link may point to."""
+    s = conf()
+    return any((ctx().SITE / r).exists() for r in POLICY_PATHS) or bool(s['enabled'] and s['policy']['auto'])
+
+
+FOOT = re.compile(r'<(footer|div|section)\b(?=[^>]*\bdata-part=["\']?footer\b)[^>]*>|<(footer)\b[^>]*>', re.I)
+SEP = r'(?:\s*(?:[|\u00b7\u2022/]|&middot;|&bull;|&#183;|&#8226;)\s*|\s*<span\b[^>]*>\s*(?:[|\u00b7\u2022/]|&middot;|&bull;)\s*</span>\s*)'
+
+
+def footer_link(text, rel=''):
+    """Put a link to the cookie policy in the page's footer, next to the privacy link, made like that link (its class, its
+    list item, the mark between links). A footer that links to the policy already is left alone."""
+    from features.sitelogo import _end_of
+    url = policy_url()
+    found = None
+    for m in FOOT.finditer(text):
+        end = _end_of(text, m.start(), (m.group(1) or m.group(2)).lower())
+        if end > 0:
+            found = (m.start(), end)
+            if re.search(r'data-part', m.group(0), re.I):
+                break
+    if not url or not found:
+        return text
+    fs, fe = found
+    foot = text[fs:fe]
+    slug = re.escape(url.rstrip('/'))
+    if re.search(rf'<a\b[^>]*\shref\s*=\s*["\']?(?:https?://[^/"\'\s>]+)?{slug}(?:/|\.html|/index\.html)?(?=["\'\s>#?])', foot, re.I):
+        return text
+    label = esc(conf()['text']['policy'])
+    here = ' aria-current="page"' if rel and clean_path(rel) == url else ''
+    anchors = [(m.start(), m.end(), m.group(1)) for m in re.finditer(r'<a\b([^>]*)>(?:(?!</a\s*>).)*</a\s*>', foot, re.I | re.S)]
+    by = lambda pat: [a for a in anchors if re.search(pat, (re.search(r'\shref\s*=\s*["\']?([^"\'\s>]*)', a[2], re.I) or [0, ''])[1], re.I)]
+    near = by(r'privacy|datenschutz|confidentialite|privacidad') or by(r'terms|legal|imprint|impressum|security|gdpr')
+    if not near:
+        box = f'<p class="cms-policy-link" style="margin:0;padding:1rem;text-align:center"><a href="{url}"{here}>{label}</a></p>'
+        cut = foot.rfind('</')
+        return text[:fs] + foot[:cut] + box + foot[cut:] + text[fe:]
+    s, e, attrs = near[-1]
+    keep = ''.join(f' {m.group(0).strip()}' for m in re.finditer(r'\s(?:class|style)\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', attrs, re.I))
+    link = f'<a href="{url}"{keep}{here}>{label}</a>'
+    li = re.search(r'<li\b[^>]*>\s*$', foot[:s], re.I)
+    close = re.match(r'\s*</li\s*>', foot[e:], re.I)
+    if li and close:                                             # a list: one more item like this one
+        tag = re.sub(r'\s(?:id|aria-current)\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', '', li.group(0).strip(), flags=re.I)
+        e += close.end()
+        link = f'{tag}{link}</li>'
+    sep = re.match(SEP, foot[e:]) or re.search(SEP + '$', foot[:s])
+    gap = sep.group(0) if sep else (re.search(r'\s*$', foot[:s]).group(0) if s else '')
+    return text[:fs] + foot[:e] + gap + link + foot[e:] + text[fe:]
 
 
 def pages(c):
@@ -302,7 +454,8 @@ def api_save(h, login):
     updated = str(pol.get('updated', s['policy']['updated']) or '').strip()
     if updated and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', updated):
         raise ValueError('Write the date like 2026-12-11')
-    new['policy'] = {'auto': bool(pol.get('auto', s['policy']['auto'])), 'company': str(pol.get('company', s['policy']['company']) or '').strip()[:120],
+    new['policy'] = {'auto': bool(pol.get('auto', s['policy']['auto'])), 'footerLink': bool(pol.get('footerLink', s['policy']['footerLink'])),
+                     'company': str(pol.get('company', s['policy']['company']) or '').strip()[:120],
                      'email': email, 'updated': updated, 'extra': kit.clean_html(pol.get('extra', s['policy']['extra']) or '', 20000)}
     kit.save_settings('consent', new)
     h.json(conf())

@@ -5,7 +5,7 @@ import { thumb, stylesOf, groupBy, frameDoc } from './blocks.js';
 import { historyBox } from './history.js';
 import { SECTIONS as FEATURE_SECTIONS } from './sections/index.js';
 import { integrationsCards, signinCard, databaseCard, activityPage, setupWizard, databaseGate, purgeCard, LANGUAGES } from './core-screens.js';
-import { publishDialog, publishWidget } from './publish.js';
+import { publishDialog, publishWidget, watchPublish } from './publish.js';
 import { accountPage } from './account.js';
 import { signInScreen, resetScreen } from './signin.js';
 
@@ -422,6 +422,7 @@ function promoteCards(s, reload) {
     if (b) b.onclick = async () => {
       if (!await confirmBox(live ? `Put ${e.name} live?` : `Move ${e.name} to ${to}?`, `${esc(to)} becomes exactly what is on ${esc(e.name)}: ${plural(n, 'change')}.${live ? ' The live version before is kept, so you can go back.' : ''}`, { ok: live ? 'Put live' : 'Move' })) return;
       b.disabled = true; b.textContent = live ? 'Putting live…' : 'Moving…';
+      watchPublish();
       try { await api('publish/promote', { method: 'POST', json: { from: e.id, note: card.querySelector('input').value } }); toast(live ? `${e.name} is live.` : `${to} now matches ${e.name}.`, 'ok'); reload(); }
       catch (err) { fail(err); b.disabled = false; }
     };
@@ -458,6 +459,7 @@ async function publishPage(main) {
   const rb = card.querySelector('[data-rollback]');
   if (rb) rb.onclick = async () => {
     if (!await confirmBox('Go back to the live version before?', 'The live site goes back to how it was before the last change to it. Drafts and test environments do not change.', { ok: 'Go back' })) return;
+    watchPublish();
     try { await api('publish/rollback', { method: 'POST' }); toast('The live site went back one version', 'ok'); reload(); }
     catch (err) { fail(err); }
   };
