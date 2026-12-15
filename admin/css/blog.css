@@ -51,7 +51,7 @@ body.be-open { overflow: hidden; }
 .be__body { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
 .be__def .rte__area { min-height: 90px !important; }
 .be__side { border-left: 1px solid var(--border); background: var(--surface); overflow-y: auto; display: flex; flex-direction: column; }
-.be__tabs { position: sticky; top: 0; z-index: 2; background: var(--surface); margin: 0; padding: 0 12px; }
+.be__tabs { flex: none; position: sticky; top: 0; z-index: 2; background: var(--surface); margin: 0; padding: 0 12px; }
 .be__pane { padding: 4px 0 40px; }
 .be__group { padding: 16px 20px; border-bottom: 1px solid var(--border); display: grid; gap: 10px; }
 .be__group:last-child { border-bottom: 0; }

@@ -18,6 +18,9 @@ A module may define any of these. All are optional.
     def build(folder, env, ctx): ...
         After a build is copied into folder (a temp folder) and pages are transformed: add or change files.
 
+    def finish_build(folder, env, ctx): ...
+        After every feature's build step: the pages are final (Markdown copies for agents are made here).
+
     def on_rename_user(old, new, ctx): ...
         Someone changed the email they sign in with (Your account). Move whatever the feature keeps under the old one.
 
@@ -36,6 +39,10 @@ A module may define any of these. All are optional.
     def after_publish(env, entry, ctx): ...
         After a publish or promote to env has been built, deployed and uploaded (IndexNow, cache purges, webhooks).
         entry is the publishing log entry. Runs inside the delivery job when there is one: keep it quick.
+
+    def after_live(env, entry, ctx): ...
+        The published version is live where visitors get it: after the host's deploy when one runs (features/deploy.py),
+        else right after after_publish. For telling search engines (IndexNow, Bing, Google). Runs in a background job.
 
     def on_start(ctx): ...
 
@@ -138,6 +145,16 @@ def after_publish(env, entry, ctx):
             sys.stderr.write(f'after_publish failed:\n{traceback.format_exc()}\n')
 
 
+def after_live(env, entry, ctx):
+    """The published version is live where visitors get it (after the host's deploy, when there is one)."""
+    entry['announced'] = True
+    for fn in _each('after_live'):
+        try:
+            fn(env, entry, ctx)
+        except Exception:
+            sys.stderr.write(f'after_live failed:\n{traceback.format_exc()}\n')
+
+
 def renamed_user(old, new, ctx):
     for fn in _each('on_rename_user'):
         try:
@@ -154,9 +171,28 @@ def purged(ctx):
             sys.stderr.write(f'on_purge failed:\n{traceback.format_exc()}\n')
 
 
+BUILD_STAGES = {'media_storage': 'Uploading media to the bucket', 'perf': 'Minifying pages, styles and scripts', 'blog': 'Building the blog',
+                'urls': 'Writing the redirects'}
+
+
 def build(folder, env, ctx):
-    for fn in _each('build'):
+    step = getattr(ctx, 'pub_step', None)
+    for m in modules:
+        fn = getattr(m, 'build', None)
+        if not fn:
+            continue
+        if step:
+            step(BUILD_STAGES.get(m.__name__.rsplit('.', 1)[-1], 'Finishing the pages'))
         fn(folder, env, ctx)
+    for m in modules:                            # after every build step: work on the final pages (Markdown copies)
+        fn = getattr(m, 'finish_build', None)
+        if fn:
+            if step:
+                step('Writing the Markdown copies for AI agents')
+            try:
+                fn(folder, env, ctx)
+            except Exception:
+                sys.stderr.write(f'finish_build failed:\n{traceback.format_exc()}\n')
 
 
 def generated(src, env, ctx):

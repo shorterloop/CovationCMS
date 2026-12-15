@@ -1,6 +1,6 @@
 ---
 title: "SEO skills"
-description: "Run 32 SEO skills from SE Ranking with Claude, track rankings and backlinks, and fix what they find."
+description: "Run 32 SEO skills with Claude and SE Ranking or DataForSEO data, track rankings and backlinks, and fix what they find."
 icon: "magnifying-glass-chart"
 ---
 
@@ -18,18 +18,32 @@ icon: "magnifying-glass-chart"
 ## Connect
 
 1. Save your Claude key in **Settings → Advanced**. The skills install in your Claude workspace in the background.
-2. In **SEO skills → Connections**, paste an SE Ranking Data API key. The CMS checks it and shows the credits left. The key is stored encrypted, and it is never shown again or sent to Claude.
-3. Optional: connect Search Console and PageSpeed in **Website health → Connections** for the skills that use Google data.
+2. In **SEO skills → Connections**, connect one source of SEO data:
+   - **SE Ranking**: paste a Data API key. The CMS checks it and shows the credits left.
+   - **DataForSEO**: paste the API login and API password from app.dataforseo.com → API access. There is no monthly plan: you pay per call from a balance you top up. The CMS checks the login and shows the balance. Backlink data needs DataForSEO's backlinks subscription.
 
-Skills marked **Works now** run without SE Ranking.
+   Keys are stored encrypted. They are never shown again or sent to Claude.
+3. Optional: connect Search Console, PageSpeed and Bing Webmaster Tools in **Website health → Connections**. The skills use the same connections: there is nothing to connect twice.
+
+Skills marked **Works now** run without SE Ranking or DataForSEO.
+
+### SE Ranking or DataForSEO
+
+The skills were written for SE Ranking. When only DataForSEO is connected, Claude gets the DataForSEO endpoint for each SE Ranking tool the skill names: domain keywords, competitors, keyword ideas, search results, backlinks and AI search mentions. When both are connected, SE Ranking is used first and DataForSEO fills in what SE Ranking does not give.
+
+**Rankings** uses SE Ranking's own rank tracker (a project in your SE Ranking account), so it needs SE Ranking.
+
+### Bing Webmaster Tools
+
+When Bing is connected in **Website health → Connections**, runs can read Bing search queries, pages, crawl stats, inbound links and keyword volumes for your site. Bing feeds Microsoft Copilot answers. It uses the same key that submits your pages to Bing, and it costs nothing.
 
 ## Run a skill
 
 Choose a skill, fill in the form (a domain, a page, keywords or competitors), and press **Run the skill**. It runs in the background, and you get a notification when it is done.
 
-- **Safe by default.** Claude can read SE Ranking data. It can create projects or tracked keywords in SE Ranking only when you tick the box for that run. It can never delete anything.
-- **Limits.** Each run has a maximum number of SE Ranking calls, pages fetched and minutes. Change them in **Connections**.
-- **Cost.** Each run shows what Claude cost and how many SE Ranking credits it used.
+- **Safe by default.** Claude can read SE Ranking and DataForSEO data. With DataForSEO it can only call live data endpoints: it cannot queue tasks or reach your account settings. It can create projects or tracked keywords in SE Ranking only when you tick the box for that run. It can never delete anything.
+- **Limits.** Each run has a maximum number of data calls (SE Ranking and DataForSEO together), pages fetched and minutes. Change them in **Connections**.
+- **Cost.** Each run shows what Claude cost, how many SE Ranking credits it used, and what DataForSEO charged.
 
 ## Results and exports
 
@@ -162,5 +176,5 @@ Each report opens in the browser, downloads as PDF, and can be emailed. **Make a
 ## Permissions
 
 - **Run SEO skills** (`seoskills.run`): owners, admins, editors and designers.
-- **Connect SE Ranking and change the limits** (`seoskills.manage`): owners and admins. This also covers the Rankings, AI search and Reports settings, adding tracked keywords, emailing reports and making report links.
+- **Connect SE Ranking or DataForSEO and change the limits** (`seoskills.manage`): owners and admins. This also covers the Rankings, AI search and Reports settings, adding tracked keywords, emailing reports and making report links.
 - **Automatic fixes** use the Website health fix permission.

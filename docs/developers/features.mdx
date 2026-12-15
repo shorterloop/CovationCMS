@@ -26,6 +26,10 @@ All of these are optional.
   Runs after a build is copied into `folder` (a temporary folder) and its pages are transformed. Add or change files.
 </ResponseField>
 
+<ResponseField name="finish_build(folder, env, ctx)" type="function">
+  Runs after every feature's `build`, when the pages in `folder` are final (redirect stubs written, media pointed at the bucket, pages minified). The Markdown copies for AI agents are made here.
+</ResponseField>
+
 <ResponseField name="generated(src, env, ctx)" type="function">
   Extra files every build writes, as `{'llms.txt': '...'}`. They show on the Publish screen as "Written by Publish".
 </ResponseField>
@@ -35,7 +39,11 @@ All of these are optional.
 </ResponseField>
 
 <ResponseField name="after_publish(env, entry, ctx)" type="function">
-  After a publish or promotion to `env` has been built, deployed and uploaded: for IndexNow, cache purges or webhooks. `entry` is the publishing log entry. Keep it quick.
+  After a publish or promotion to `env` has been built and uploaded (R2 and the publishing command), before a host deploy: for cache purges or webhooks. `entry` is the publishing log entry. Keep it quick.
+</ResponseField>
+
+<ResponseField name="after_live(env, entry, ctx)" type="function">
+  Once the publish is live: after the host deploy succeeded, or right after `after_publish` when there is no host deploy. Not called when the upload or deploy failed. Search engines are told here. Record each result with `features.seo.search_result(entry, key, state, note)` so the publish checklist shows it; `state` is `done`, `skipped` or `failed`.
 </ResponseField>
 
 <ResponseField name="on_start(ctx)" type="function">

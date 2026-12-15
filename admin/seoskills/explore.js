@@ -23,9 +23,9 @@ export async function exploreTab(body, ctx, redraw) {
   try { d = await api('seoskills/explore'); }
   catch (e) { body.innerHTML = `<div class="card sk-state"><strong>Keywords did not load</strong><p class="hint">${esc(e.message)}</p></div>`; return; }
   body.innerHTML = '';
-  if (!d.connections.seranking) {
-    body.append(h(`<div class="card sk-state"><strong>Find keywords worth a page</strong><p class="hint">Type a topic and get hundreds of keyword ideas with search volume, difficulty, cost per click and intent, from SE Ranking.</p>
-      <a class="btn btn-primary" href="${BASE}/connections">Connect SE Ranking</a></div>`));
+  if (!d.connections.data) {
+    body.append(h(`<div class="card sk-state"><strong>Find keywords worth a page</strong><p class="hint">Type a topic and get hundreds of keyword ideas with search volume, difficulty, cost per click and intent.</p>
+      <a class="btn btn-primary" href="${BASE}/connections">Connect SE Ranking or DataForSEO</a></div>`));
     return;
   }
   const id = where().params.get('id') || (d.runs.find(r => r.status === 'done') || d.runs[0] || {}).id || '';
@@ -33,7 +33,7 @@ export async function exploreTab(body, ctx, redraw) {
     <div class="field"><label for="kx-s">Keyword or topic</label><input class="input" id="kx-s" name="seed" placeholder="desk booking" autocomplete="off"></div>
     <div class="field"><label for="kx-c">Market</label><select class="input" id="kx-c" name="country">${COUNTRIES.map(([v, l]) => `<option value="${v}"${(d.country || 'us') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
     <button class="btn btn-primary" type="submit"${d.can.run ? '' : ' disabled'}>Find keywords</button>
-    <p class="hint sk-explore-form__cost">Uses Claude and SE Ranking credits: about 5 data calls, plus one credit for each keyword returned (up to 400).</p></form>
+    <p class="hint sk-explore-form__cost">Uses Claude and SEO data credits (SE Ranking or DataForSEO): about 5 data calls, plus one credit for each keyword returned (up to 400).</p></form>
     ${d.runs.length ? `<div class="card__body sk-chips sk-recent" aria-label="Earlier searches"><span class="hint">Earlier:</span>${d.runs.slice(0, 12).map(r =>
       `<a class="btn btn-sm${r.id === id ? ' on' : ''}" href="${BASE}/keywords?id=${esc(r.id)}"${r.id === id ? ' aria-current="true"' : ''}>${esc(r.target || r.title)}${r.status === 'running' ? ' …' : r.status === 'failed' ? ' (failed)' : ''}</a>`).join('')}</div>` : ''}</section>`);
   const f = form.querySelector('form');

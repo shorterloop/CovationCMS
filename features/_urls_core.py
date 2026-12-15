@@ -266,6 +266,20 @@ def digest(text):
     return hashlib.sha1(text.encode('utf-8', 'replace')).hexdigest()[:16]
 
 
+def content_digest(text):
+    """A page's own content, for the sitemap's lastmod: the words, links and pictures of <main> (else the body), not the
+    header, menu, footer, scripts or styles every page shares, so a site-wide change does not mark every page changed."""
+    m = re.search(r'<main\b[^>]*>(.*)</main>', text, re.I | re.S)
+    body = m.group(1) if m else (re.search(r'<body\b[^>]*>(.*)</body>', text, re.I | re.S) or re.search(r'(.*)', text, re.S)).group(1)
+    if not m:
+        body = re.sub(r'<(header|nav|footer)\b.*?</\1\s*>', ' ', body, flags=re.I | re.S)
+    body = re.sub(r'<(script|style|noscript|template|svg)\b.*?</\1\s*>', ' ', body, flags=re.I | re.S)
+    kept = re.findall(r'\s(?:href|src|alt)\s*=\s*["\']([^"\']*)', body)
+    words = re.sub(r'<[^>]+>', ' ', body)
+    words = re.sub(r'\?v=[0-9a-f]{10}', '', re.sub(r'\s+', ' ', htmllib.unescape(words)).strip())
+    return digest(words + '\n' + '\n'.join(re.sub(r'\?v=[0-9a-f]{10}', '', k) for k in kept))
+
+
 # ---------------------------------------------------------------- the registry
 
 def registry():
@@ -562,9 +576,14 @@ def publish_state(reg, rd, lf, t, rollback=False):
             if r['key'] not in r.setdefault('liveKeys', []):
                 r['liveKeys'].append(r['key'])
             r.setdefault('published', t)
-            h = digest(text)
+            h, ch = digest(text), content_digest(text)
             if h != r.get('hash'):
                 r['hash'] = h
+            if 'chash' not in r:                    # first publish with content hashes: lastmod stays as it was
+                r['chash'] = ch
+                r.setdefault('lastmod', t)
+            elif ch != r['chash']:
+                r['chash'] = ch
                 r['lastmod'] = t
             if before != r['key']:
                 added.append(r['key'])

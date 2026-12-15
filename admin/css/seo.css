@@ -80,3 +80,24 @@ button.seo-issue:disabled { cursor: default; opacity: 1; color: var(--text); bac
 .seo-ed__num.seo-score--warn { background: var(--warn-tint); color: var(--warn); }
 .seo-ed__num.seo-score--bad { background: var(--danger-tint); color: var(--danger); }
 .seo-lede { margin: 0 0 12px; }
+
+/* Optimize with Claude: the page form, the Pages tab and the editors' box (admin/seo-optimize.js) */
+.opt-form { display: grid; gap: 16px; }
+.opt-bar, .opt-all { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+.opt-group { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px 16px; margin: 0; min-width: 0; }
+.opt-group legend { font-weight: 600; padding: 0 6px; }
+.opt-group legend .hint { font-weight: 400; margin-left: 4px; }
+.opt-group > summary { cursor: pointer; font-weight: 600; }
+.opt-group .field:last-child { margin-bottom: 0; }
+.opt-faq { display: grid; gap: 8px; margin-bottom: 8px; }
+.opt-q { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: start; }
+.opt-q textarea { grid-column: 1; }
+.opt-q .btn { grid-column: 2; grid-row: 1; }
+.opt-form [data-addq] { width: auto; align-self: flex-start; justify-self: start; }
+.opt-tips { margin-top: 12px; }
+.opt-tips h3 { margin: 0 0 4px; font-size: 14px; }
+.opt-filter { margin-top: 12px; max-width: 320px; }
+.opt-job, .opt-failed { margin-top: 12px; }
+.opt-ed { margin: 12px 0 16px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.opt-ed .row { margin-bottom: 6px; flex-wrap: wrap; gap: 8px; }
+.opt-ed__over { margin: 6px 0 0; overflow-wrap: anywhere; }

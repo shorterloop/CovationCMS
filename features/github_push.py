@@ -188,7 +188,38 @@ def after_publish(env, entry, ctx):
     if not e or not env_conf(c, e)['auto']:
         return
     by, note = entry.get('user', ''), entry.get('note', '')
-    ctx.jobs.start(f'Pushing {e["name"]} to GitHub', lambda job: _job_result(push_env(env, by, 'auto', note, job)), by)
+    branch = env_conf(c, e)['branch']
+
+    def work(job):
+        row = push_env(env, by, 'auto', note, job)
+        done = {'state': 'done' if row['ok'] else 'failed',
+                'note': row.get('error') or (f'{row.get("changed", 0)} files changed, commit {str(row.get("commit") or "")[:7]}'
+                                             if row.get('changed') else 'Nothing changed: no new commit')}
+        entry['github'] = {**entry.get('github', {}), **done}
+        try:
+            ctx.save_entry(entry)
+        except Exception:
+            pass
+        return _job_result(row)
+    j = ctx.jobs.start(f'Pushing {e["name"]} to GitHub', work, by)
+    entry['github'] = {'job': j.id, 'repo': f'{c["owner"]}/{c["repo"]}', 'branch': branch}
+    try:
+        ctx.save_entry(entry)                          # the publish checklist follows the push from the log entry
+    except Exception:
+        pass
+
+
+def planned(env):
+    """(repo, branch) when a publish to env pushes to GitHub on its own, else None: the publish checklist shows the row."""
+    try:
+        c = conf()
+        if not c['repo'] or not conn(c):
+            return None
+        e = next((x for x in CTX.envs() if x['id'] == env), None)
+        ec = env_conf(c, e) if e else None
+        return (f'{c["owner"]}/{c["repo"]}', ec['branch']) if ec and ec['auto'] else None
+    except Exception:
+        return None
 
 
 def _job_result(row):

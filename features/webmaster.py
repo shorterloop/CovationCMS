@@ -603,9 +603,53 @@ ROUTES = {
 }
 
 
-def after_publish(env, entry, ctx):
-    """New, changed and removed live pages: IndexNow's result recorded (and retried on 429/5xx). Production only."""
+def after_live(env, entry, ctx):
+    """The published version is live on the host (features/deploy.py, or at once when the CMS or R2 serves it):
+    IndexNow's result recorded and retried on 429/5xx (features/seo.py sent it just before), then the sitemap to Bing
+    and to Google Search Console. Each result goes on the publish's checklist. Production only.
+
+    Bing: the sitemap always; changed addresses through its URL API only when IndexNow is off (IndexNow already tells
+    Bing, and the URL API has a small daily quota). Google: the sitemap; Google's Indexing API is only for job postings
+    and live videos, so pages are never sent to it one by one."""
+    if env != ctx.PROD:
+        return
+    from . import seo
     eng.after_publish(env, entry)
+    live = ctx.settings()['liveIndexing']
+    rels = [r for r in entry.get('pages') or [] if not ctx.shadowed_by_app(r)]
+    # Bing
+    b = eng.bing_status()
+    if not live:
+        seo.search_result(entry, 'bing', 'skipped', 'Search engines may not list the live site (Settings)', ctx)
+    elif not b.get('connected'):
+        seo.search_result(entry, 'bing', 'skipped', 'Not connected (Website health › Connections › Bing)', ctx)
+    else:
+        try:
+            eng.bing_submit_sitemap(entry.get('user', ''))
+            note = 'Sitemap submitted'
+            if rels and not eng.indexnow_conf().get('enabled'):
+                r = eng.bing_submit_urls([seo.page_url(x) for x in rels], entry.get('user', ''))
+                note += f'; {r["sent"]} changed page{"s" if r["sent"] != 1 else ""} sent'
+            seo.search_result(entry, 'bing', 'done', note, ctx)
+        except Exception as e:
+            seo.search_result(entry, 'bing', 'failed', str(e)[:200], ctx)
+    # Google
+    try:
+        connected = bool(g.connected())
+    except Exception:
+        connected = False
+    if not live:
+        seo.search_result(entry, 'google', 'skipped', 'Search engines may not list the live site (Settings)', ctx)
+    elif not connected:
+        seo.search_result(entry, 'google', 'skipped', 'Search Console is not connected (Website health › Connections)', ctx)
+    elif not g.can_submit_sitemaps():
+        seo.search_result(entry, 'google', 'skipped', 'Search Console needs the “Allow sitemap submission” permission (Website health › Connections)', ctx)
+    else:
+        try:
+            r = g.submit_sitemap('', entry.get('user', ''))
+            seo.search_result(entry, 'google', 'done', f'Sitemap submitted to Search Console ({r["path"]})', ctx)
+        except Exception as e:
+            seo.search_result(entry, 'google', 'failed', str(e)[:200], ctx)
 
 
 def on_start(ctx):

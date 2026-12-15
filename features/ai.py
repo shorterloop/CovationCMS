@@ -85,7 +85,7 @@ class AIError(Exception):
 
 
 # Which Agent Skills each kind of request uses (features/_ai_skills.py): design, health, fix, seo, schema, blog, write, ping.
-TASKS = ('design', 'health', 'fix', 'seo', 'schema', 'blog', 'write', 'ping')
+TASKS = ('design', 'health', 'fix', 'seo', 'schema', 'blog', 'write', 'ping', 'optimize')
 
 
 def call(prompt, effort='low', max_tokens=16000, meta=None, task=None, schema=None):

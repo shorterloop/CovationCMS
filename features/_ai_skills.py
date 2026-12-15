@@ -84,6 +84,7 @@ TASKS = {
     'blog': (['seo'], ['content']),
     'write': (['seo'], ['content']),     # quick rewrites in the editor: the seo skill's writing guidance
     'ping': ([], []),                    # connection tests
+    'optimize': ([], ['seo']),           # Search & AI › Optimize with Claude: one page or the site, structured output, no skills
     'skill': ([], []),                   # an SEO skill run: the skills are named by the run (features/seoskills.py)
 }
 # The router: a task always gets its own skills (TASKS); EXTRAS are added only when the request is about them, so a request
@@ -148,7 +149,7 @@ def route(task, prompt=''):
 STRICT = {'health', 'fix', 'skill'}      # always need the skills, whatever the switch says
 TASK_LABELS = {'design': 'Design', 'health': 'Website health review', 'fix': 'Website health fix', 'seo': 'Search and SEO',
                'schema': 'Structured data', 'blog': 'Blog writing', 'write': 'Text rewrite', 'ping': 'Connection test',
-               'skill': 'SEO skill run'}
+               'skill': 'SEO skill run', 'optimize': 'Search and AI optimization'}
 
 # Every request, every task: caveman for Claude's own working text, rtk for what tools and commands print. Deliverables
 # (page copy, titles, posts, reports for people) are exempt: they are written in full sentences as the task asks.

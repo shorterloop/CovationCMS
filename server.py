@@ -27,6 +27,8 @@ if (_HOME / '.env').is_file():                        # older versions kept thes
         os.environ.setdefault(_k, _v)
 import apppath, clientip, docsproxy, features, jobs, mailer, r2, social, store, themes  # noqa: E402,E401
 mimetypes.add_type('application/wasm', '.wasm')   # the grammar checker in the admin is WebAssembly
+mimetypes.add_type('text/markdown', '.md')         # the Markdown copies of pages for AI agents (features/seo.py)
+mimetypes.add_type('text/xsl', '.xsl')             # the sitemap's stylesheet
 
 CMS = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('CMS_HOME') or CMS.parent).resolve()
@@ -1387,6 +1389,14 @@ def robots_txt(src, env):
     return text
 
 
+def live_address():
+    """The live site's own address (Settings › Domain), for Open: not this server's home page."""
+    s = settings()
+    if s.get('liveUrl'):
+        return s['liveUrl'].rstrip('/') + '/'
+    return f'https://{s["customDomain"]}/' if s.get('customDomain') else ''
+
+
 def generated_files(src, env=PROD, sitemap=True):
     """Files Publish adds that are not in the source: robots.txt always, CNAME and sitemap.xml on the live site."""
     s = settings()
@@ -1510,6 +1520,10 @@ def deliver(env, entry, user):
     upload = r2.configured() and settings()['r2Upload']
     if not upload and not run_deploy_command_set(env):
         features.after_publish(env, entry, sys.modules[__name__])
+        if env == PROD and not entry.get('hosting'):    # served from here: live now, so tell search engines (in the background)
+            j = jobs.start('Telling search engines', lambda job: features.after_live(env, entry, sys.modules[__name__]), user)
+            entry['searchJob'] = j.id
+            save_entry(entry)
         return None
 
     def work(job):
@@ -1528,10 +1542,24 @@ def deliver(env, entry, user):
                 raise RuntimeError(f'{len(res["errors"])} files did not upload: ' + '; '.join(res['errors'][:3]))
             job.step(f'R2: {res["uploaded"]} uploaded, {res["deleted"]} removed, {res["unchanged"]} unchanged')
         features.after_publish(env, entry, sys.modules[__name__])
+        if env == PROD and not entry.get('hosting'):    # no host deploy follows: what was uploaded is live
+            if entry.get('deploy') and not entry['deploy'].get('ok'):
+                no_search(entry, 'The publishing command failed, so nothing new may be live')
+            else:
+                job.step('Telling search engines')
+                features.after_live(env, entry, sys.modules[__name__])
         return {'env': env}
     job = jobs.start(f'Delivering {env}', work, user)
     entry['job'] = job.id
+    save_entry(entry)                         # the publish checklist follows the job from the log entry
     return job.id
+
+
+def no_search(entry, why):
+    """Search engines are not told about this publish: each row of the checklist says why."""
+    entry['announced'] = True
+    entry['search'] = {k: {'state': 'skipped', 'note': why, 'time': now()} for k in ('indexnow', 'bing', 'google')}
+    save_entry(entry)
 
 
 def run_deploy_command_set(env):
@@ -1565,16 +1593,202 @@ def transform_page(text, rel, env):
     return social.apply(text, s.get('social') or {}, bool(s.get('socialHideMissing')))
 
 
+# What a publish, promote or rollback is doing now, for the progress in the publish dialog (GET /api/publish/progress).
+PUB = {'running': False, 'stage': '', 'done': 0, 'total': 0, 'env': '', 'started': 0, 'entry': '', 'steps': [], 'error': ''}
+
+# The build's checklist, in order. A stage message (pub_step) moves the checklist to the step its words start with.
+BUILD_STEPS = (('copy', 'Copy the drafts'), ('pages', 'Build the pages'), ('media', 'Upload pictures and videos to the bucket'),
+               ('speed', 'Make the pages fast (minify, images, browser caching)'), ('redirects', 'Write the redirects'),
+               ('markdown', 'Write the Markdown copies for AI agents'), ('files', 'Write sitemap.xml, robots.txt and llms.txt'),
+               ('history', 'Save the publish history'))
+STAGE_STEP = (('Copying', 'copy'), ('Waiting', 'copy'), ('Building the pages', 'pages'), ('Building the blog', 'pages'),
+              ('Finishing the pages', 'pages'), ('Uploading media', 'media'), ('Checking the media', 'media'),
+              ('Making the pages fast', 'speed'), ('Minifying', 'speed'), ('Versioning', 'speed'), ('Writing the redirects', 'redirects'),
+              ('Writing the Markdown', 'markdown'), ('Writing the sitemap', 'files'), ('Saving the history', 'history'))
+
+
+def build_plan(env):
+    """The build steps this publish will go through: a step that does not apply (no bucket, Markdown off) is left out."""
+    skip = set()
+    try:
+        from features import media_storage
+        if not media_storage.active(sys.modules[__name__]):
+            skip.add('media')
+    except Exception:
+        skip.add('media')
+    try:
+        from features import seo
+        if not seo.conf()['llms'].get('markdown', True):
+            skip.add('markdown')
+    except Exception:
+        skip.add('markdown')
+    return [{'id': k, 'label': label, 'state': 'pending', 'done': 0, 'total': 0} for k, label in BUILD_STEPS if k not in skip]
+
+
+def pub_step(stage, done=0, total=0):
+    PUB.update(stage=str(stage)[:160], done=done, total=total)
+    key = next((k for pre, k in STAGE_STEP if str(stage).startswith(pre)), None)
+    steps = PUB.get('steps') or []
+    i = next((n for n, x in enumerate(steps) if x['id'] == key), None)
+    if i is None:
+        return
+    for x in steps[:i]:                       # everything before this step is finished
+        if x['state'] in ('pending', 'running'):
+            x['state'] = 'done'
+    x = steps[i]
+    x.update(state='running', note=str(stage)[:160], done=done, total=total)
+
+
+def pub_begin(env, stage):
+    PUB.update(running=True, env=env, started=time.time(), entry='', stage=stage, done=0, total=0, steps=build_plan(env), error='')
+    pub_step(stage)
+
+
+def pub_end(entry=None, error=''):
+    for x in PUB.get('steps') or []:
+        if x['state'] == 'running' or (entry and x['state'] == 'pending'):
+            x['state'] = 'done' if entry else 'failed'
+            if not entry:
+                x['note'] = error[:200]
+    PUB.update(running=False, stage='Done' if entry else '', done=0, total=0, entry=(entry or {}).get('id', ''), error=error[:300])
+
+
+def _job_step(j, x, words=()):
+    """A checklist step from a background job: running (with its message and count), done or failed."""
+    if not j:
+        return x
+    if j.state == 'running' and (not words or any(w in j.message for w in words)):
+        x.update(state='running', note=j.message, done=j.done, total=j.total)
+    elif j.state == 'failed':
+        x.update(state='failed', note=j.error[:200])
+    return x
+
+
+def publish_checklist(eid=''):
+    """Everything one publish does, as a checklist with a percentage: the publish running now, or the log entry eid (by
+    default the last one this server published). {'active', 'title', 'percent', 'steps': [{id, label, state, note,
+    done, total, group}], ...}. state: pending, running, done, skipped or failed."""
+    log = publish_log()[:40]
+    if PUB['running'] and (not eid or eid == PUB['entry']):
+        e, env, build_steps = None, PUB['env'], [dict(x) for x in PUB['steps']]
+    else:
+        eid = eid or PUB['entry']
+        e = next((x for x in log if x.get('id') == eid), None) if eid else None
+        if not e:
+            return {'active': False, 'steps': [], 'error': PUB.get('error') or ''}
+        env = e.get('env') or PROD
+        build_steps = [dict(x) for x in (PUB['steps'] if PUB['entry'] == eid and PUB['steps'] else e.get('steps') or [{'id': 'build', 'label': 'Build the site'}])]
+        for x in build_steps:
+            x['state'] = 'done' if x.get('state') in (None, 'pending', 'running') else x['state']
+    steps = [{**x, 'group': 'Build'} for x in build_steps]
+    s = settings()
+    dj = jobs.get(e['job']) if e and e.get('job') else None
+    if r2.configured() and s['r2Upload']:
+        x = {'id': 'r2', 'label': f'Upload the site to R2 ({r2.folder(env)})', 'state': 'pending', 'group': 'Upload'}
+        if e and e.get('r2'):
+            res = e['r2']
+            x.update(state='failed' if res.get('errors') else 'done',
+                     note=f'{res.get("uploaded", 0)} uploaded, {res.get("deleted", 0)} removed, {res.get("unchanged", 0)} unchanged')
+        elif dj:
+            _job_step(dj, x, ('R2',))
+        elif e and e.get('job'):
+            x['state'] = 'done'                       # the job is gone from memory (an hour on, or a restart)
+        steps.append(x)
+    if run_deploy_command_set(env):
+        x = {'id': 'command', 'label': 'Run the publishing command', 'state': 'pending', 'group': 'Upload'}
+        if e and e.get('deploy'):
+            x.update(state='done' if e['deploy'].get('ok') else 'failed', note='' if e['deploy'].get('ok') else (e['deploy'].get('output') or '')[-200:])
+        elif dj:
+            _job_step(dj, x, ('publishing command',))
+        elif e and e.get('job'):
+            x['state'] = 'done'
+        steps.append(x)
+    ghp, gh_ = sys.modules.get('features.github_push'), (e or {}).get('github') or {}
+    plan = (gh_.get('repo'), gh_.get('branch')) if gh_ else \
+        (ghp.planned(env) if ghp and (not e or (dj and dj.state == 'running')) else None)   # still to start: after the upload
+    if gh_ or plan:
+        x = {'id': 'github', 'label': f'Push to GitHub ({plan[0]}, {plan[1]})' if plan and plan[0] else 'Push to GitHub',
+             'state': 'pending', 'group': 'Upload'}
+        gj = jobs.get(gh_['job']) if gh_.get('job') else None
+        if gh_.get('state'):
+            x.update(state=gh_['state'], note=gh_.get('note', ''))
+        elif gj:
+            _job_step(gj, x)
+        steps.append(x)
+    dep = sys.modules.get('features.deploy')
+    host = (e or {}).get('hosting') or {}
+    will = False
+    if dep and not host:
+        try:
+            ee = dep.env_of(env)
+            will = bool(dep.active() and dep.conf()['auto'] and ee and dep.eligible(ee))
+        except Exception:
+            will = False
+    if host or will:
+        try:
+            name = dep._mods[host.get('provider') or dep.active()].PROVIDER.get('name', 'the host')
+        except Exception:
+            name = 'the host'
+        x = {'id': 'deploy', 'label': f'Deploy to {name}', 'state': 'pending', 'group': 'Go live'}
+        hj = jobs.get(host['job']) if host.get('job') else None
+        if hj:
+            if hj.state == 'done':
+                x.update(state='done', note=hj.message)
+            else:
+                _job_step(hj, x)
+        elif host:
+            x['state'] = 'failed' if host.get('state') == 'failed' else 'done'   # the job is gone from memory
+        steps.append(x)
+    if env == PROD:
+        found = (e or {}).get('search') or {}
+        deploy_failed = any(x['id'] in ('deploy', 'command', 'r2') and x['state'] == 'failed' for x in steps)
+        for k, label in (('indexnow', 'Tell IndexNow (Bing, Yandex, Naver, Seznam) what changed'),
+                         ('bing', 'Submit the sitemap to Bing Webmaster Tools'),
+                         ('google', 'Submit the sitemap to Google Search Console')):
+            r = found.get(k)
+            x = {'id': k, 'label': label, 'state': 'pending', 'group': 'Search engines', 'note': 'Once the site is live'}
+            if r:
+                x.update(state=r.get('state', 'done'), note=r.get('note', ''))
+            elif deploy_failed:
+                x.update(state='skipped', note='The deploy failed, so nothing new is live')
+            elif (e or {}).get('announced'):
+                x.update(state='skipped', note='')
+            steps.append(x)
+    try:
+        stale = bool(e) and time.time() - datetime.datetime.fromisoformat(str(e.get('time'))).timestamp() > 3600
+    except (TypeError, ValueError):
+        stale = False
+    for x in steps:                                   # an hour on, what never happened is not going to (a restart, say)
+        if stale and x['state'] in ('pending', 'running'):
+            x.update(state='skipped', note='Did not run')
+    todo = [x for x in steps if x['state'] != 'skipped']
+    part = sum(1 if x['state'] in ('done', 'failed') else (x['done'] / x['total'] if x['state'] == 'running' and x.get('total') else
+                                                          0.3 if x['state'] == 'running' else 0) for x in todo)
+    pct = 100 if not todo else int(100 * part / len(todo))
+    open_ = any(x['state'] in ('pending', 'running') for x in steps)
+    failed = any(x['state'] == 'failed' for x in steps)
+    name = next((x['name'] for x in envs() if x['id'] == env), env)
+    return {'active': True, 'running': open_, 'entry': (e or {}).get('id', ''), 'env': env, 'envName': name,
+            'title': (f'Publishing to {name}' if open_ else f'Publishing to {name} did not finish' if failed else f'Published to {name}'),
+            'percent': min(pct, 99) if open_ else 100, 'failed': failed, 'steps': steps, 'files': (e or {}).get('files'),
+            'seconds': round(time.time() - PUB['started'], 1) if PUB['running'] else (e or {}).get('seconds'), 'time': (e or {}).get('time', '')}
+
+
 def build(src, dest, env):
     """The site as it is served, in a temp folder: src with every feature's changes (analytics, consent, minifying...),
     noindex pages where asked, robots.txt, CNAME, sitemap.xml and other generated files."""
+    pub_step('Copying the site')
     tmp = fresh_copy(src, dest)
     me = sys.modules[__name__]
-    for p in walk(tmp, PAGE_EXT):
+    pages_ = walk(tmp, PAGE_EXT)
+    for i, p in enumerate(pages_):
+        if i % 10 == 0:
+            pub_step('Building the pages', i, len(pages_))
         text = transform_page(unmark(read(p)), rel_of(p, tmp), env)
         p.write_text(mark(text) if noindex(env) else text, encoding='utf-8')
     clean_build(tmp)
     features.build(tmp, env, me)                # minifies every page, stylesheet and script (the CMS's own too)
+    pub_step('Writing the sitemap and other generated files')
     for rel, text in generated_files(src, env).items():
         (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp / rel).write_text(text, encoding='utf-8')
@@ -1605,7 +1819,15 @@ def save_entry(entry):
         log = publish_log()
         for i, e in enumerate(log):
             if e.get('id') == entry.get('id'):
-                log[i] = entry
+                merged = {**e, **entry}               # two jobs may each hold their own copy: keep what both wrote
+                merged['search'] = {**(e.get('search') or {}), **(entry.get('search') or {})}
+                merged['announced'] = bool(e.get('announced') or entry.get('announced'))
+                if e.get('github') or entry.get('github'):
+                    merged['github'] = {**(e.get('github') or {}), **(entry.get('github') or {})}
+                for k in ('r2', 'deploy', 'hosting', 'job', 'mediaStorage', 'searchJob'):
+                    if e.get(k) and not entry.get(k):
+                        merged[k] = e[k]
+                log[i] = merged
                 save_json(DATA / 'publish-log.json', log)
                 return
 
@@ -1614,8 +1836,12 @@ def release(user, note, env, changed, **extra):
     what = 'Went back to the version before' if extra.get('rollback') else \
         f'Moved {extra["promoted"]} to {env}' if extra.get('promoted') else f'Published {len(changed)} change{"s" if len(changed) != 1 else ""} to {env}'
     store.log('published', 'env:' + env, what + (f': {note}' if note and note != what else ''), files=len(changed))
+    pub_step('Saving the history')
+    steps = [{**x, 'state': 'done' if x['state'] in ('pending', 'running') else x['state']} for x in PUB.get('steps') or []] if PUB['running'] else []
     entry = {'id': secrets.token_hex(6), 'time': stamp(), 'user': user, 'note': note, 'env': env, 'files': len(changed),
-             'pages': [c['path'] for c in changed if c['path'].endswith(('.html', '.htm'))][:50], **extra}
+             'pages': [c['path'] for c in changed if c['path'].endswith(('.html', '.htm'))][:50], **extra,
+             **({'steps': [{k: x.get(k) for k in ('id', 'label', 'state')} for x in steps]} if steps else {}),
+             'seconds': round(time.time() - PUB['started'], 1) if PUB['running'] else None}
     log_release(entry)
     deliver(env, entry, user)
     return entry
@@ -1627,34 +1853,49 @@ def publish(user, note='', target=None, only=None):
     target = target or first_env()
     if target not in env_ids():
         raise ValueError(f'There is no environment called {target}')
-    with lock:
-        if not only:
-            changed = changes(target)
-            put_on(target, snapshot_drafts(env_src(target)))
-            return release(user, note, target, changed)
-        only = {str(r).lstrip('/') for r in only}
-        only = {r + 'index.html' if r.endswith('/') or not r else r for r in only}
-        changed = [c for c in changes(target) if c['path'] in only]
-        current = env_src(target)
-        tmp = fresh_copy(current, current)
-        made_now, made = feature_pages(), made_in(current)
-        for rel in only:
-            if '..' in rel.split('/') or rel in GENERATED:
-                continue
-            dst, draft = tmp / rel, SITE / rel
-            if draft.is_file():
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(draft, dst)
-                made.discard(rel)
-            elif rel in made_now:
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                write_any(dst, made_now[rel])
-                made.add(rel)
-            elif dst.is_file():
-                dst.unlink()
-                made.discard(rel)
-        write_made(tmp, made)
-        put_on(target, tmp)
+    lock.acquire()
+    entry, err = None, ''
+    try:
+        pub_begin(target, 'Copying the drafts')
+        entry = _publish(user, note, target, only)
+    except Exception as e:
+        err = str(e) or e.__class__.__name__
+        raise
+    finally:
+        pub_end(entry, err)
+        lock.release()
+    return entry
+
+
+def _publish(user, note, target, only):
+    """publish() without the lock and the progress around it."""
+    if not only:
+        changed = changes(target)
+        put_on(target, snapshot_drafts(env_src(target)))
+        return release(user, note, target, changed)
+    only = {str(r).lstrip('/') for r in only}
+    only = {r + 'index.html' if r.endswith('/') or not r else r for r in only}
+    changed = [c for c in changes(target) if c['path'] in only]
+    current = env_src(target)
+    tmp = fresh_copy(current, current)
+    made_now, made = feature_pages(), made_in(current)
+    for rel in only:
+        if '..' in rel.split('/') or rel in GENERATED:
+            continue
+        dst, draft = tmp / rel, SITE / rel
+        if draft.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(draft, dst)
+            made.discard(rel)
+        elif rel in made_now:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            write_any(dst, made_now[rel])
+            made.add(rel)
+        elif dst.is_file():
+            dst.unlink()
+            made.discard(rel)
+    write_made(tmp, made)
+    put_on(target, tmp)
     return release(user, note, target, changed, only=sorted(only))
 
 
@@ -1670,14 +1911,20 @@ def promote(user, source, note=''):
     target = next_env(source)
     if not target:
         raise ValueError('Production is the last environment')
+    entry = None
     with lock:
         if not env_src(source).exists():
             raise ValueError(f'Nothing is on {source} yet. Publish to it first.')
-        changed = waiting(source)
-        tmp = fresh_copy(env_src(source), env_src(target))
-        write_made(tmp, made_in(env_src(source)))   # fresh_copy leaves hidden files out
-        put_on(target, tmp)
-    return release(user, note, target, changed, promoted=source)
+        pub_begin(target, f'Copying {source}')
+        try:
+            changed = waiting(source)
+            tmp = fresh_copy(env_src(source), env_src(target))
+            write_made(tmp, made_in(env_src(source)))   # fresh_copy leaves hidden files out
+            put_on(target, tmp)
+            entry = release(user, note, target, changed, promoted=source)
+        finally:
+            pub_end(entry)
+    return entry
 
 
 def rollback(user):
@@ -2013,6 +2260,11 @@ class Handler(SimpleHTTPRequestHandler):
         if self.command == 'POST' or (len(args) > 1 and str(args[1])[:1] == '5'):
             sys.stderr.write('%s %s\n' % (self.command, fmt % args))
 
+    def guess_type(self, path):
+        if str(path).lower().endswith('.md'):     # the live site's Markdown copies of pages (features/seo.py)
+            return 'text/markdown; charset=utf-8'
+        return super().guess_type(path)
+
     def end_headers(self):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
@@ -2027,6 +2279,9 @@ class Handler(SimpleHTTPRequestHandler):
     def send(self, body, ctype='application/json', status=200, headers=()):
         if isinstance(body, str):
             body = body.encode('utf-8')
+        if ctype.startswith('text/markdown'):       # a page's Markdown copy for agents: never listed in place of the page
+            ctype = 'text/markdown; charset=utf-8'
+            headers = list(headers) + [('X-Robots-Tag', 'noindex')]
         self.send_response(status)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
@@ -2105,12 +2360,13 @@ class Handler(SimpleHTTPRequestHandler):
         return c + '; Secure' if self.secure() else c
 
     def user(self):
+        # Without the site lock: a publish holds it for as long as it builds, and every page of the admin would wait.
+        # The dict lookup and pop are atomic, and users.json is replaced whole (save_json), so a read never sees half.
         token = self.cookie('cms_session') or ''
-        with lock:
-            s = sessions.get(token)
-            if s and s['expires'] > time.time() and s['user'] in users():
-                return s['user']
-            sessions.pop(token, None)
+        s = sessions.get(token)
+        if s and s['expires'] > time.time() and s['user'] in users():
+            return s['user']
+        sessions.pop(token, None)
         return None
 
     def start_session(self, login):
@@ -2355,6 +2611,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.extra = [('Cache-Control', 'no-cache')]
         if not s['liveIndexing']:
             self.extra.append(('X-Robots-Tag', 'noindex, nofollow'))
+        elif p.suffix.lower() == '.md':                  # a page's Markdown copy for agents: never listed in place of the page
+            self.extra.append(('X-Robots-Tag', 'noindex'))
         if p.suffix.lower() == '.svg':
             self.extra.append(('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox"))
         if not head and p.suffix.lower() in GZIP_EXT and 'gzip' in (self.headers.get('Accept-Encoding') or '').lower():
@@ -2730,7 +2988,7 @@ class Handler(SimpleHTTPRequestHandler):
         out_envs = []
         for e in envs():
             row = {**e, 'published': env_dir(e['id']).exists(), 'last': last(e['id']), 'next': next_env(e['id']),
-                   'url': '/' if e['id'] == PROD else f'{APP}/env/{e["id"]}/', 'r2Folder': r2.folder(e['id']) if r2.configured() else ''}
+                   'url': (live_address() or '/') if e['id'] == PROD else f'{APP}/env/{e["id"]}/', 'r2Folder': r2.folder(e['id']) if r2.configured() else ''}
             if e['id'] != PROD:
                 row['waiting'] = waiting(e['id'])
             out_envs.append(row)
@@ -2760,6 +3018,10 @@ class Handler(SimpleHTTPRequestHandler):
     def post_publish_rollback(self, login):
         rollback(login)
         self.json({'ok': True})
+
+    def get_publish_progress(self, login):
+        """The checklist of a publish: its build steps, then the upload, the deploy to the host and the search engines."""
+        self.json(publish_checklist(self.query().get('entry', '')))
 
     def get_jobs(self, login):
         j = jobs.get(self.query().get('id', ''))

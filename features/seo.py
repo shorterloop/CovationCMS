@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 import urllib.error
@@ -16,6 +17,8 @@ import urllib.parse
 import urllib.request
 import urllib.robotparser
 from html.parser import HTMLParser
+
+from . import _seo_optimize as OPT
 
 CTX = None
 _lock = threading.RLock()
@@ -35,8 +38,9 @@ DEFAULTS = {
     'searchUrl': '',                    # e.g. /search?q={search_term_string}
     'structuredData': True, 'breadcrumbs': True,
     'pages': {},                        # rel -> {summary, type, jsonld}
-    'llms': {'enabled': True, 'full': True, 'intro': '', 'sections': []},
+    'llms': {'enabled': True, 'full': True, 'markdown': True, 'intro': '', 'sections': []},   # markdown: /<page>/index.md for agents
     'indexnow': {'enabled': False, 'key': ''},
+    'siteAi': {},                       # the last site-wide optimize: time, user, suggestions, the texts before it
 }
 
 
@@ -65,6 +69,21 @@ def site_url():
 def page_url(rel, absolute=True):
     u = CTX.page_url(rel)
     return (site_url() + u) if absolute and site_url() else u
+
+
+def md_url(u):
+    """The Markdown copy of a page address: /a/ -> /a/index.md, /a.html -> /a.md, /a -> /a.md."""
+    base, q = (u.split('#', 1)[0].split('?', 1)[0]), ''
+    if base.endswith('/'):
+        return base + 'index.md'
+    if base.endswith(('.html', '.htm')):
+        return base.rsplit('.', 1)[0] + '.md'
+    return base + '.md'
+
+
+def md_rel(rel):
+    """The Markdown file for a built page file: about/index.html -> about/index.md."""
+    return rel.rsplit('.', 1)[0] + '.md'
 
 
 # ---------------------------------------------------------------- reading a page
@@ -388,7 +407,7 @@ def run_checks():
     made = set(CTX.feature_pages())
     results, titles, descs, linked = [], {}, {}, set()
     for rel, text in sorted(pages.items()):
-        p, issues = check_page(rel, text, c, known, images)
+        p, issues = check_page(rel, OPT.apply_head(text, (c['pages'] or {}).get(rel)), c, known, images)
         t = re.sub(r'\s+', ' ', p.title).strip()
         d = (p.metas.get('description') or '').strip()
         if t:
@@ -462,11 +481,16 @@ def jsonld_for(rel, text, c):
                                         'query-input': 'required name=search_term_string'}
         graph.append(w)
     pc = (c.get('pages') or {}).get(rel) or {}
-    if base and '"WebPage"' not in have and not re.search(r'"@type"\s*:\s*"(Article|BlogPosting|NewsArticle|FAQPage|AboutPage|ContactPage|CollectionPage)"', have):
+    typed = re.search(r'"@type"\s*:\s*"(Article|BlogPosting|NewsArticle|FAQPage|AboutPage|ContactPage|CollectionPage)"', have)
+    if base and '"WebPage"' not in have and (not typed or pc.get('about') or pc.get('keywords')):   # a post has its Article: topics still go in
         wp = {'@type': pc.get('type') or 'WebPage', 'name': re.sub(r'\s+', ' ', p.title).strip() or name, 'url': page_url(rel)}
-        desc = pc.get('summary') or p.metas.get('description')
+        desc = pc.get('description') or pc.get('summary') or p.metas.get('description')
         if desc:
             wp['description'] = desc
+        if pc.get('keywords'):
+            wp['keywords'] = ', '.join(pc['keywords'])
+        if pc.get('about'):
+            wp['about'] = [{'@type': 'Thing', 'name': a} for a in pc['about']]
         graph.append(wp)
     if c.get('breadcrumbs', True) and base and not home and '"BreadcrumbList"' not in have:
         parts = [x for x in CTX.page_url(rel).strip('/').split('/') if x]
@@ -490,6 +514,7 @@ def transform_html(text, rel, env, ctx):
     if '</head>' not in text:
         return text
     c = conf()
+    text = OPT.apply_head(text, (c.get('pages') or {}).get(rel))      # Search & AI's title and description for this page
     text = re.sub(r'\s*<script type="application/ld\+json" data-cms-seo>.*?</script>', '', text, flags=re.S)
     add = []
     graph = jsonld_for(rel, text, c)
@@ -595,10 +620,12 @@ def _llms(src, c):
     if c['llms'].get('intro'):
         lines += [c['llms']['intro'].strip(), '']
 
+    md = c['llms'].get('markdown', True)
+
     def item(rel, p):
         t = re.sub(r'\s+', ' ', p.title).strip() or rel
         d = summary_of(rel, c) or (p.metas.get('description') or '').strip()
-        return f'- [{t}]({page_url(rel)})' + (f': {d}' if d else '')
+        return f'- [{t}]({md_url(page_url(rel)) if md else page_url(rel)})' + (f': {d}' if d else '')   # llms.txt: links to the .md copies
     used = set()
     for sec in c['llms'].get('sections') or []:
         rels = [r for r in sec.get('pages') or [] if r in by_rel]
@@ -621,9 +648,60 @@ def _llms(src, c):
         if about:
             parts += [f'> {about}', '']
         for rel, p in pages:
-            parts += ['---', '', f'Source: {page_url(rel)}', '', visible_markdown(p), '']
+            top, extra = OPT.markdown_extras((c.get('pages') or {}).get(rel))
+            parts += ['---', '', f'Source: {page_url(rel)}', ''] + ([top] if top else []) + [visible_markdown(p), ''] + ([extra, ''] if extra else [])
         full = '\n'.join(parts).strip() + '\n'
     return '\n'.join(lines).strip() + '\n', full
+
+
+MD_MARK = 'data-cms-md'
+
+
+def finish_build(folder, env, ctx):
+    """After every build step: a Markdown copy of each page that search engines may list (about/index.md next to
+    about/index.html), and a <link rel="alternate" type="text/markdown"> in the page pointing at it. A .md file the site
+    has of its own is kept as it is."""
+    c = conf()
+    if env == 'preview' or not c['llms'].get('markdown', True):
+        return
+    from . import _md_export as MDX
+    base = site_url() if env == CTX.PROD else ''
+    own = {CTX.rel_of(f, folder) for f in CTX.walk(folder, {'.md'})}
+    recs = {}                                       # the Search & AI record of each page, by its address
+    for r, rec in (c.get('pages') or {}).items():
+        try:
+            recs[CTX.page_url(r)] = rec
+        except Exception:
+            pass
+    for f in CTX.walk(folder, CTX.PAGE_EXT):
+        rel = CTX.rel_of(f, folder)
+        if rel.rsplit('/', 1)[-1] in ('404.html', '404.htm') or rel.startswith(('_cms/', 'assets/')):
+            continue
+        text = CTX.read(f)
+        if re.search(r'<meta[^>]+name=["\']robots["\'][^>]*noindex', CTX.unmark(text), re.I) or 'data-cms-redirect' in text \
+                or re.search(r'<meta[^>]+http-equiv=["\']refresh', text, re.I):
+            continue                                # private pages, and redirect stubs
+        mrel = md_rel(rel)
+        if mrel in own:
+            continue
+        u = '/' + rel
+        u = u[:-len('index.html')] if u.endswith('/index.html') else u
+        try:
+            md = MDX.markdown(text, base + u if base else '', time.strftime('%Y-%m-%d', time.gmtime(f.stat().st_mtime)))
+        except Exception:
+            continue
+        top, extra = OPT.markdown_extras(recs.get(u))
+        if top:                                     # the summary right under the front matter, facts and questions at the end
+            m2 = re.match(r'(---\n.*?\n---\n\n?)', md, re.S)
+            md = (md[:m2.end()] + top + '\n' + md[m2.end():]) if m2 else top + '\n' + md
+        if extra:
+            md = md.rstrip('\n') + '\n\n' + extra + '\n'
+        (folder / mrel).write_text(md, encoding='utf-8')
+        if MD_MARK not in text:
+            tag = f'<link rel="alternate" type="text/markdown" href="/{htmllib.escape(mrel)}" {MD_MARK}>'
+            m = re.search(r'</head\s*>', text, re.I)
+            if m:
+                f.write_text(text[:m.start()] + tag + text[m.start():], encoding='utf-8')
 
 
 def generated(src, env, ctx):
@@ -631,6 +709,9 @@ def generated(src, env, ctx):
     out = {}
     if c['llms'].get('enabled', True):
         short, full = _llms(src, c)
+        if c['llms'].get('markdown', True):
+            short = short.rstrip('\n') + ('\n\n## Markdown\n\nEvery page above has a Markdown copy at the same address ending in index.md '
+                                          '(or .md): the page\'s main content, for agents. Browsers get the HTML page as before.\n')
         out['llms.txt'] = short
         if full:
             out['llms-full.txt'] = full
@@ -657,17 +738,32 @@ def _url_queue():
         return []
 
 
-def after_publish(env, entry, ctx):
-    """Tell IndexNow (Bing, Yandex, Seznam, Naver...) which live pages changed. Production only."""
+def search_result(entry, key, state, note, ctx=None):
+    """Write one search engine's result on the publish's log entry: the publish checklist shows it."""
+    entry.setdefault('search', {})[key] = {'state': state, 'note': str(note)[:300], 'time': CTX.stamp()}
+    try:
+        (ctx or CTX).save_entry(entry)
+    except Exception:
+        pass
+
+
+def after_live(env, entry, ctx):
+    """Once the published version is live on the host: tell IndexNow (Bing, Yandex, Seznam, Naver...) which pages
+    changed. Production only. Before, it ran at publish time, so engines could crawl the version the host still had."""
     c = conf()
     k = c['indexnow']
-    if env != CTX.PROD or not k.get('enabled') or not k.get('key') or not site_url() or not CTX.settings()['liveIndexing']:
-        return                                          # the registry's queue is kept until IndexNow can be told
+    if env != CTX.PROD:
+        return
+    why = ('Search engines may not list the live site (Settings)' if not CTX.settings()['liveIndexing'] else
+           'Not turned on (Website health › Connections › IndexNow)' if not k.get('enabled') or not k.get('key') else
+           'The site address is not set' if not site_url() else '')
+    if why:
+        return search_result(entry, 'indexnow', 'skipped', why, ctx)  # the registry's queue is kept until IndexNow can be told
     moved = _url_queue()                                # addresses the URL registry saw move or go (features/urls.py)
     own = urllib.parse.urlparse(site_url()).netloc
     urls = sorted({page_url(rel) for rel in entry.get('pages') or []} | {u for u in moved if urllib.parse.urlparse(u).netloc == own})
     if not urls:
-        return
+        return search_result(entry, 'indexnow', 'skipped', 'No page changed: nothing to tell', ctx)
     host = urllib.parse.urlparse(site_url()).hostname or urllib.parse.urlparse(site_url()).netloc   # the bare host name, as IndexNow expects
     body = {'host': host, 'key': k['key'], 'keyLocation': f'{site_url()}/{k["key"]}.txt', 'urlList': urls[:10000]}
     rec = {'urls': len(urls)}
@@ -685,6 +781,8 @@ def after_publish(env, entry, ctx):
     CTX.store.log('indexnow', 'seo:indexnow', f'IndexNow {"accepted" if ok else "refused"} {len(urls)} changed page{"s" if len(urls) != 1 else ""}'
                   + ('' if ok else f': {rec.get("error") or rec.get("status")}'), urls=len(urls), status=rec.get('status'), error=rec.get('error', ''),
                   **({'urlList': urls[:10000]} if len(urls) <= 1000 else {}))    # the addresses sent (Website health › Submit shows them)
+    search_result(entry, 'indexnow', 'done' if ok else 'failed',
+                  f'Told about {len(urls)} changed page{"s" if len(urls) != 1 else ""}' if ok else f'IndexNow refused: {rec.get("error") or rec.get("status")}', ctx)
 
 
 # ---------------------------------------------------------------- crawler access
@@ -789,7 +887,8 @@ def post_seo_settings(h, login):
             c['searchUrl'] = str(b['searchUrl'] or '').strip()[:300]
         if 'llms' in b:
             l = b['llms'] or {}
-            c['llms'] = {'enabled': bool(l.get('enabled', True)), 'full': bool(l.get('full', True)), 'intro': str(l.get('intro', ''))[:2000],
+            c['llms'] = {'enabled': bool(l.get('enabled', True)), 'full': bool(l.get('full', True)), 'markdown': bool(l.get('markdown', True)),
+                         'intro': str(l.get('intro', ''))[:2000],
                          'sections': [{'title': str(x.get('title', ''))[:80], 'pages': [str(p) for p in x.get('pages') or []][:200]}
                                       for x in (l.get('sections') or [])][:20]}
         if 'site' in b:
@@ -887,12 +986,14 @@ def get_seo_sitewide(h, login):
     h.json({'search': find_search(pages), 'faqPages': faq, 'questionPages': questions[:12]})
 
 
-def post_seo_page(h, login):
-    """Per-page: AI summary, page type, extra JSON-LD."""
-    b = h.body_json()
-    rel = str(b.get('path', '')).lstrip('/')
-    if not rel or '..' in rel.split('/'):
-        raise ValueError('Choose a page')
+def _lines(v, limit, n):
+    if isinstance(v, str):
+        v = v.split('\n')
+    return [x for x in (re.sub(r'\s+', ' ', str(i)).strip()[:limit] for i in (v or [])) if x][:n]
+
+
+def clean_record(b):
+    """A page's Search & AI record as people send it (Search & AI › Pages, or the editor)."""
     extra = str(b.get('jsonld') or '').strip()
     if extra:
         try:
@@ -900,15 +1001,202 @@ def post_seo_page(h, login):
         except ValueError as e:
             raise ValueError(f'The structured data is not valid JSON{_where(e)}. Check the quotes, commas and brackets.')
     t = str(b.get('type') or '')
+    faq = []
+    for x in (b.get('faq') or [])[:10]:
+        if isinstance(x, dict):
+            q, a = re.sub(r'\s+', ' ', str(x.get('q') or '')).strip()[:160], re.sub(r'\s+', ' ', str(x.get('a') or '')).strip()[:500]
+            if q and a:
+                faq.append({'q': q, 'a': a})
+    return {'title': re.sub(r'\s+', ' ', str(b.get('title') or '')).strip()[:90],
+            'description': re.sub(r'\s+', ' ', str(b.get('description') or '')).strip()[:200],
+            'summary': str(b.get('summary', '')).strip()[:600], 'type': t if re.fullmatch(r'[A-Za-z]{2,40}', t) else '', 'jsonld': extra,
+            'faq': faq, 'facts': _lines(b.get('facts'), 300, 10), 'about': _lines(b.get('about'), 80, 8),
+            'keywords': _lines(b.get('keywords'), 60, 12)}
+
+
+def record_moved(old, new):
+    """A page got another address: its Search & AI record, and its place in the llms.txt sections, go with it."""
+    if not CTX or old == new:
+        return
     with _lock:
         c = conf()
-        entry = {'summary': str(b.get('summary', '')).strip()[:600], 'type': t if re.fullmatch(r'[A-Za-z]{2,40}', t) else '', 'jsonld': extra}
-        if any(entry.values()):
-            c['pages'][rel] = entry
+        rec = c['pages'].pop(old, None)
+        if rec and new not in c['pages']:
+            c['pages'][new] = rec
+        hit = False
+        for sec in c['llms'].get('sections') or []:
+            if old in (sec.get('pages') or []):
+                sec['pages'], hit = [new if x == old else x for x in sec['pages']], True
+        if rec or hit:
+            save_conf(c)
+
+
+REC_FIELDS = ('title', 'description', 'summary', 'type', 'jsonld', 'faq', 'facts', 'about', 'keywords')
+
+
+def get_seo_page(h, login):
+    """One page's Search & AI record, and the title and description its draft has."""
+    rel = _page_rel(h.query())
+    text = site_pages().get(rel) or ''
+    p = Page(text)
+    from . import ai
+    h.json({'path': rel, 'url': CTX.page_url(rel), 'title': re.sub(r'\s+', ' ', p.title).strip(), 'description': (p.metas.get('description') or '').strip(),
+            'record': (conf()['pages'] or {}).get(rel) or {}, 'ai': ai.configured() and CTX.can(login, 'ai.use')})
+
+
+def _page_rel(b):
+    rel = str(b.get('path', '')).lstrip('/')
+    if not rel or '..' in rel.split('/'):
+        raise ValueError('Choose a page')
+    return rel
+
+
+def post_seo_page(h, login):
+    """Per page: search title and description, AI summary, questions answered, key facts, entities, keywords, page type,
+    extra JSON-LD. A field that differs from what Claude wrote becomes the person's: optimizing every page keeps it."""
+    b = h.body_json()
+    rel = _page_rel(b)
+    new = {k: v for k, v in clean_record(b).items() if k in b}      # only what was sent: a form with fewer fields keeps the rest
+    with _lock:
+        c = conf()
+        old = c['pages'].get(rel) or {}
+        edited = set(old.get('edited') or [])
+        for k, v in new.items():
+            if v != old.get(k, [] if isinstance(v, list) else ''):
+                edited.add(k)
+        rec = {k: v for k, v in {**old, **new}.items() if v}
+        if any(rec.get(k) for k in REC_FIELDS):
+            rec['edited'] = sorted(k for k in edited if k in REC_FIELDS)
+            c['pages'][rel] = rec
         else:
             c['pages'].pop(rel, None)
         save_conf(c)
     h.json({'ok': True, 'page': c['pages'].get(rel, {})})
+
+
+# ---------------------------------------------------------------- optimize with Claude (features/_seo_optimize.py)
+
+def _ai_ready(login):
+    from . import ai
+    if not ai.configured():
+        raise ValueError('Add your Claude API key in Settings › Advanced › Keys and connections first.')
+    if not CTX.can(login, 'ai.use'):
+        raise ValueError('Your role may not use the AI assistant.')
+    return ai
+
+
+def _optimizable(rel, text):
+    """Pages worth a request: not the 404 page, not private (noindex) and not a redirect stub."""
+    if rel.rsplit('/', 1)[-1].startswith('404') or rel.startswith(('_cms/', 'assets/')):
+        return False
+    return not (re.search(r'<meta[^>]+name=["\']robots["\'][^>]*noindex', text, re.I) or re.search(r'<meta[^>]+http-equiv=["\']refresh', text, re.I))
+
+
+def optimize_page(rel, text, user, overwrite=True):
+    ai_mod = _ai_ready(user)
+    why = ai_mod.allow(user)
+    if why:
+        raise ValueError(why)
+    meta = {}
+    res = OPT.ask_page(sys.modules[__name__], rel, text, meta)
+    with _lock:
+        c = conf()
+        c['pages'][rel] = OPT.merge(c['pages'].get(rel), res['fields'], res['suggestions'], user, meta.get('model') or ai_mod.model(), overwrite)
+        save_conf(c)
+    return c['pages'][rel], meta
+
+
+def post_seo_optimize_page(h, login):
+    """Optimize one page now: Claude's fields replace the page's, and are saved. html: the page as it is in the editor."""
+    b = h.body_json()
+    rel = _page_rel(b)
+    _ai_ready(login)
+    text = str(b.get('html') or '') or site_pages().get(rel)
+    if not text:
+        raise ValueError('No such page')
+    rec, meta = optimize_page(rel, text, login, overwrite=True)
+    from . import ai
+    h.json({'ok': True, 'page': rec, 'cost': ai.price_of(meta.get('model') or ai.model(), meta.get('usage') or {})})
+
+
+SITE_KEYS = {'siteDescription': ('site', 'description'), 'orgDescription': ('org', 'description'),
+             'about': ('site', 'about'), 'llmsIntro': ('llms', 'intro')}
+
+
+def post_seo_optimize_site(h, login):
+    """Optimize the site-wide texts: Claude writes them from the home page and the list of pages, and they are saved."""
+    ai = _ai_ready(login)
+    why = ai.allow(login)
+    if why:
+        raise ValueError(why)
+    meta = {}
+    res = OPT.ask_site(sys.modules[__name__], site_pages(), meta)
+    with _lock:
+        c = conf()
+        before = {k: c[g].get(f, '') for k, (g, f) in SITE_KEYS.items()}
+        for k, v in res['fields'].items():
+            g, f = SITE_KEYS[k]
+            c[g][f] = v
+        c['siteAi'] = {'time': CTX.stamp(), 'user': login, 'suggestions': res['suggestions'], 'before': before}
+        save_conf(c)
+    h.json({'ok': True, 'fields': res['fields'], 'suggestions': res['suggestions'], 'before': before,
+            'cost': ai.price_of(meta.get('model') or ai.model(), meta.get('usage') or {})})
+
+
+def post_seo_optimize_all(h, login):
+    """Optimize every page, in the background. mode 'missing': only pages Claude has not done yet; 'all': every page again,
+    keeping each field a person changed."""
+    ai = _ai_ready(login)
+    b = h.body_json()
+    mode = 'all' if b.get('mode') == 'all' else 'missing'
+    pages = {r: t for r, t in site_pages().items() if _optimizable(r, t)}
+    done = conf()['pages']
+    todo = sorted(r for r in pages if mode == 'all' or not (done.get(r) or {}).get('ai'))
+    if not todo:
+        return h.json({'ok': True, 'job': None, 'pages': 0})
+
+    def work(job):
+        ok, failed, cost = 0, [], 0.0
+        for i, rel in enumerate(todo):
+            job.step(f'Optimizing {CTX.page_url(rel)}', i, len(todo))
+            for attempt in range(30):                  # the per-minute limit: wait for it instead of failing
+                why = ai.allow(login)
+                if not why:
+                    break
+                if 'daily' in why:
+                    raise RuntimeError(why + f' {ok} of {len(todo)} pages were done.')
+                time.sleep(6)
+            try:
+                meta = {}
+                res = OPT.ask_page(sys.modules[__name__], rel, site_pages().get(rel) or pages[rel], meta)
+                with _lock:
+                    c = conf()
+                    c['pages'][rel] = OPT.merge(c['pages'].get(rel), res['fields'], res['suggestions'], login,
+                                                meta.get('model') or ai.model(), overwrite=False)
+                    save_conf(c)
+                cost += ai.price_of(meta.get('model') or ai.model(), meta.get('usage') or {}) or 0
+                ok += 1
+            except Exception as e:                     # one page that fails does not stop the others
+                failed.append(f'{CTX.page_url(rel)}: {str(e)[:160]}')
+        job.step(f'{ok} of {len(todo)} pages optimized' + (f', {len(failed)} failed' if failed else ''), len(todo), len(todo))
+        return {'ok': ok, 'failed': failed[:20], 'cost': round(cost, 4)}
+    j = CTX.jobs.start('Optimizing pages with Claude', work, login)
+    h.json({'ok': True, 'job': j.id, 'pages': len(todo)})
+
+
+def get_seo_pages(h, login):
+    """Every page with its Search & AI record and what it has now: for the Pages list."""
+    c = conf()
+    out = []
+    for rel, text in sorted(site_pages().items(), key=lambda kv: (kv[0] not in ('index.html', 'index.htm'), kv[0])):
+        if not _optimizable(rel, text):
+            continue
+        p = _parsed(rel, text)
+        rec = (c['pages'] or {}).get(rel) or {}
+        out.append({'path': rel, 'url': CTX.page_url(rel), 'title': re.sub(r'\s+', ' ', p.title).strip(),
+                    'description': (p.metas.get('description') or '').strip(), 'record': rec})
+    from . import ai
+    h.json({'pages': out, 'ai': ai.configured() and CTX.can(login, 'ai.use'), 'site': c.get('siteAi') or {}})
 
 
 def get_seo_checks(h, login):
@@ -922,7 +1210,7 @@ def post_seo_analyze(h, login):
     text = str(b.get('html', ''))
     c = conf()
     known = {CTX.rel_of(f) for f in CTX.walk(CTX.SITE)} | set(CTX.feature_pages())
-    p, issues = check_page(rel, text, c, known, None)
+    p, issues = check_page(rel, OPT.apply_head(text, (c['pages'] or {}).get(rel)), c, known, None)
     h.json({'path': rel, 'issues': issues, 'answer': answerability(p, rel, c), 'page': (c['pages'] or {}).get(rel, {}),
             'jsonld': jsonld_for(rel, text, c)})
 
@@ -964,7 +1252,12 @@ def post_seo_pagespeed(h, login):
 ROUTES = {
     ('GET', 'seo'): ('seo.manage', get_seo),
     ('POST', 'seo/settings'): ('seo.manage', post_seo_settings),
+    ('GET', 'seo/page'): ('seo.manage', get_seo_page),
     ('POST', 'seo/page'): ('seo.manage', post_seo_page),
+    ('GET', 'seo/pages'): ('seo.manage', get_seo_pages),
+    ('POST', 'seo/optimize/page'): ('seo.manage', post_seo_optimize_page),
+    ('POST', 'seo/optimize/site'): ('seo.manage', post_seo_optimize_site),
+    ('POST', 'seo/optimize/all'): ('seo.manage', post_seo_optimize_all),
     ('GET', 'seo/checks'): ('seo.manage', get_seo_checks),
     ('POST', 'seo/analyze'): ('seo.manage', post_seo_analyze),
     ('GET', 'seo/crawlers'): ('seo.manage', get_seo_crawlers),

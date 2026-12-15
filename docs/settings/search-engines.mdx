@@ -26,6 +26,30 @@ Changes reach the live site at the next publish. Until then, the Publish screen 
 
 Verification codes and added code go on the live site only, never on test environments or the preview.
 
+## Optimize with Claude: SEO, AEO and GEO
+
+With a Claude API key saved (**Settings → Advanced → Keys and connections**), one click writes the search and AI texts, for each page and for the whole site. They are saved at once and go live with the next publish. Change any of them whenever you want. Without a key, you can fill in the same fields by hand.
+
+**Each page, post or glossary term.** Use **Search & AI → Pages** for all of them, or **Optimize with Claude** in the page editor's **SEO** panel and in a post's **SEO** tab.
+
+| Part | What Claude writes | Where it goes |
+| --- | --- | --- |
+| **SEO**: search results | Search title, search description, keywords | `<title>`, the description, share tags that had the same words, structured data |
+| **AEO**: answer engines | Direct answer, questions the page answers, page type | `llms.txt`, the page's Markdown copy, `llms-full.txt`, structured data |
+| **GEO**: generative AI | Key facts, topics | The Markdown copy, `llms-full.txt`, structured data |
+
+Claude also suggests changes to the page's own text. Suggestions are never applied for you.
+
+- **The page is not changed.** The fields are kept beside it and applied at publish. Clear a field and the page's own title or description is used again.
+- **Your changes are safe.** **Optimize every page again** keeps every field you changed. Optimizing one page replaces all its fields, and asks first when you changed some.
+- **No invented facts.** Claude works from the page's words, and any sentence with a figure the page does not have is dropped. Read the result anyway: it speaks for you.
+- **Questions are not marked up as FAQ data**, because Google allows that only for questions visitors can see. For that, add an FAQ block to the page.
+- Renaming a page or changing a post's address keeps its fields.
+
+**The whole site.** **Search & AI → Site-wide → Optimize the site** writes the default description, the description of who runs the site, **About this site** and the `llms.txt` introduction. **Put back the texts from before** undoes the last run.
+
+Each page is one Claude request, billed to your key; the site-wide texts are one more. The cost is shown after each run. Optimizing every page runs in the background with a progress bar, at most 12 pages a minute and 400 AI requests a day per person.
+
 ## Search engine connections
 
 **Website health** connects Google Search Console, PageSpeed Insights, Bing Webmaster Tools and IndexNow. The figures shown come from those services: nothing is estimated, and "submitted" never means "indexed". See [Website health](/settings/website-health).

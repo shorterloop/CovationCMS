@@ -2,8 +2,9 @@
 // IndexNow, and speed (build optimisations and PageSpeed Insights).
 import { api, esc, h, toast, fail, modal, copyText, ago, when, pageAddress } from '../common.js';
 import { pickMedia } from '../media.js';
+import { pagesTab, siteCard } from '../seo-optimize.js';
 
-const TABS = [['sitewide', 'Site-wide'], ['checks', 'Checks'], ['data', 'Structured data'], ['ai', 'AI answers'], ['speed', 'Speed'], ['indexnow', 'IndexNow']];
+const TABS = [['sitewide', 'Site-wide'], ['pages', 'Pages'], ['checks', 'Checks'], ['ai', 'AI answers'], ['speed', 'Speed'], ['indexnow', 'IndexNow']];
 const SEV = { error: 'Problem', warn: 'Warning', info: 'Tip' };
 
 async function view(main, ctx) {
@@ -18,7 +19,7 @@ async function view(main, ctx) {
     tabs.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
     body.innerHTML = '';
     history.replaceState(null, '', '/admin/seo' + (tab === 'sitewide' ? '' : '/' + tab));
-    Promise.resolve(({ sitewide, checks, data, ai, speed, indexnow })[tab]()).catch(fail);
+    Promise.resolve(({ sitewide, pages, checks, ai, speed, indexnow })[tab]()).catch(fail);
   };
   tabs.onclick = e => { const t = e.target.closest('[data-tab]'); if (t) show(t.dataset.tab); };
   const save = async patch => { seo = await api('seo/settings', { method: 'POST', json: patch }); toast('Saved. It reaches the site when you next publish.', 'ok'); return seo; };
@@ -30,12 +31,17 @@ async function view(main, ctx) {
     const hints = await api('seo/sitewide').catch(() => ({ search: null, faqPages: [], questionPages: [] }));
     const saveSite = async (patch, done) => { try { await save({ site: patch }); if (done) done(); } catch (err) { fail(err); } };
 
+    // one click for the site-wide texts
+    const opt = siteCard(seo, async () => { seo = await api('seo').catch(() => seo); show('sitewide'); });
+    opt.querySelector('[data-pages]').onclick = e => { e.preventDefault(); show('pages'); };
+    body.append(opt);
+
     // defaults
     const ROBOTS = [['', 'Nothing extra (search engines list and follow every page)'], ['large', 'Allow large previews: big pictures and full snippets'],
       ['noarchive', 'No cached copies'], ['nosnippet', 'No text snippets in results']];
     const defs = h(`<section class="card"><div class="card__head"><div><h2>Defaults for every page</h2><p class="hint">Used only where a page has none of its own. A page's own description, picture and robots tag always win.</p></div></div><form class="card__body">
       <div class="field"><label for="w-desc">Description <span class="count" data-count></span></label><textarea class="input" id="w-desc" name="description" rows="2" maxlength="300" placeholder="What the site offers, in one or two sentences."></textarea>
-        <span class="hint">Shown under the title in search results. 120–160 characters reads best. A page's AI summary (Structured data › One page) comes before this.</span></div>
+        <span class="hint">Shown under the title in search results. 120–160 characters reads best. A page's own fields (Pages) come before this.</span></div>
       <div class="field"><label for="w-img">Picture for shared links</label>
         <div class="row"><input class="input grow" id="w-img" name="image" placeholder="/images/share.png or https://…"><button type="button" class="btn" data-pick>Choose from Media</button></div>
         <span class="hint">Shown when a page is shared on LinkedIn, X, WhatsApp, Slack… 1200 × 630 pixels works everywhere.</span>
@@ -193,33 +199,9 @@ async function view(main, ctx) {
     draw();
   }
 
-  // ---- structured data
-  async function data() {
-    body.append(h(`<p class="hint seo-moved">Who runs the site, site search and the defaults for every page are under <a href="/admin/seo" data-go-tab="sitewide">Site-wide</a>.</p>`));
-    body.querySelector('[data-go-tab]').onclick = e => { e.preventDefault(); show('sitewide'); };
-    // per page
-    const pages = await api('pages');
-    const per = h(`<section class="card"><div class="card__head"><h2>One page</h2><select class="input row-end seo-page-pick" aria-label="Page">${pages.map(p => `<option value="${esc(p.path)}">${esc(pageAddress(p.path))}${p.title ? ' · ' + esc(p.title) : ''}</option>`).join('')}</select></div>
-      <form class="card__body"><div class="field"><label for="p-sum">AI summary</label><textarea class="input" id="p-sum" name="summary" rows="2" maxlength="600"></textarea>
-        <span class="hint">Two sentences on what the page answers: for llms.txt, and the description when the page has none.</span></div>
-      <div class="field"><label for="p-type">Page type</label><select class="input" id="p-type" name="type">${['', 'WebPage', 'AboutPage', 'ContactPage', 'FAQPage', 'CollectionPage', 'ItemPage', 'ProfilePage', 'SearchResultsPage'].map(t => `<option value="${t}">${t || 'Automatic (WebPage)'}</option>`).join('')}</select></div>
-      <div class="field"><label for="p-json">Extra structured data (JSON-LD, optional)</label><textarea class="input mono" id="p-json" name="jsonld" rows="6" placeholder='{"@type": "Product", "name": "…"}'></textarea></div>
-      <div class="row"><button class="btn btn-primary">Save page</button><button class="btn" type="button" data-show>Show what is added</button></div></form></section>`);
-    const pf = per.querySelector('form'), pick = per.querySelector('select');
-    const load = () => { const pc = seo.pages[pick.value] || {}; pf.summary.value = pc.summary || ''; pf.type.value = pc.type || ''; pf.jsonld.value = pc.jsonld || ''; };
-    pick.onchange = load; load();
-    pf.onsubmit = async e => {
-      e.preventDefault();
-      try { const r = await api('seo/page', { method: 'POST', json: { path: pick.value, summary: pf.summary.value, type: pf.type.value, jsonld: pf.jsonld.value } }); seo.pages[pick.value] = r.page; toast('Saved', 'ok'); }
-      catch (err) { fail(err); }
-    };
-    per.querySelector('[data-show]').onclick = async () => {
-      const r = await api('seo/preview?path=' + encodeURIComponent(pick.value)).catch(fail);
-      if (!r) return;
-      modal({ title: 'Structured data added to this page', size: 'wide', body: r.jsonld ? `<pre class="pre seo-pre">${esc(JSON.stringify(r.jsonld, null, 2))}</pre>
-        <p class="hint">Check it with <a href="https://search.google.com/test/rich-results" target="_blank" rel="noopener">Google's Rich Results Test</a> once it is live.</p>` : '<p>Nothing is added: set the site address in Settings, or the page has its own.</p>' });
-    };
-    body.append(per);
+  // ---- every page: search, answers and AI, written by Claude or by hand
+  async function pages() {
+    await pagesTab(body);
   }
 
   // ---- how AI assistants read the site
@@ -234,13 +216,15 @@ async function view(main, ctx) {
     const card = h(`<section class="card"><div class="card__head"><h2>llms.txt</h2><span class="hint row-end">A plain map of the site for AI assistants, at /llms.txt</span></div><form class="card__body">
       <div class="field"><label class="check"><input type="checkbox" name="enabled"> Write llms.txt when publishing</label></div>
       <div class="field"><label class="check"><input type="checkbox" name="full"> Also write llms-full.txt (every page's words in one file)</label></div>
+      <div class="field"><label class="check"><input type="checkbox" name="markdown"> Write a Markdown copy of every page for AI agents</label>
+        <span class="hint">/pricing/index.md next to /pricing/: the page's main content as Markdown, linked from the page and from llms.txt. Browsers still get the page. Search engines are asked not to list the copies.</span></div>
       <div class="field"><label for="l-intro">Introduction (optional)</label><textarea class="input" id="l-intro" name="intro" rows="3" placeholder="What the site is for, who it is for, what to read first."></textarea></div>
       <div class="row"><button class="btn btn-primary">Save</button><button type="button" class="btn" data-full>See llms-full.txt</button></div>
       <h3 class="seo-h3">What it says now</h3><pre class="pre seo-pre" data-llms></pre></form></section>`);
     const f = card.querySelector('form');
-    f.enabled.checked = l.enabled; f.full.checked = l.full; f.intro.value = l.intro || '';
+    f.enabled.checked = l.enabled; f.full.checked = l.full; f.markdown.checked = l.markdown !== false; f.intro.value = l.intro || '';
     card.querySelector('[data-llms]').textContent = pv.llms;
-    f.onsubmit = async e => { e.preventDefault(); try { await save({ llms: { ...l, enabled: f.enabled.checked, full: f.full.checked, intro: f.intro.value } }); show('ai'); } catch (err) { fail(err); } };
+    f.onsubmit = async e => { e.preventDefault(); try { await save({ llms: { ...l, enabled: f.enabled.checked, full: f.full.checked, markdown: f.markdown.checked, intro: f.intro.value } }); show('ai'); } catch (err) { fail(err); } };
     card.querySelector('[data-full]').onclick = () => modal({ title: 'llms-full.txt', size: 'wide', body: `<pre class="pre seo-pre">${esc(pv.llmsFull || 'Turned off.')}</pre>` });
     body.append(card);
     // answer tester: only when the AI assistant is set up
@@ -285,6 +269,7 @@ async function view(main, ctx) {
       ['skeletons', 'Show a placeholder while they load', 'A soft placeholder of the exact size (still for people who reduce motion), so nothing moves when the content arrives.'],
       ['delayThirdParty', 'Start chat widgets and trackers on the first interaction', 'Scripts from known chat and tracking services wait until the visitor scrolls, taps or types (or a few seconds after the page has loaded). Scripts that wait for cookie consent still wait for it.'],
       ['pageSizeBadge', 'Show the page size badge on the live site', 'A small badge in a corner with the bytes the page transferred, counted live. Add ?pagesize to an address to see it for one visit.'],
+      ['cacheAssets', 'Let browsers keep files between visits', 'Pages link stylesheets, scripts, fonts and pictures with a version (?v=…) that changes when the file does, and Cloudflare Pages is told to keep them. Repeat visits load only the page itself, and a publish still reaches everyone at once.'],
       ['gzip', 'Precompressed files (.gz)', 'For hosts that serve .gz files as they are (nginx gzip_static, some CDNs). Cloudflare and R2 compress on their own.']];
     const card = h(`<section class="card"><div class="card__head"><h2>Every publish makes the site fast</h2></div><form class="card__body">
       <p class="hint seo-lede">Applied to the copy that is published to each environment. Your drafts stay as they are.</p>
@@ -343,7 +328,8 @@ async function view(main, ctx) {
     body.append(card);
   }
 
-  const want = (location.pathname.split('/')[3] || new URLSearchParams(location.search).get('tab') || 'sitewide');
+  let want = (location.pathname.split('/')[3] || new URLSearchParams(location.search).get('tab') || 'sitewide');
+  if (want === 'data') want = 'pages';          // the Structured data tab moved into Pages
   show(TABS.some(([id]) => id === want) ? want : 'sitewide');
 }
 

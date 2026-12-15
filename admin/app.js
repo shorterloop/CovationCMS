@@ -5,7 +5,7 @@ import { thumb, stylesOf, groupBy, frameDoc } from './blocks.js';
 import { historyBox } from './history.js';
 import { SECTIONS as FEATURE_SECTIONS } from './sections/index.js';
 import { integrationsCards, signinCard, databaseCard, activityPage, setupWizard, databaseGate, purgeCard, LANGUAGES } from './core-screens.js';
-import { publishDialog } from './publish.js';
+import { publishDialog, publishWidget } from './publish.js';
 import { accountPage } from './account.js';
 import { signInScreen, resetScreen } from './signin.js';
 
@@ -66,6 +66,7 @@ async function start() {
   if (me.database === 'files' && !me.filesAllowed) return databaseGate(root, me, () => { history.replaceState(null, '', '/admin'); start(); });
   shell();
   siteMark(me.settings);
+  publishWidget();
 }
 
 function signIn(error = '') {
@@ -337,7 +338,7 @@ function pipelineCard(s, reload) {
     const el = h(`<div class="pipe ${st.id === 'production' ? 'pipe--live' : ''}" data-env="${esc(st.id)}">
       <div class="pipe__name">${esc(st.name)}${st.domain ? `<span class="hint"> · ${esc(st.domain)}</span>` : ''}</div>
       <div class="hint">${esc(st.note)}</div>
-      <div class="pipe__actions">${st.published ? `<a class="btn btn-xs" href="${esc(st.url)}" target="_blank">Open</a>` : ''}
+      <div class="pipe__actions">${st.published ? `<a class="btn btn-xs" href="${esc(st.url)}" target="_blank" rel="noopener">Open</a>` : ''}
         ${st.r2Folder ? `<span class="badge" title="Uploaded to R2">R2: ${esc(st.r2Folder)}</span>` : ''}
         ${st.last && st.last.job ? `<span class="hint" data-job="${esc(st.last.job)}"></span>` : ''}</div></div>`);
     row.append(el);

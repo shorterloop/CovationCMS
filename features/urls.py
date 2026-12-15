@@ -235,6 +235,8 @@ def change(r, to, login, update_links=True, note=''):
             t = core.now()
             r['history'].append({'key': old, 'path': r.get('path', ''), 'from': r.get('since') or r.get('created'), 'until': t,
                                  'live': old in (r.get('liveKeys') or []), 'how': note or 'address changed'})
+            from features import seo                      # its Search & AI record goes along
+            seo.record_moved(r['file'], p['dest'])
             r.update(file=p['dest'], key=new, path=p['toPath'], since=t, changed=t)
             core.save(core.REG, reg)
             CTX.store.log('renamed', 'file:' + p['dest'], f'Moved {old} to {new}')

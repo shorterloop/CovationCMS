@@ -489,7 +489,7 @@ def _build(folder, env):
         core.save(core.LIVE_PREV, prev)
     core.save(core.LIVE, live)
     _live.update(doc=live, ver=None)
-    files = sitemap_files(reg)
+    files = sitemap_files(reg, folder)
     files.update(host_files(live, reg))
     _stash['files'] = files
     n = sum(1 for r in reg['pages'].values() if r.get('inSitemap'))
@@ -514,19 +514,104 @@ def generated(src, env, ctx):
 
 # ---------------------------------------------------------------- sitemap
 
-def sitemap_files(reg):
+SITEMAP_IMAGES = 1000             # Google reads up to 1,000 images for one address
+IMG_SRC = re.compile(r'<img\b[^>]*?\ssrc\s*=\s*["\']([^"\'<>]+)["\']', re.I)
+OG_IMAGE = re.compile(r'<meta\b[^>]*?property\s*=\s*["\']og:image["\'][^>]*?content\s*=\s*["\']([^"\'<>]+)["\']'
+                      r'|<meta\b[^>]*?content\s*=\s*["\']([^"\'<>]+)["\'][^>]*?property\s*=\s*["\']og:image["\']', re.I)
+HREFLANG = re.compile(r'<link\b[^>]*?rel\s*=\s*["\']alternate["\'][^>]*>', re.I)
+SITEMAP_XSL = '''<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written by Covation Labs CMS: shows sitemap.xml as a table in a browser. Search engines read the XML and ignore this. -->
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:s="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+<xsl:output method="html" encoding="UTF-8" indent="yes"/>
+<xsl:template match="/">
+<html lang="en"><head><meta charset="utf-8"/><meta name="robots" content="noindex"/><title>Sitemap</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;margin:32px;color:#1d2330}h1{font-size:22px;margin:0 0 4px}p{color:#5b6372;margin:0 0 20px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e3e6ec;vertical-align:top}
+th{font-size:13px;color:#5b6372;font-weight:600}a{color:#2b4bb9;text-decoration:none}a:hover{text-decoration:underline}.n{white-space:nowrap;color:#5b6372}</style></head>
+<body><h1>Sitemap</h1>
+<xsl:choose>
+<xsl:when test="s:sitemapindex">
+<p><xsl:value-of select="count(s:sitemapindex/s:sitemap)"/> sitemaps. This file is for search engines; it is shown here as a table.</p>
+<table><tr><th>Sitemap</th><th>Last change</th></tr>
+<xsl:for-each select="s:sitemapindex/s:sitemap"><tr><td><a href="{s:loc}"><xsl:value-of select="s:loc"/></a></td><td class="n"><xsl:value-of select="substring(s:lastmod,1,10)"/></td></tr></xsl:for-each>
+</table></xsl:when>
+<xsl:otherwise>
+<p><xsl:value-of select="count(s:urlset/s:url)"/> pages. This file is for search engines; it is shown here as a table.</p>
+<table><tr><th>Page</th><th>Pictures</th><th>Languages</th><th>Last change</th></tr>
+<xsl:for-each select="s:urlset/s:url"><tr><td><a href="{s:loc}"><xsl:value-of select="s:loc"/></a></td>
+<td class="n"><xsl:value-of select="count(image:image)"/></td><td class="n"><xsl:value-of select="count(xhtml:link)"/></td>
+<td class="n"><xsl:value-of select="substring(s:lastmod,1,10)"/></td></tr></xsl:for-each>
+</table></xsl:otherwise></xsl:choose></body></html>
+</xsl:template></xsl:stylesheet>
+'''
+
+
+def _built_page(folder, rel):
+    """The built file of a page, wherever the slash setting put it."""
+    if not folder or not rel:
+        return ''
+    stem = rel[:-len('/index.html')] if rel.endswith('/index.html') else rel.rsplit('.', 1)[0]
+    for cand in (rel, stem + '.html', stem + '/index.html'):
+        f = folder / cand
+        if f.is_file():
+            try:
+                return f.read_text(encoding='utf-8', errors='replace')
+            except OSError:
+                return ''
+    return ''
+
+
+def _page_extras(text, url):
+    """(image addresses, hreflang alternates) of a built page, for the image and language extensions of the sitemap."""
+    imgs, seen = [], set()
+    for m in list(OG_IMAGE.finditer(text)) + list(IMG_SRC.finditer(text)):
+        src = htmllib.unescape((m.group(1) or (m.group(2) if m.re is OG_IMAGE else '') or '').strip())
+        if not src or src.startswith('data:'):
+            continue
+        a = re.sub(r'\?v=[0-9a-f]{10}$', '', urllib.parse.urljoin(url, src))      # the browser-cache version is not part of the picture
+        if not a.startswith(('http://', 'https://')) or a in seen or re.search(r'\.(svg|ico|gif)(\?|$)', a, re.I):
+            continue                                # logos, icons and spacers are not pictures people search for
+        seen.add(a)
+        imgs.append(a)
+        if len(imgs) >= SITEMAP_IMAGES:
+            break
+    langs = []
+    for m in HREFLANG.finditer(text[:200000]):
+        tag = m.group(0)
+        hl = re.search(r'hreflang\s*=\s*["\']([^"\']+)', tag, re.I)
+        hr = re.search(r'href\s*=\s*["\']([^"\']+)', tag, re.I)
+        if hl and hr:
+            langs.append((hl.group(1).strip(), urllib.parse.urljoin(url, htmllib.unescape(hr.group(1).strip()))))
+    return imgs, langs
+
+
+def sitemap_files(reg, folder=None):
+    """sitemap.xml (an index of sitemap-N.xml past 50,000 addresses or 50 MB): every address search engines may list,
+    with its last real change, its pictures (Google's image extension) and its language versions (hreflang), and
+    sitemap.xsl, which shows it as a table in a browser. No changefreq or priority: Google and Bing ignore them."""
     prim = core.primary()
     if not prim or CTX.noindex(CTX.PROD):
         return {}
     seen, rows = set(), []
+    any_img = any_lang = False
     for r in sorted(reg['pages'].values(), key=lambda r: (r.get('path') != '/', r.get('path') or '')):
         url = r.get('url')
         if not r.get('inSitemap') or not url or url in seen:
             continue
         seen.add(url)
         lm = core.stamp_tz(r.get('lastmod') or r.get('published') or '')
-        rows.append((f'  <url><loc>{htmllib.escape(url)}</loc>' + (f'<lastmod>{lm}</lastmod>' if lm else '') + '</url>', lm))
-    head = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        imgs, langs = _page_extras(_built_page(folder, r.get('file')), url) if folder else ([], [])
+        any_img, any_lang = any_img or bool(imgs), any_lang or bool(langs)
+        row = f'  <url>\n    <loc>{htmllib.escape(url)}</loc>' + (f'\n    <lastmod>{lm}</lastmod>' if lm else '')
+        row += ''.join(f'\n    <xhtml:link rel="alternate" hreflang="{htmllib.escape(hl)}" href="{htmllib.escape(hr)}"/>' for hl, hr in langs)
+        row += ''.join(f'\n    <image:image><image:loc>{htmllib.escape(i)}</image:loc></image:image>' for i in imgs)
+        rows.append((row + '\n  </url>', lm))
+    ns = ' xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"' + \
+        (' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' if any_img else '') + \
+        (' xmlns:xhtml="http://www.w3.org/1999/xhtml"' if any_lang else '')
+    xsl = '<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n'
+    head = f'<?xml version="1.0" encoding="UTF-8"?>\n{xsl}<urlset{ns}>\n'
     foot = '\n</urlset>\n'
     parts, cur, size = [], [], 0
     for row, lm in rows:
@@ -537,15 +622,16 @@ def sitemap_files(reg):
         size += len(row.encode('utf-8')) + 1
     parts.append(cur)
     if len(parts) == 1:
-        return {'sitemap.xml': head + '\n'.join(r for r, _ in parts[0]) + foot}
+        return {'sitemap.xml': head + '\n'.join(r for r, _ in parts[0]) + foot, 'sitemap.xsl': SITEMAP_XSL}
     out, idx = {}, []
     for i, part in enumerate(parts, 1):
         name = f'sitemap-{i}.xml'
         out[name] = head + '\n'.join(r for r, _ in part) + foot
         lm = max((x for _, x in part if x), default='')
         idx.append(f'  <sitemap><loc>{htmllib.escape(prim)}/{name}</loc>' + (f'<lastmod>{lm}</lastmod>' if lm else '') + '</sitemap>')
-    out['sitemap.xml'] = ('<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    out['sitemap.xml'] = ('<?xml version="1.0" encoding="UTF-8"?>\n' + xsl + '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                           + '\n'.join(idx) + '\n</sitemapindex>\n')
+    out['sitemap.xsl'] = SITEMAP_XSL
     return out
 
 

@@ -354,7 +354,10 @@ def build(folder, env, c):
     s = bucket.settings()
     try:
         files = media_files(folder)
-        mapping, errors = ensure_uploaded(files, s)
+        step = getattr(c, 'pub_step', None)
+        mapping, errors = ensure_uploaded(files, s, (lambda i, n, rel: step('Uploading media to the bucket', i, n)) if step else None)
+        if step:
+            step('Checking the media addresses')
         mapping, more = verify(mapping, files, s)     # only addresses that answer: never a page pointed at a 404
         errors += more
     except Exception as e:                            # a storage problem never stops a publish

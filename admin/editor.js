@@ -1635,8 +1635,9 @@ function updatePreviews() {
   const desc = meta('name', 'description').get();
   const url = canonical.get() || (liveBase() || 'https://www.example.com') + pageUrl();
   $('pvUrl').textContent = url.replace(/^https?:\/\//, '').replace(/\/$/, '').replace(/\//g, ' › ');
-  $('pvTitle').textContent = src.title || '(no title)';
-  $('pvDesc').textContent = desc || '(no description: Google picks some text from the page)';
+  const over = $('seoPanel').dataset;              // Search & AI's title and description win when the page is published
+  $('pvTitle').textContent = over.title || src.title || '(no title)';
+  $('pvDesc').textContent = over.desc || desc || '(no description: Google picks some text from the page)';
   const img = meta('property', 'og:image').get();
   $('shImg').src = img ? (img.startsWith('/') ? PREFIX + img.slice(1) : img.replace(liveBase(), PREFIX.slice(0, -1))) : '';
   $('shImg').style.visibility = img ? 'visible' : 'hidden';
@@ -1942,6 +1943,7 @@ const editorApi = {
   // A section in the settings panel of the selected part: { id, title, when(sel), render(body, sel, api) }.
   addInspectorSection(section) { inspectorSections.push(section); drawInspector(); },
   redrawInspector: () => drawInspector(),
+  refreshSeo: () => { if (src) updatePreviews(); },
   srcOf, viewOf, blockOf, nameOf, sectionOf, cleanOuter, cleanInner, unpreview, prepareView,
   select, snapshot, markDirty, place, save, refresh: render,
   insertHTML: (html, after) => insertHTML(html, after === undefined ? insertAfter : after),

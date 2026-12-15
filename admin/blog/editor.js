@@ -5,6 +5,7 @@ import { COLL, STATUS, statusBadge, meta, toLocalInput, fromLocalInput, previewS
 import { richEditor } from './rich.js';
 import { writingEditor } from './koenig.js';
 import { publishBox } from './manage.js';
+import { optimizeBox } from '../seo-optimize.js';
 
 const AUTOSAVE_MS = 3000;
 
@@ -272,6 +273,14 @@ export async function openEditor(coll, id, onClose = () => {}) {
   if (excerpt) excerpt.addEventListener('input', serp);
   serp();
   api('me').then(me => { const u = me && me.settings && me.settings.liveUrl; if (u) { liveHost = u.replace(/^https?:\/\//, '').replace(/\/+$/, ''); serp(); } }).catch(() => {});
+
+  // one click for search, answers and AI: the post's record, applied over these fields when it is published
+  const opt = optimizeBox({
+    path: () => { const s = field('slug').value || slugify(title.value); return s ? `${base}${s}/index.html`.replace(/^\/+/, '') : ''; },
+    html: () => `<!DOCTYPE html><html><head><title>${esc(title.value)}</title></head><body><main><h1>${esc(title.value)}</h1>${excerpt ? `<p>${esc(excerpt.value)}</p>` : ''}${def ? def.getHTML() : ''}${body.getHTML()}</main></body></html>`,
+    own: () => ({ title: Q.querySelector('[data-s=title]').value || title.value, description: Q.querySelector('[data-s=description]').value || (excerpt ? excerpt.value : '') }),
+  });
+  if (canEdit) { Q.prepend(opt.el); opt.load(); }
 
   // ---- tabs
   $('.be__tabs').addEventListener('click', e => {

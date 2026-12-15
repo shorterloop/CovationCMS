@@ -74,26 +74,4 @@ export default function setup(api) {
     body.append(form);
   } });
 
-  // ---- search title and description (SEO panel)
-  const seo = document.getElementById('seoFields');
-  if (seo && api.can('ai.use')) {
-    const field = label => [...seo.querySelectorAll('.field')].find(f => (f.querySelector('label span') || {}).textContent === label);
-    const box = h(`<div class="ai-seo"><button type="button" class="btn btn-sm">${SPARK}Write title and description with AI</button><span class="hint">Claude reads the page and suggests both.</span></div>`);
-    box.querySelector('button').onclick = () => {
-      aiDialog({
-        title: 'Search title and description', mode: 'json', task: 'seo', presets: [],
-        instruction: 'Write the search result title (50 to 60 characters, the main topic first, then the site or brand name after a separator if it fits) and the meta description (120 to 155 characters, specific, with a reason to click) for this page. Return {"title": "...", "description": "..."}.',
-        autorun: true, text: words(api.src.body).slice(0, 12000), context: pageContext(), accept: 'Use both',
-        onAccept: json => {
-          let v; try { v = JSON.parse(json); } catch (e) { throw new Error('Claude did not return a title and description. Try again.'); }
-          for (const [label, value] of [['Title', v.title], ['Description', v.description]]) {
-            const f = field(label), input = f && f.querySelector('input, textarea');
-            if (input && typeof value === 'string' && value.trim()) { input.value = value.trim(); input.dispatchEvent(new Event('input', { bubbles: true })); }
-          }
-          toast('Title and description filled in. Save to keep them.', 'ok');
-        },
-      });
-    };
-    seo.before(box);
-  }
 }

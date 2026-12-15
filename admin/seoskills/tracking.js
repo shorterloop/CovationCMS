@@ -7,7 +7,7 @@ const BASE = '/admin/seoskills';
 export const plural = (n, w) => `${n} ${n === 1 ? w : w + 's'}`;
 export const num = v => v == null ? '–' : Number(v) >= 10000 ? Math.round(Number(v)).toLocaleString() : Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 });
 const TILES = [['traffic', 'Visits from search', 'Estimated, a month'], ['keywords', 'Keywords', 'You rank in the top 100'], ['top3', 'Top 3', 'Keywords in positions 1–3'],
-  ['top10', 'Page one', 'Keywords in the top 10'], ['authority', 'Site authority', 'SE Ranking trust, 0–100'], ['refDomains', 'Sites linking to you', 'Referring domains'], ['backlinks', 'Links to you', 'Backlinks']];
+  ['top10', 'Page one', 'Keywords in the top 10'], ['authority', 'Site authority', 'Domain trust or rank, 0–100'], ['refDomains', 'Sites linking to you', 'Referring domains'], ['backlinks', 'Links to you', 'Backlinks']];
 export const COUNTRIES = [['us', 'United States'], ['gb', 'United Kingdom'], ['ca', 'Canada'], ['au', 'Australia'], ['in', 'India'], ['ie', 'Ireland'], ['nz', 'New Zealand'], ['de', 'Germany'],
   ['fr', 'France'], ['es', 'Spain'], ['it', 'Italy'], ['nl', 'Netherlands'], ['se', 'Sweden'], ['br', 'Brazil'], ['mx', 'Mexico'], ['ae', 'United Arab Emirates'], ['sg', 'Singapore'], ['za', 'South Africa']];
 const cost = t => 3 + 2 * ((t.competitors || []).length) + ' data calls, plus one credit for each keyword returned (up to ' + (100 + (t.keywords || []).length) + ')';
@@ -46,8 +46,8 @@ function setupForm(t, site, onSaved, firstTime) {
       <p class="hint">Your top 100 keywords by traffic are tracked anyway. Add the ones you want to see even when you do not rank yet.</p></div>
     <div class="field"><label for="tr-x">Competitors <span class="hint">(optional, up to 3)</span></label><textarea class="input" id="tr-x" name="competitors" rows="3" placeholder="One domain per line">${esc((t.competitors || []).join('\n'))}</textarea></div>
     <div class="field"><label for="tr-e">Check</label><select class="input" id="tr-e" name="every">${EVERY.map(([v, l]) => `<option value="${v}"${(t.every || 'weekly') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-      <p class="hint" data-cost>Each check uses Claude and SE Ranking credits: about ${cost(t)}.</p></div></form>`);
-  const upd = () => { f.querySelector('[data-cost]').textContent = `Each check uses Claude and SE Ranking credits: about ${cost({ competitors: f.competitors.value.split('\n').filter(x => x.trim()).slice(0, 3), keywords: f.keywords.value.split('\n').filter(x => x.trim()).slice(0, 100) })}.`; };
+      <p class="hint" data-cost>Each check uses Claude and SEO data credits (SE Ranking or DataForSEO): about ${cost(t)}.</p></div></form>`);
+  const upd = () => { f.querySelector('[data-cost]').textContent = `Each check uses Claude and SEO data credits (SE Ranking or DataForSEO): about ${cost({ competitors: f.competitors.value.split('\n').filter(x => x.trim()).slice(0, 3), keywords: f.keywords.value.split('\n').filter(x => x.trim()).slice(0, 100) })}.`; };
   f.competitors.oninput = upd; f.keywords.oninput = upd;
   const send = async check => {
     const fd = Object.fromEntries(new FormData(f));
@@ -66,9 +66,9 @@ export async function trackingTab(body, ctx, redraw) {
   catch (e) { body.innerHTML = `<div class="card sk-state"><strong>Tracking did not load</strong><p class="hint">${esc(e.message)}</p></div>`; return; }
   body.innerHTML = '';
   const t = d.track || {}, L = d.latest, P = d.previous, M = d.movers;
-  if (!d.connections.seranking) {
+  if (!d.connections.data) {
     body.append(h(`<div class="card sk-state"><strong>Track rankings, traffic and backlinks</strong><p class="hint">Positions for your keywords, organic traffic, authority, backlinks and referring domains, for your site and up to three competitors, checked every week with your own SE Ranking key.</p>
-      <a class="btn btn-primary" href="${BASE}/connections">Connect SE Ranking</a></div>`));
+      <a class="btn btn-primary" href="${BASE}/connections">Connect SE Ranking or DataForSEO</a></div>`));
     return;
   }
   if (!t.domain) {
@@ -92,7 +92,7 @@ export async function trackingTab(body, ctx, redraw) {
       ${L ? `<a class="btn btn-ghost" href="${BASE}/run?id=${esc(L.run)}">Open the full report</a>` : ''}</div></div></section>`);
   const chk = head.querySelector('[data-check]');
   if (chk) chk.onclick = async () => {
-    if (!await confirmBox('Check now?', `It uses Claude and SE Ranking credits: about ${esc(cost(t))}.`, { ok: 'Check now' })) return;
+    if (!await confirmBox('Check now?', `It uses Claude and SEO data credits (SE Ranking or DataForSEO): about ${esc(cost(t))}.`, { ok: 'Check now' })) return;
     chk.disabled = true; try { const r = await api('seoskills/tracking/check', { method: 'POST' }); toast('Checking. You can leave this page.', 'ok'); go(`${BASE}/run?id=${r.run}`); } catch (e) { fail(e); chk.disabled = false; } };
   const ed = head.querySelector('[data-edit]');
   if (ed) ed.onclick = () => setupForm(t, d.site, r => r.run ? go(`${BASE}/run?id=${r.run}`) : redraw(), false);

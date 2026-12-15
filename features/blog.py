@@ -1853,6 +1853,9 @@ def save_item(coll, data, login, autosave=False, base=None, note=''):
         it['slug'] = unique_slug(coll, it.get('slug') or it['title'] or 'untitled', it['id'])
         if old and old.get('slug') and old['slug'] != it['slug'] and old['status'] == 'published':
             it['oldSlugs'] = sorted(set((it.get('oldSlugs') or []) + [old['slug']]) - {it['slug']})
+        if old and old.get('slug') and old['slug'] != it['slug'] and sys.modules.get('features.seo'):   # its Search & AI record goes along
+            st_ = settings()
+            sys.modules['features.seo'].record_moved(*(url_of(coll, x, st_).strip('/') + '/index.html' for x in (old, it)))
         if coll == 'posts' and not it['authors']:
             it['authors'] = [default_author(login)]
         it['updatedAt'], it['updatedBy'] = iso(), login

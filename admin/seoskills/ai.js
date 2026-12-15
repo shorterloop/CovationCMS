@@ -15,7 +15,7 @@ function settingsForm(d, onSaved, first) {
     <div class="field"><label for="ai-b">Brand <span class="hint">(optional)</span></label><input class="input" id="ai-b" name="brand" value="${esc(c.brand || '')}" placeholder="As people write it">
       <p class="hint">Also counts answers that name the brand without a link.</p></div>
     <div class="field"><label for="ai-e">Check</label><select class="input" id="ai-e" name="every">${EVERY.map(([v, l]) => `<option value="${v}"${(c.every || 'weekly') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-      <p class="hint">Competitors come from Tracking${(d.track.competitors || []).length ? `: ${d.track.competitors.map(esc).join(', ')}` : ''}. Each check uses Claude and SE Ranking credits${d.lastRun && d.lastRun.cost != null ? `: the last one cost ${money(d.lastRun.cost)} and ${num(d.lastRun.units)} credits` : ''}.</p></div></form>`);
+      <p class="hint">Competitors come from Tracking${(d.track.competitors || []).length ? `: ${d.track.competitors.map(esc).join(', ')}` : ''}. Each check uses Claude and SEO data credits (SE Ranking or DataForSEO)${d.lastRun && d.lastRun.cost != null ? `: the last one cost ${money(d.lastRun.cost)} and ${num(d.lastRun.units)} credits` : ''}.</p></div></form>`);
   const send = async check => {
     const r = await api('seoskills/ai', { method: 'POST', json: { brand: f.brand.value, every: f.every.value, check } });
     toast(check ? 'Saved. The first check is running.' : 'Saved.', 'ok');
@@ -33,8 +33,8 @@ export async function aiTab(body, ctx, redraw) {
   body.innerHTML = '';
   const c = d.conf || {}, t = d.track || {}, L = d.latest, P = d.previous;
   const intro = 'How often ChatGPT, Perplexity, Gemini, Google AI Overviews and AI Mode mention and cite your site, against your competitors, week by week. Prompts where they cite a competitor and not you become pages to write.';
-  if (!d.connections.seranking) {
-    body.append(h(`<div class="card sk-state"><strong>See how AI answers cite you</strong><p class="hint">${intro}</p><a class="btn btn-primary" href="${BASE}/connections">Connect SE Ranking</a></div>`));
+  if (!d.connections.data) {
+    body.append(h(`<div class="card sk-state"><strong>See how AI answers cite you</strong><p class="hint">${intro}</p><a class="btn btn-primary" href="${BASE}/connections">Connect SE Ranking or DataForSEO</a></div>`));
     return;
   }
   if (!t.domain) {
@@ -60,7 +60,7 @@ export async function aiTab(body, ctx, redraw) {
       ${L ? `<a class="btn btn-ghost" href="${BASE}/run?id=${esc(L.run)}">Open the full report</a>` : ''}</div></div></section>`);
   const chk = head.querySelector('[data-check]');
   if (chk) chk.onclick = async () => {
-    if (!await confirmBox('Check AI search now?', `It uses Claude and SE Ranking credits${d.lastRun && d.lastRun.cost != null ? `: about ${money(d.lastRun.cost)}, like the last check` : ''}.`, { ok: 'Check now' })) return;
+    if (!await confirmBox('Check AI search now?', `It uses Claude and SEO data credits (SE Ranking or DataForSEO)${d.lastRun && d.lastRun.cost != null ? `: about ${money(d.lastRun.cost)}, like the last check` : ''}.`, { ok: 'Check now' })) return;
     chk.disabled = true; try { const r = await api('seoskills/ai/check', { method: 'POST' }); toast('Checking. You can leave this page.', 'ok'); go(`${BASE}/run?id=${r.run}`); } catch (e) { fail(e); chk.disabled = false; } };
   const ed = head.querySelector('[data-edit]');
   if (ed) ed.onclick = () => settingsForm(d, r => r.run ? go(`${BASE}/run?id=${r.run}`) : redraw(), false);

@@ -18,6 +18,9 @@ CTX = None
 _lock = threading.RLock()
 DEFAULTS = {'minifyHtml': True, 'minifyCss': True, 'minifyJs': True, 'images': True, 'preload': True,
             'deferScripts': True, 'fontDisplay': True, 'gzip': False,
+            # browsers keep stylesheets, scripts, fonts and pictures between visits: pages link them with ?v=<content hash>,
+            # and Cloudflare Pages gets the caching rules in _headers
+            'cacheAssets': True,
             # speed.py: critical CSS, Google Fonts hosted with the site, lazy embeds, skeletons, third-party scripts
             # that wait for the visitor, and the page size badge (off: it is for checking)
             'criticalCss': True, 'selfHostFonts': True, 'lazyEmbeds': True, 'skeletons': True, 'delayThirdParty': True,
@@ -875,7 +878,11 @@ def build(folder, env, ctx):
         f.write_text(after, encoding='utf-8')
         rep['js'][0] += len(before.encode())
         rep['js'][1] += len(after.encode())
-    for f in CTX.walk(folder, CTX.PAGE_EXT):
+    step = getattr(ctx, 'pub_step', None)              # the publish dialog's progress
+    pages_ = CTX.walk(folder, CTX.PAGE_EXT)
+    for i, f in enumerate(pages_):
+        if step and i % 10 == 0:
+            step('Making the pages fast: images, fonts, minifying', i, len(pages_))
         rel = CTX.rel_of(f, folder)
         before = CTX.read(f)
         text = before
@@ -900,6 +907,13 @@ def build(folder, env, ctx):
         rep['pages'] += 1
         rep['html'][0] += len(before.encode())
         rep['html'][1] += len(text.encode())
+    if c['cacheAssets']:
+        step and step('Versioning stylesheets, scripts and pictures for browser caching')
+        try:
+            version_assets(folder, rep)
+            write_headers(folder, env)
+        except Exception as e:                            # never let caching break the build
+            rep['skipped'].append(f'Asset versions: {type(e).__name__}: {e}')
     if c['gzip']:
         for f in CTX.walk(folder):
             if f.suffix.lower() in TEXT_GZ and f.stat().st_size > 1024:
@@ -917,6 +931,111 @@ def build(folder, env, ctx):
         all_reps = dict(CTX.store.get('perf/report', {}) or {})
         all_reps[env] = rep
         CTX.store.put('perf/report', all_reps)
+
+
+# ================================================================ browser caching: ?v=<hash> and _headers
+
+ASSET_EXT = {'.css', '.js', '.mjs', '.woff2', '.woff', '.ttf', '.otf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.ico'}
+HASHED_NAME = re.compile(r'[.-][0-9a-f]{8,}\.[a-z0-9]+$')
+ATTR_REF = re.compile(r'''(<(?:link|script|img|source|image|use|input)\b[^>]*?\s(?:href|src|xlink:href)\s*=\s*)(["'])([^"'<>]+)\2''', re.I)
+CSS_URL = re.compile(r'''url\(\s*(["']?)([^)"']+)\1\s*\)''', re.I)
+HEADERS_MARK = '# Written by Covation Labs CMS at publish (Speed > browser caching).'
+CACHE_RULES = (           # (paths, Cache-Control): pages link these with ?v=<hash>, so a publish reaches every browser at once
+    (('/*.css', '/*.js', '/*.mjs'), 'public, max-age=3600, stale-while-revalidate=86400'),
+    (('/*.woff2', '/*.woff', '/*.ttf', '/*.otf'), 'public, max-age=604800, stale-while-revalidate=2592000'),
+    (('/*.png', '/*.jpg', '/*.jpeg', '/*.gif', '/*.webp', '/*.avif', '/*.svg', '/*.ico'), 'public, max-age=86400, stale-while-revalidate=604800'),
+)
+
+
+def _local(ref, base_dir, folder):
+    """The file a same-site address points at, or None."""
+    if not ref or ref.startswith(('data:', '#', 'mailto:', 'javascript:')) or '?' in ref or '#' in ref:
+        return None
+    u = urllib.parse.urlsplit(ref)
+    if u.scheme or u.netloc:
+        return None
+    path = urllib.parse.unquote(u.path)
+    full = (folder / path.lstrip('/')) if path.startswith('/') else (base_dir / path)
+    try:
+        full = full.resolve()
+        full.relative_to(folder.resolve())
+    except (ValueError, OSError):
+        return None
+    return full if full.suffix.lower() in ASSET_EXT and full.is_file() else None
+
+
+def version_assets(folder, rep):
+    """Add ?v=<content hash> to every stylesheet, script, font and picture a page or stylesheet of this site links, so a
+    browser can keep them (see CACHE_RULES) and still gets the new file right after a publish changes it."""
+    import hashlib
+    hashes = {}
+
+    def ver(p):
+        k = str(p)
+        if k not in hashes:
+            hashes[k] = hashlib.sha1(p.read_bytes()).hexdigest()[:10]
+        return hashes[k]
+
+    def add(ref, p):
+        return ref if HASHED_NAME.search(p.name) else f'{ref}?v={ver(p)}'
+    n = 0
+    for f in CTX.walk(folder, {'.css'}):          # stylesheets first: their hash then covers the fonts and pictures they use
+        text = CTX.read(f)
+
+        def css_ref(m):
+            nonlocal n
+            p = _local(m.group(2).strip(), f.parent, folder)
+            if not p or p.suffix.lower() == '.css':
+                return m.group(0)
+            n += 1
+            return f'url({m.group(1)}{add(m.group(2).strip(), p)}{m.group(1)})'
+        new = CSS_URL.sub(css_ref, text)
+        if new != text:
+            f.write_text(new, encoding='utf-8')
+    for f in CTX.walk(folder, CTX.PAGE_EXT):
+        text = CTX.read(f)
+
+        def html_ref(m):
+            nonlocal n
+            p = _local(m.group(3).strip(), f.parent, folder)
+            if not p:
+                return m.group(0)
+            n += 1
+            return f'{m.group(1)}{m.group(2)}{add(m.group(3).strip(), p)}{m.group(2)}'
+        new = ATTR_REF.sub(html_ref, text)
+        new = re.sub(r'(<style\b[^>]*>)(.*?)(</style>)', lambda m: m.group(1) + CSS_URL.sub(
+            lambda u: (lambda p: u.group(0) if not p else f'url({u.group(1)}{add(u.group(2).strip(), p)}{u.group(1)})')(
+                _local(u.group(2).strip(), f.parent, folder)), m.group(2)) + m.group(3), new, flags=re.S | re.I)
+        if new != text:
+            f.write_text(new, encoding='utf-8')
+    rep['versioned'] = n
+
+
+def write_headers(folder, env):
+    """Cloudflare Pages reads _headers: caching for the versioned files, and the Markdown copies served as Markdown
+    and kept out of search results. A _headers of the site's own goes first; rules it already has are not repeated."""
+    try:
+        from . import _urls_core as core
+        host = core.host()
+    except Exception:
+        host = ''
+    if host != 'cloudflare':
+        return
+    f = folder / '_headers'
+    own = CTX.read(f) if f.is_file() else ''
+    if HEADERS_MARK in own:
+        own = own.split(HEADERS_MARK)[0]
+    has_cache = 'cache-control' in own.lower()
+    have = {line.strip() for line in own.splitlines() if line.startswith('/')}
+    lines = [HEADERS_MARK]
+    if not has_cache:
+        for paths, value in CACHE_RULES:
+            for p in paths:
+                if p not in have:
+                    lines += [p, f'  Cache-Control: {value}']
+    if '/*.md' not in have:
+        lines += ['/*.md', '  Content-Type: text/markdown; charset=utf-8', '  X-Robots-Tag: noindex']
+    f.write_text((own.rstrip('\n') + '\n\n' if own.strip() else '') + '\n'.join(lines) + '\n', encoding='utf-8')
 
 
 # ================================================================ admin API

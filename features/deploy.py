@@ -380,9 +380,34 @@ def _work(job, env_id):
             continue
         runs += 1
         last = deploy_once(job, pid, e, trigger, by)
+    went_live(env_id, job, last)
     if last and last['state'] == 'failed':
         raise RuntimeError(last['error'])         # the job shows failed
     return {'env': env_id, 'runs': runs, 'url': (last or {}).get('url', '')}
+
+
+def went_live(env_id, job, last):
+    """After the deploy of the publishes that started this job: tell search engines (features after_live), or, when it
+    failed, note on their checklist that nothing new is live."""
+    try:
+        entries = [x for x in CTX.publish_log()[:30] if x.get('env') == env_id and (x.get('hosting') or {}).get('job') == job.id
+                   and not x.get('announced')]
+    except Exception:
+        return
+    for x in reversed(entries):
+        x['hosting'] = {**x['hosting'], 'state': 'done' if last and last.get('state') == 'done' else 'failed'}
+        if last and last.get('state') == 'done':
+            job.step('Telling search engines')
+            CTX.features.after_live(env_id, x, CTX)
+        else:
+            x['announced'] = True
+            if env_id == CTX.PROD:
+                for k in ('indexnow', 'bing', 'google'):
+                    x.setdefault('search', {})[k] = {'state': 'skipped', 'note': 'The deploy failed, so nothing new is live'}
+            try:
+                CTX.save_entry(x)
+            except Exception:
+                pass
 
 
 SECRETISH = re.compile(r'token|secret|password|passwd|credential|auth|(^|_)key$|Key$', re.I)

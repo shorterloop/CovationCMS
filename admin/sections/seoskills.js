@@ -9,13 +9,13 @@
 //   /admin/seoskills/run?id=<id>   One run: live progress; then the report, findings (fix automatically or by hand), drafts and tasks
 //                                  (admin/seoskills/actions.js), files, exports, repeat weekly or monthly, what changed since the last run
 //                                  ?fix=all starts the automatic fix of every open problem; ?act=1 turns the report into fixes
-//   /admin/seoskills/connections   SE Ranking key, Claude, Google, Planable, and the limits of a run
+//   /admin/seoskills/connections   SE Ranking key or DataForSEO login, Claude, Google, Bing, Planable, and the limits of a run
 import { api, esc, h, go, where, toast, fail, ago, when, modal, confirmBox, copyText, size } from '../common.js';
 
 const BASE = '/admin/seoskills';
 const TABS = [['', 'Skills'], ['tracking', 'Tracking'], ['rankings', 'Rankings'], ['keywords', 'Keywords'], ['ai', 'AI search'], ['reports', 'Reports'], ['runs', 'Runs'], ['connections', 'Connections']];
 const REPEAT = [['off', 'Does not repeat'], ['weekly', 'Every week'], ['monthly', 'Every month']];
-const NEED = { seranking: 'SE Ranking', google: 'Google', planable: 'Drafts posts' };
+const NEED = { seranking: 'SEO data', google: 'Google', planable: 'Drafts posts' };
 const SEV = { critical: 'badge-danger', high: 'badge-danger', medium: 'badge-warn', low: '' };
 const STATUS = { running: ['Running', 'badge-brand'], done: ['Done', 'badge-ok'], failed: ['Failed', 'badge-danger'], cancelled: ['Stopped', ''] };
 const FSTATUS = { open: ['Open', 'badge-warn'], planned: ['Fix ready', 'badge-brand'], fixed: ['Fixed', 'badge-ok'], ignored: ['Ignored', ''] };
@@ -57,7 +57,7 @@ function readiness(data) {
   if (!c.claude) out.push(`<div class="notice notice-warn">Add your Claude API key in <a href="/admin/settings/advanced">Settings › Advanced</a>. The skills install in your Claude workspace as soon as the key is saved.</div>`);
   else if (data.skillsState.running) out.push('<div class="notice">Installing the skills in your Claude workspace…</div>');
   else if (data.skillsState.error) out.push(`<div class="notice notice-warn">Some skills did not install: ${esc(data.skillsState.error)} <a href="/admin/settings/advanced">Open Claude skills</a></div>`);
-  if (!c.seranking) out.push(`<div class="notice">Most skills use SE Ranking data (keywords, backlinks, competitors, AI search). <a href="${BASE}/connections">Connect SE Ranking</a> with your API key. Skills marked “Works now” run without it.</div>`);
+  if (!c.data) out.push(`<div class="notice">Most skills use SEO data (keywords, backlinks, competitors, AI search). <a href="${BASE}/connections">Connect SE Ranking or DataForSEO</a>. Skills marked “Works now” run without either.</div>`);
   return out.join('');
 }
 
@@ -92,7 +92,7 @@ function skillsTab(body, data) {
 
 function skillCard(s, data) {
   const c = data.connections;
-  const blocked = (s.needs || []).includes('seranking') && !c.seranking;
+  const blocked = (s.needs || []).includes('seranking') && !c.data;
   const tags = [];
   if (!(s.needs || []).includes('seranking')) tags.push('<span class="badge badge-ok">Works now</span>');
   for (const n of s.needs || []) tags.push(`<span class="badge">${esc(NEED[n] || n)}</span>`);
@@ -100,7 +100,7 @@ function skillCard(s, data) {
   if (s.status === 'error') tags.push('<span class="badge badge-danger">Not installed</span>');
   const card = h(`<article class="card sk-card"><div class="card__body"><h3>${esc(s.title)}</h3><p class="sk-card__sum">${esc(s.summary)}</p>
     <div class="sk-tags">${tags.join('')}</div></div><div class="card__foot sk-card__foot"><code class="sk-id">${esc(s.id)}</code>
-    <button class="btn btn-sm${blocked ? '' : ' btn-primary'}" type="button"${data.can.run ? '' : ' disabled'}>${blocked ? 'Connect SE Ranking' : 'Run'}</button></div></article>`);
+    <button class="btn btn-sm${blocked ? '' : ' btn-primary'}" type="button"${data.can.run ? '' : ' disabled'}>${blocked ? 'Connect SEO data' : 'Run'}</button></div></article>`);
   card.querySelector('button').onclick = () => blocked ? go(BASE + '/connections') : runForm(s, data);
   return card;
 }
@@ -129,7 +129,7 @@ export function runForm(s, data, prev = {}) {
     ${warn.map(x => `<div class="notice">${esc(x)}</div>`).join('')}
     ${Object.keys(s.fields).map(n => fieldHtml(n, s, data, prev)).join('')}
     ${s.writes && c.seranking ? `<label class="check"><input type="checkbox" name="allowWrites"> <span>Let it create projects, audits or tracked keywords in SE Ranking when the skill needs them</span></label>` : ''}
-    <p class="hint">Runs in the background for up to ${esc(data.settings.maxMinutes)} minutes and uses Claude${(s.needs || []).includes('seranking') ? ` and SE Ranking credits (at most ${esc(data.settings.maxCalls)} data calls)` : ''}. You can leave this page.</p></form>`);
+    <p class="hint">Runs in the background for up to ${esc(data.settings.maxMinutes)} minutes and uses Claude${(s.needs || []).includes('seranking') ? ` and ${c.seranking ? 'SE Ranking credits' : 'DataForSEO balance'} (at most ${esc(data.settings.maxCalls)} data calls)` : ''}. You can leave this page.</p></form>`);
   const send = async () => {
     const fd = new FormData(body);
     const inputs = {};
@@ -154,7 +154,7 @@ function runsTab(body, data, redraw) {
   for (const r of data.runs) {
     const tr = h(`<tr><td><a href="${BASE}/run?id=${esc(r.id)}">${esc(r.title)}</a></td><td class="sk-target">${esc(r.target || '')}</td>
       <td>${badge(STATUS[r.status] || [r.status, ''])}${repeats(r, data) ? ` <span class="badge" title="Repeats ${esc(repeats(r, data))}">${esc(repeats(r, data))}</span>` : ''}</td><td>${r.findings ? `${plural(r.open, 'open problem')}${r.fixable ? `<span class="hint"> · ${r.fixable} Claude can fix</span>` : ''}` : '<span class="hint">None</span>'}</td>
-      <td class="sk-num">${esc(money(r.cost))}${r.units ? `<span class="hint"> · ${esc(r.units)} credits</span>` : ''}</td><td title="${esc(when(r.time))}">${esc(ago(r.time))}</td>
+      <td class="sk-num">${esc(money(r.cost))}${r.units ? `<span class="hint"> · ${esc(r.units)} credits</span>` : ''}${r.dfsCost ? `<span class="hint"> · DataForSEO ${esc(money(r.dfsCost))}</span>` : ''}</td><td title="${esc(when(r.time))}">${esc(ago(r.time))}</td>
       <td class="sk-row-actions">${rowActions(r, data)}${r.status === 'running' ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-del>Delete</button>'}</td></tr>`);
     const del = tr.querySelector('[data-del]');
     if (del) del.onclick = async () => {
@@ -240,7 +240,7 @@ function finished(box, run, data, ctx, reload) {
   const can = data ? data.can : { run: true, fix: false };
   const fixable = run.findings.filter(f => f.page && f.status === 'open');
   const facts = [run.finished ? `Finished ${esc(ago(run.finished))}` : '', run.cost != null ? `Claude ${esc(money(run.cost))}` : '',
-    run.units ? `${esc(run.units)} SE Ranking credits` : '', run.seCalls ? plural(run.seCalls, 'data call') : '', run.by ? `by ${esc(run.by)}` : ''].filter(Boolean);
+    run.units ? `${esc(run.units)} SE Ranking credits` : '', run.dfsCost ? `DataForSEO ${esc(money(run.dfsCost))}` : '', run.seCalls ? plural(run.seCalls, 'data call') : '', run.by ? `by ${esc(run.by)}` : ''].filter(Boolean);
   const head = h(`<section class="card sk-head"><div class="card__head"><div><h2>${esc(run.title)}</h2>
     <p class="hint">${esc(run.target || '')}${facts.length ? ' · ' + facts.join(' · ') : ''}</p></div>${badge(STATUS[run.status] || [run.status, ''])}</div>
     <div class="card__body">${run.error ? `<div class="notice notice-warn">${esc(run.error)}</div>` : ''}${run.summary ? `<p class="sk-summary">${esc(run.summary)}</p>` : ''}
@@ -461,16 +461,44 @@ function connectionsTab(body, data, redraw) {
     seBody.append(f);
   } else seBody.append(h('<p class="hint">An owner or admin can connect SE Ranking.</p>'));
 
+  const dfs = h(`<section class="card"><div class="card__head"><div><h2>DataForSEO</h2><p class="hint">Pay-as-you-go alternative to SE Ranking: the same keyword, ranking, competitor, backlink, SERP and AI search data, billed per call from a balance you top up (no monthly plan; backlinks need DataForSEO's backlinks subscription). The skills use it when SE Ranking is not connected. Kept encrypted on the server; never shown again or sent to Claude.</p></div>
+    ${c.dfsUnreadable ? '<span class="badge badge-warn">Enter again</span>' : c.dataforseo ? '<span class="badge badge-ok">Connected</span>' : '<span class="badge">Not connected</span>'}</div><div class="card__body" data-dfs></div></section>`);
+  const dfsBody = dfs.querySelector('[data-dfs]');
+  if (c.dataforseo && !c.dfsUnreadable) {
+    dfsBody.append(h(`<div><p>API password ending in <code>${esc(c.dfsLast4 || '····')}</code>${c.dfsBalance != null ? ` · <strong>${esc(money(c.dfsBalance))}</strong> balance` : ''}${c.dfsBalanceAt ? ` <span class="hint">(checked ${esc(ago(c.dfsBalanceAt))})</span>` : ''}</p>
+      ${manage ? '<div class="sk-actions"><button class="btn btn-sm" type="button" data-test>Check the login</button><button class="btn btn-ghost btn-sm" type="button" data-off>Disconnect</button></div>' : ''}</div>`));
+    const t = dfsBody.querySelector('[data-test]');
+    if (t) t.onclick = async () => { t.disabled = true; try { const r = await api('seoskills/dataforseo/test', { method: 'POST' }); toast(`Working. ${r.balance != null ? money(r.balance) : '?'} balance.`, 'ok'); redraw(); } catch (e) { fail(e); t.disabled = false; } };
+    const off = dfsBody.querySelector('[data-off]');
+    if (off) off.onclick = async () => {
+      if (!await confirmBox('Disconnect DataForSEO?', c.seranking ? 'The skills keep using SE Ranking. Past runs stay.' : 'Skills that need SEO data stop working until you connect SE Ranking or DataForSEO again. Past runs stay.', { ok: 'Disconnect', danger: true })) return;
+      try { await api('seoskills/dataforseo/disconnect', { method: 'POST' }); redraw(); } catch (e) { fail(e); }
+    };
+  } else if (manage) {
+    const f = h(`<form class="sk-connect">${c.dfsUnreadable ? '<div class="notice notice-warn">The saved login was encrypted with an old key and cannot be opened. Paste it again.</div>' : ''}<div class="fields-2"><div class="field"><label for="sk-dfs-login">API login</label><input class="input" id="sk-dfs-login" name="login" autocomplete="off" spellcheck="false" placeholder="you@example.com"></div>
+      <div class="field"><label for="sk-dfs-pw">API password</label><input class="input" id="sk-dfs-pw" name="password" type="password" autocomplete="off" spellcheck="false" placeholder="${c.dfsUnreadable ? 'Saved with an old encryption key: paste it again' : 'Paste the API password'}"></div></div>
+      <p class="hint">In DataForSEO, open API access (app.dataforseo.com › API access) and copy the API login and API password. The API password is not your account password. <a href="https://dataforseo.com/pricing" target="_blank" rel="noopener">DataForSEO prices</a></p>
+      <button class="btn btn-primary" type="submit">Connect</button></form>`);
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const b = f.querySelector('button'); b.disabled = true; b.textContent = 'Checking…';
+      try { const r = await api('seoskills/dataforseo/connect', { method: 'POST', json: { login: f.login.value.trim(), password: f.password.value.trim() } }); toast(`Connected. ${r.balance != null ? money(r.balance) : '?'} balance.`, 'ok'); redraw(); }
+      catch (err) { fail(err); b.disabled = false; b.textContent = 'Connect'; }
+    };
+    dfsBody.append(f);
+  } else dfsBody.append(h('<p class="hint">An owner or admin can connect DataForSEO.</p>'));
+
   const others = h(`<section class="card"><div class="card__head"><h2>Other connections</h2></div><div class="card__body">
     ${row('Claude', c.claude, `Runs every skill. The skills install in your Claude workspace when the key is saved. <a href="/admin/settings/advanced">Settings › Advanced</a>`)}
     ${row('Google Search Console', c.google.searchConsole, 'Clicks, impressions and positions for the audits. <a href="/admin/health/connections">Connect in Website health</a>')}
     ${row('PageSpeed', c.google.pagespeed, 'Core Web Vitals for the technical audits. <a href="/admin/health/connections">Connect in Website health</a>')}
+    ${row('Bing Webmaster Tools', c.bing, 'Bing queries, pages, crawl and inbound links for the skills, from the same Bing key that submits your pages. <a href="/admin/health/connections">Connect in Website health</a>')}
     ${row('Planable', false, 'Social skills write every post as a draft in posts.csv for you to copy into your scheduler. Nothing is posted.')}</div></section>`);
 
   const s = data.settings;
   const limits = h(`<section class="card"><div class="card__head"><div><h2>Limits of one run</h2><p class="hint">Keeps a run from spending more than you expect.</p></div></div>
     <form class="card__body sk-limits"><div class="fields-2">
-    <div class="field"><label for="sk-calls">SE Ranking data calls</label><input class="input" id="sk-calls" name="maxCalls" type="number" min="5" max="300" value="${esc(s.maxCalls)}"></div>
+    <div class="field"><label for="sk-calls">Data calls (SE Ranking, DataForSEO)</label><input class="input" id="sk-calls" name="maxCalls" type="number" min="5" max="300" value="${esc(s.maxCalls)}"></div>
     <div class="field"><label for="sk-fetch">Pages fetched</label><input class="input" id="sk-fetch" name="maxFetches" type="number" min="0" max="200" value="${esc(s.maxFetches)}"></div>
     <div class="field"><label for="sk-min">Minutes</label><input class="input" id="sk-min" name="maxMinutes" type="number" min="5" max="60" value="${esc(s.maxMinutes)}"></div>
     <div class="field"><label for="sk-country">Default market</label><input class="input" id="sk-country" name="country" maxlength="2" value="${esc(s.country)}"><p class="hint">Two letters, such as us, gb or in.</p></div></div>
@@ -482,7 +510,7 @@ function connectionsTab(body, data, redraw) {
     const fd = Object.fromEntries(new FormData(lf));
     try { await api('seoskills/settings', { method: 'POST', json: fd }); toast('Saved.', 'ok'); } catch (err) { fail(err); }
   };
-  body.append(h(`<div>${readiness({ ...data, connections: { ...c, seranking: true } })}</div>`), se, others, limits);
+  body.append(h(`<div>${readiness({ ...data, connections: { ...c, data: true } })}</div>`), se, dfs, others, limits);
 }
 
 export default [{

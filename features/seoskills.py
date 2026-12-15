@@ -5,6 +5,10 @@ tool the skills need), plus the CMS's own tools for the run:
 
   SE Ranking     its MCP tools (features/_seranking.py), with the owner's API key, condensed answers (rtk). Read tools
                  always; tools that create things in SE Ranking only when the run allows it; deleting never.
+  dataforseo     DataForSEO's live endpoints (features/_dataforseo.py), the pay-as-you-go alternative: the skills' SE Ranking
+                 tool names are mapped to its endpoints in the run's instructions. Either one, or both, can be connected.
+  bing_webmaster Bing Webmaster Tools reports (queries, pages, links, crawl) through the Bing connection Website health
+                 already has (features/_webmaster_engines.py): no second Bing key.
   fetch_page     any public address, or a page of this site, as SEO facts or raw HTML (features/_seo_page.py): what the
                  skills call WebFetch or Firecrawl elsewhere.
   site_pages     the pages of this site, from the published files.
@@ -45,6 +49,7 @@ from . import _markdown as MD
 from . import _seo_catalog as CAT
 from . import _seo_page as PG
 from . import _seranking as SR
+from . import _dataforseo as DFS
 from . import _seo_act as ACT
 from . import _seo_track as T
 from . import _seo_ranks as RK
@@ -55,8 +60,8 @@ from . import _seo_client as CR
 KITS = {RK.SKILL: RK, KX.SKILL: KX, AV.SKILL: AV}      # runs that report structured data: TOOL, prompt, parse, noted, done
 
 CTX = None
-PERMS = {'seoskills.run': 'Run SEO skills (uses Claude and SE Ranking credits)',
-         'seoskills.manage': 'Connect SE Ranking and change the SEO skills settings'}
+PERMS = {'seoskills.run': 'Run SEO skills (uses Claude and SE Ranking or DataForSEO credits)',
+         'seoskills.manage': 'Connect SE Ranking or DataForSEO and change the SEO skills settings'}
 ROLE_PERMS = {'editor': {'seoskills.run'}, 'designer': {'seoskills.run'}}
 
 RUNS, RUN, FILE, SETTINGS = 'seoskills/runs', 'seoskills/run/', 'seoskills/file/', 'seoskills/settings'
@@ -186,9 +191,13 @@ def site_pages():
 def connections():
     from . import _ai_skills
     s = conf()
+    keys = store.secret_status()
     out = {'claude': bool(_ai_skills._key()), 'seranking': SR.connected(), 'google': {'searchConsole': False, 'pagespeed': False},
            'planable': False, 'units': s.get('units'), 'unitsAt': s.get('unitsAt'), 'checked': s.get('checked') or '',
-           'last4': (store.secret_status().get(SR.SECRET) or {}).get('last4') or ''}
+           'last4': (keys.get(SR.SECRET) or {}).get('last4') or '',
+           'dataforseo': DFS.connected(), 'dfsUnreadable': DFS.unreadable(), 'dfsLast4': (keys.get(DFS.PASSWORD) or {}).get('last4') or '',
+           'dfsBalance': s.get('dfsBalance'), 'dfsBalanceAt': s.get('dfsBalanceAt'), 'bing': bing_connected()}
+    out['data'] = out['seranking'] or out['dataforseo']
     try:
         from . import webmaster
         from . import _webmaster_google as G
@@ -196,6 +205,19 @@ def connections():
     except Exception:
         pass
     return out
+
+
+def bing_connected():
+    """The Bing Webmaster key Website health › Connections keeps, working."""
+    try:
+        from . import _webmaster_engines as E
+        return bool(E.bing_status().get('connected'))
+    except Exception:
+        return False
+
+
+def data_connected():
+    return SR.connected() or DFS.connected()
 
 
 def catalogue():
@@ -224,7 +246,7 @@ def overview(login):
 # ---------------------------------------------------------------- one run
 
 def _index(run):
-    row = {k: run.get(k) for k in ('id', 'skill', 'title', 'status', 'time', 'finished', 'by', 'target', 'error', 'cost', 'seCalls', 'units')}
+    row = {k: run.get(k) for k in ('id', 'skill', 'title', 'status', 'time', 'finished', 'by', 'target', 'error', 'cost', 'seCalls', 'units', 'dfsCost')}
     row['files'] = len(run.get('files') or [])
     row['findings'] = len(run.get('findings') or [])
     row['open'] = sum(1 for f in run.get('findings') or [] if f.get('status') == 'open')
@@ -298,8 +320,10 @@ def start(login, b):
     from . import ai
     if not ai.configured():
         raise ValueError('Add your Claude key in Settings › Advanced first.')
-    if 'seranking' in m['needs'] and not SR.connected():
-        raise ValueError('This skill needs SE Ranking data. Connect SE Ranking in SEO skills › Connections first.')
+    if 'seranking' in m['needs'] and not data_connected():
+        raise ValueError('This skill needs SEO data. Connect SE Ranking or DataForSEO in SEO skills › Connections first.')
+    if any(str(t).startswith('PROJECT_') for t in m.get('tools') or []) and not SR.connected():
+        raise ValueError('This uses SE Ranking\'s rank tracker (an SE Ranking project). Connect SE Ranking in SEO skills › Connections first.')
     names = list(m['attach']) if m.get('attach') else [skill] + [n for n in m.get('with') or [] if n in AS.SKILL_NAMES]
     ok, why = AS.ready('skill', names[:AS.MAX_SKILLS])
     if not ok:
@@ -313,7 +337,7 @@ def start(login, b):
     target = inputs.get('url') or inputs.get('domain') or inputs.get('keywords', '').split('\n')[0] or inputs.get('brand') or ''
     run = {'id': rid, 'skill': skill, 'title': m['title'], 'status': 'running', 'time': _now(), 'by': login, 'inputs': inputs,
            'target': target[:200], 'allowWrites': allow_writes, 'files': [], 'findings': [], 'log': [], 'stage': 'Starting',
-           'seCalls': 0, 'fetches': 0, 'skills': names[:AS.MAX_SKILLS], 'schedule': str(b.get('schedule') or '')[:12]}
+           'seCalls': 0, 'dfsCost': 0.0, 'fetches': 0, 'skills': names[:AS.MAX_SKILLS], 'schedule': str(b.get('schedule') or '')[:12]}
     with _lock:                # the check and the record together, so the schedule loop and a click cannot both pass it
         running = [r for r in _get(RUNS, []) or [] if r.get('status') == 'running']
         if len(running) >= RUNNING_MAX:
@@ -327,6 +351,43 @@ def start(login, b):
     return run
 
 
+BING_REPORTS = {          # report -> (Bing Webmaster API method, what it needs)
+    'queries': ('GetQueryStats', ('site',)),
+    'pages': ('GetPageStats', ('site',)),
+    'traffic': ('GetRankAndTrafficStats', ('site',)),
+    'crawl': ('GetCrawlStats', ('site',)),
+    'crawl_issues': ('GetCrawlIssues', ('site',)),
+    'inbound_links': ('GetLinkCounts', ('site',)),
+    'url_info': ('GetUrlInfo', ('site', 'url')),
+    'keyword': ('GetKeywordStats', ('q',)),
+    'related_keywords': ('GetRelatedKeywords', ('q',)),
+}
+BING_TOOL = {'name': 'bing_webmaster',
+             'description': ('Bing Webmaster Tools data for this site, through the Bing connection the owner already has (free): '
+                             'queries (clicks, impressions, average position by search query), pages (the same by page), traffic (by day), '
+                             'crawl (pages crawled, in index, errors by day), crawl_issues, inbound_links (pages of this site with how many '
+                             'links point at them), url_info (one address: indexed, crawled, links), keyword (Bing search volume of one '
+                             'keyword), related_keywords. Bing feeds Microsoft Copilot answers: use it where the skill says Bing, Copilot, '
+                             'backlinks of this site or search performance outside Google.'),
+             'input_schema': {'type': 'object', 'properties': {
+                 'report': {'type': 'string', 'enum': ['queries', 'pages', 'traffic', 'crawl', 'crawl_issues', 'inbound_links', 'url_info', 'keyword', 'related_keywords']},
+                 'url': {'type': 'string', 'description': 'For url_info: an address or path of this site'},
+                 'keyword': {'type': 'string', 'description': 'For keyword and related_keywords'},
+                 'language': {'type': 'string', 'description': 'For keyword reports, e.g. en-US'}}, 'required': ['report']}}
+
+
+def _bing_dates(v):
+    """Bing's /Date(…)/ values as YYYY-MM-DD, and its __type keys gone."""
+    from . import _webmaster_engines as E
+    if isinstance(v, dict):
+        return {k: _bing_dates(x) for k, x in v.items() if k != '__type'}
+    if isinstance(v, list):
+        return [_bing_dates(x) for x in v]
+    if isinstance(v, str) and v.startswith('/Date('):
+        return E.bing_date(v)
+    return v
+
+
 class Runner:
     """The CMS's tools for one run, and what the run keeps."""
 
@@ -335,6 +396,9 @@ class Runner:
         c = conf()
         self.max_calls, self.max_fetches = int(c['maxCalls']), int(c['maxFetches'])
         self.se = None
+        self.dfs = False                         # the dataforseo tool is offered
+        self.bing = False                        # the bing_webmaster tool is offered
+        self.country = str((run.get('inputs') or {}).get('country') or c.get('country') or 'us').lower()[:2]
         self.tools = {}                          # SE Ranking tool name -> its definition (allowed ones only)
         self.results = {}                        # result id -> parsed answer (rtk_more)
         self.files = {}                          # path -> text
@@ -420,9 +484,15 @@ class Runner:
                 self.tools[t['name']] = t
                 out.append({'name': t['name'], 'description': (str(t.get('description') or '')[:1000] + (' [creates or changes data in SE Ranking]' if k == 'write' else '')),
                             'input_schema': schema})
-            out.append({'name': 'rtk_more', 'description': 'Read more rows of a long SE Ranking answer that was condensed ([rtk] notes say which result, path and offset).',
-                        'input_schema': {'type': 'object', 'properties': {'result': {'type': 'string'}, 'path': {'type': 'string'},
-                                                                           'offset': {'type': 'integer'}, 'limit': {'type': 'integer'}}, 'required': ['result', 'path']}})
+        if DFS.connected():
+            self.dfs = True
+            out.append(DFS.TOOL)
+        if bing_connected():
+            self.bing = True
+            out.append(BING_TOOL)
+        out.append({'name': 'rtk_more', 'description': 'Read more rows of a long answer that was condensed ([rtk] notes say which result, path and offset).',
+                    'input_schema': {'type': 'object', 'properties': {'result': {'type': 'string'}, 'path': {'type': 'string'},
+                                                                       'offset': {'type': 'integer'}, 'limit': {'type': 'integer'}}, 'required': ['result', 'path']}})
         return out
 
     def call(self, name, args):
@@ -462,7 +532,76 @@ class Runner:
             return self.gsc(args)
         if name in self.tools:
             return self.se_call(name, args)
+        if name == DFS.TOOL_NAME and self.dfs:
+            return self.dfs_call(args if isinstance(args, dict) else {})
+        if name == BING_TOOL['name'] and self.bing:
+            return self.bing_call(args if isinstance(args, dict) else {})
         return f'There is no tool called {name} in this run.', True
+
+    def _keep(self, text, rid):
+        small, obj = SR.condense(text, rid)
+        if obj is not None:
+            with self.lock:
+                self.results[rid] = obj
+        return small
+
+    def dfs_call(self, args):
+        ep, why = DFS.check_endpoint(args.get('endpoint'))
+        if why:
+            return why, True
+        free = ep == 'appendix/user_data'
+        with self.lock:
+            if not free:
+                if self.run['seCalls'] >= self.max_calls:
+                    return (f'Data call limit for one run reached ({self.max_calls}). Finish with the data you have and say what is missing.', True)
+                self.run['seCalls'] += 1
+            n = self.run['seCalls']
+        self.note(f'DataForSEO: {ep}')
+        try:
+            text, cost, err = DFS.call(ep, args.get('params') or {}, self.country)
+        except DFS.DFSError as e:
+            return f'DataForSEO error: {e}', True
+        with self.lock:
+            self.run['dfsCost'] = round(float(self.run.get('dfsCost') or 0) + float(cost or 0), 4)
+        if err:
+            return text, True
+        return self._keep(text, f'd{n}' + ('b' if free else '')), False
+
+    def bing_call(self, args):
+        from . import _webmaster_engines as E
+        what = str(args.get('report') or '')
+        spec = BING_REPORTS.get(what)
+        if not spec:
+            return 'report must be one of: ' + ', '.join(BING_REPORTS), True
+        method, needs = spec
+        params = {}
+        if 'site' in needs:
+            site = E.bing_site_url()
+            if not site:
+                return 'Bing has no site address for this site yet (Settings › site address).', True
+            params['siteUrl'] = site
+        if 'url' in needs:
+            u = str(args.get('url') or '')
+            if not u:
+                return 'url is needed for url_info.', True
+            if not re.match(r'^https?://', u):
+                u = 'https://' + (site_domain() or '') + '/' + u.lstrip('/')
+            params['url'] = u
+        if 'q' in needs:
+            q = str(args.get('keyword') or '').strip()
+            if not q:
+                return 'keyword is needed for this report.', True
+            params.update(q=q, country=self.country, language=str(args.get('language') or 'en-US'))
+        if what == 'inbound_links':
+            params['page'] = 0
+        self.note(f'Bing Webmaster: {what}')
+        try:
+            data = E.bing_call(method, params=params)
+        except Exception as e:
+            return f'Bing Webmaster: {str(e)[:200]}', True
+        with self.lock:
+            n = len(self.results)
+        return self._keep(json.dumps(_bing_dates(data), ensure_ascii=False), f'b{n}'), False
 
     def se_call(self, name, args):
         with self.lock:
@@ -568,6 +707,7 @@ RUN_SYSTEM = """You run an SEO skill for the owner of a website, inside Covation
 Runtime:
 - Nobody is watching: the owner filled in a form and will read the result later. Never ask questions or wait for a "yes". Where the skill would ask, choose the sensible default the skill gives and list it under Assumptions in the deliverable.
 - SE Ranking data: {se_line}
+- Bing Webmaster Tools: {bing_line}
 - WebFetch, Firecrawl scrape and raw HTML: use fetch_page (any public address, or a page of this site). It returns head tags, JSON-LD, images with every attribute and links, so steps that need Firecrawl can run. Firecrawl map or crawl of this site: site_pages, then fetch_page. For other sites: fetch their sitemap.xml with fetch_page raw=true.
 - Google APIs (google-api.json, GSC, PSI, CrUX): {google_line}
 - Planable: not connected. Write every post as a draft in posts.csv (columns: platform, date, text, link, image idea) with save_file, and say the posts are drafts to copy. Never say anything was scheduled or published.
@@ -585,12 +725,20 @@ def _system(runner):
                       if runner.run.get('allowWrites') else
                       'Tools that create or change things in SE Ranking (projects, audits, keywords, position checks) are not available in this run: where the skill needs one, skip that step and say in the deliverable what the owner can run in SE Ranking. ')
                    + 'Deleting is never available. Every Data API call uses the owner\'s API credits: call only what the skill needs, with filters and small limits.')
+        if runner.dfs:
+            se_line += (' DataForSEO is connected too (the dataforseo tool, paid per call): use it only for data the SE Ranking tools do not give. Its endpoints:\n'
+                        + DFS.MAP.split('\n', 1)[1])
+    elif runner.dfs:
+        se_line = ('SE Ranking is not connected; DataForSEO is, through the dataforseo tool (the owner pays per call: call only what the skill needs, '
+                   'with small limits). There are no DATA_* or PROJECT_* tools. ' + DFS.MAP)
     else:
-        se_line = 'SE Ranking is not connected: there are no DATA_* or PROJECT_* tools. Work from fetched pages, and say in the deliverable which numbers need SE Ranking.'
+        se_line = 'SE Ranking and DataForSEO are not connected: there are no DATA_* or PROJECT_* tools. Work from fetched pages, and say in the deliverable which numbers need SE Ranking or DataForSEO.'
+    bing_line = ('available through bing_webmaster (search queries, pages, crawl, inbound links, keyword volume on Bing). The skill\'s Bing or '
+                 'IndexNow submission steps are done by the CMS itself on publish: do not ask for them.') if runner.bing else 'not connected: skip those steps.'
     names = {d['name'] for d in runner.defs_cache}
     google = [x for x, n in (('Search Console through google_search_console', 'google_search_console'), ('PageSpeed and CrUX through pagespeed', 'pagespeed')) if n in names]
     google_line = ('available: ' + ' and '.join(google) + '. Other Google APIs are not available: skip those steps.') if google else 'not connected: skip those steps and say so.'
-    return RUN_SYSTEM.format(site=site_domain() or 'this site', se_line=se_line, google_line=google_line, today=datetime.date.today().isoformat())
+    return RUN_SYSTEM.format(site=site_domain() or 'this site', se_line=se_line, bing_line=bing_line, google_line=google_line, today=datetime.date.today().isoformat())
 
 
 def _prompt(run):
@@ -649,6 +797,14 @@ def _run(rid, job, ev):
             s.update(units=after, unitsAt=_now())
             _put(SETTINGS, s)
         except SR.SEError:
+            pass
+    if r.dfs and run.get('dfsCost'):
+        try:
+            b = DFS.balance()
+            s = _get(SETTINGS, {}) or {}
+            s.update(dfsBalance=b['balance'], dfsBalanceAt=_now())
+            _put(SETTINGS, s)
+        except DFS.DFSError:
             pass
     run['finished'] = _now()
     run['usage'] = meta.get('usage') or {}
@@ -1044,6 +1200,42 @@ def post_test(h, login):
     h.json({'ok': True, 'units': sub['units'], 'status': sub['status'], 'expires': sub['expires']})
 
 
+def post_dfs_connect(h, login):
+    b = h.body_json()
+    user, pw = str(b.get('login') or '').strip(), str(b.get('password') or '').strip()
+    if not user or not re.fullmatch(r'[^\s:]{3,120}', user):
+        return h.fail('Paste the API login from DataForSEO (app.dataforseo.com › API access).')
+    if not re.fullmatch(r'\S{8,120}', pw):
+        return h.fail('Paste the API password from DataForSEO (app.dataforseo.com › API access). It is not your account password.')
+    try:
+        bal = DFS.balance(user, pw)
+    except DFS.DFSError as e:
+        return h.fail(str(e), 400)
+    store.set_secret(DFS.LOGIN, user)
+    store.set_secret(DFS.PASSWORD, pw)
+    s = _get(SETTINGS, {}) or {}
+    s.update(dfsBalance=bal['balance'], dfsBalanceAt=_now())
+    store.put(SETTINGS, s, note='Connected DataForSEO')
+    h.json({'ok': True, 'balance': bal['balance'], 'connections': connections()})
+
+
+def post_dfs_disconnect(h, login):
+    store.set_secret(DFS.LOGIN, None)
+    store.set_secret(DFS.PASSWORD, None)
+    h.json({'ok': True, 'connections': connections()})
+
+
+def post_dfs_test(h, login):
+    try:
+        bal = DFS.balance()
+    except DFS.DFSError as e:
+        return h.fail(str(e), 400)
+    s = _get(SETTINGS, {}) or {}
+    s.update(dfsBalance=bal['balance'], dfsBalanceAt=_now())
+    _put(SETTINGS, s)
+    h.json({'ok': True, 'balance': bal['balance']})
+
+
 def post_settings(h, login):
     b = h.body_json()
     s = _get(SETTINGS, {}) or {}
@@ -1395,6 +1587,9 @@ ROUTES = {
     ('POST', 'seoskills/connect'): ('seoskills.manage', post_connect),
     ('POST', 'seoskills/disconnect'): ('seoskills.manage', post_disconnect),
     ('POST', 'seoskills/test'): ('seoskills.manage', post_test),
+    ('POST', 'seoskills/dataforseo/connect'): ('seoskills.manage', post_dfs_connect),
+    ('POST', 'seoskills/dataforseo/disconnect'): ('seoskills.manage', post_dfs_disconnect),
+    ('POST', 'seoskills/dataforseo/test'): ('seoskills.manage', post_dfs_test),
     ('POST', 'seoskills/settings'): ('seoskills.manage', post_settings),
     ('POST', 'seoskills/run'): ('seoskills.run', post_run),
     ('GET', 'seoskills/run'): ('seoskills.run', get_run),
