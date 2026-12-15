@@ -1,0 +1,22 @@
+# Covation CMS Commercial License
+
+Copyright 2026 Shorter Loop
+
+The software in this `ee/` folder ("Paid Features") is not licensed under the
+Functional Source License that covers the rest of Covation CMS.
+
+1. You may use the Paid Features in production only with a valid Covation CMS
+   subscription or a signed agreement with Shorter Loop ("Agreement"), and
+   only within the limits of that Agreement (for example, the number of sites).
+2. Without an Agreement, you may read, copy and modify the Paid Features only
+   to develop and test them, not to run them for a live site.
+3. Shorter Loop keeps all rights in the Paid Features and in any changes you
+   make to them. You may not sell, sublicense or redistribute them, or remove,
+   disable or work around any license check in them.
+4. Code outside this folder is unaffected by this license. You may use it under
+   the Functional Source License even if you have no Agreement.
+5. THE PAID FEATURES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. TO
+   THE EXTENT PERMITTED BY LAW, SHORTER LOOP IS NOT LIABLE FOR ANY DAMAGES
+   ARISING FROM THEIR USE, EXCEPT AS AN AGREEMENT SAYS OTHERWISE.
+
+For a subscription or an Agreement, contact Shorter Loop.

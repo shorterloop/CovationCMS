@@ -1,0 +1,7 @@
+harper.js 3.2.0 (Apache-2.0, Automattic): https://www.npmjs.com/package/harper.js/v/3.2.0
+Tarball https://registry.npmjs.org/harper.js/-/harper.js-3.2.0.tgz
+Checked against the registry's dist.integrity:
+sha512-TDsvGAavw1G0tDNzAkzDkv2Q/Z0kRSXgA4cJepdiiqJ9AJH2dr68D40W7W5uKiskZES/u3mjfgIdOEXVZCdhtA==
+Copied unchanged from package/dist: index.js, BinaryModule-DMhzYB6c.js, slimBinary.js, harper_wasm_slim_bg.wasm; LICENSE from the package root.
+The slim binary is used: the full one loads the slim one as well, so it would download both.
+Each .gz is the file beside it, gzip level 9 (the server sends it to browsers that accept gzip).

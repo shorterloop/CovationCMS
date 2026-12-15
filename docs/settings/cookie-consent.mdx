@@ -1,0 +1,30 @@
+---
+title: "Cookie consent"
+description: "A consent banner, Google Consent Mode v2, and a cookie policy written from the tools you use."
+icon: "cookie-bite"
+---
+
+The cookie banner appears when a tool that needs consent is set up in **Analytics → Tracking tools**, or when **Always show** is on.
+
+- **Nothing that needs consent runs before the visitor agrees.** Those tags are published as inert placeholders, and the banner's script turns on only the categories the visitor accepts.
+- **Google Consent Mode v2** is supported.
+- **A cookie policy page** can be written for you from the tools in use. See below.
+- The CMS's own [analytics](/settings/analytics) uses no cookies. You can still choose to count only visitors who accept analytics in the banner; the banner then shows an Analytics choice.
+
+## The cookie policy page
+
+With **Write the cookie policy page for me** on, the CMS publishes `/cookie-policy/` in your site's own header, footer, colours and fonts. It has:
+
+- **Your choice**: the same switches as the banner. Visitors see what they allow now, and can change it there.
+- **Cookies we use**: every tool set up in Analytics, by kind, with who provides it, what it does, its cookies and how long each is kept.
+- What cookies are, how long a choice is kept, how to delete or block cookies in each browser, and who to ask.
+
+The page updates itself when you change your tools. It cannot know about cookies set by code in your theme or by embedded content such as videos: describe those in **More text for the policy**. If your site already has its own page at `/cookie-policy/` or `/cookies/`, that page is used instead. Have a lawyer check the wording if your business needs it.
+
+## The link in the footer
+
+**Link to the cookie policy in the footer of every page** is on by default. Publishing puts the link next to your privacy link and makes it look like that link. A footer that already links to the policy stays as it is. Your drafts are not changed.
+
+## Changing a choice later
+
+A small round button opens the choices again. These open them too: a link to `#cookie-settings`, or any element with `data-cms-consent-open` or `data-cookie-open`. When your footer has one of these, the round button hides while that link is on screen.

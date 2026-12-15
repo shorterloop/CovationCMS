@@ -1,0 +1,35 @@
+---
+title: "Branding"
+description: "Site logo, favicon, page titles, light and dark mode, language and social profiles."
+icon: "badge"
+---
+
+**Settings → Branding** holds the site's look across every page. Each of these is listed as a change on the Publish screen until it's published.
+
+## Site logo
+
+PNG, JPG, WebP or SVG, up to 512 KB (a wide logo on a transparent background works best). Publishing puts it in place of the theme's logo in the header, the navigation, the menu on phones and the footer: wherever the theme marks its logo with a `brand` or `logo` class (such as `.brand`, `.site-logo` or `.navbar-brand`), or a "home" link that holds only a picture. It appears at the size and place the theme gives it, without being stretched. Icons in other links beside the logo (an email address, social profiles) and pictures anywhere else, like a row of customer logos, are never touched.
+
+**Remove: use the theme's logo** goes back. SVGs with scripts, event handlers or outside links are refused.
+
+## Favicon
+
+A square PNG (512 × 512 is best), ICO or SVG, up to 512 KB. It's turned into `favicon.ico` (16, 32 and 48 pixels), 32, 180 (Apple touch icon), 192 and 512 pixel PNGs and a web manifest. Publishing puts their links in every page's `<head>` in place of the theme's own.
+
+An SVG covers browser tabs only; phones' home screens need a PNG.
+
+## Page titles
+
+Words before or after every page's title, with a separator ("About | Acme Studio"), in `<title>`, `og:title` and `twitter:title`. A title that already holds the words never gets them twice, and the home page can be left alone. The card shows a Google result for any page.
+
+## Light and dark
+
+As the theme has it (the default), light only, dark only, follow the visitor's device, or let visitors switch with a button in the bottom corner that remembers their choice. The theme's own dark colours are used when it has them; otherwise a dark palette is made from its colour variables. The colours are picked before anything is drawn, so a page never flashes the wrong ones.
+
+## Language
+
+**Settings → Site → Site language** is written into every page as `<html lang>`. **Keep the theme's own** leaves the theme's.
+
+## Social media
+
+**Settings → Social media** holds the site's profiles on 18 networks (Facebook, X, LinkedIn, Instagram, YouTube, TikTok, GitHub, Threads, Bluesky, Mastodon, Pinterest, Reddit, Discord, WhatsApp, Telegram, Dribbble, Behance and Medium). The theme's social icons link to them when you publish. **Hide the theme's icons for networks left empty** removes the others. The profiles are also added to the home page's Organization data (`sameAs`) for search engines.

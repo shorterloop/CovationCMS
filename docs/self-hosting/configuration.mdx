@@ -1,0 +1,99 @@
+---
+title: "Configuration"
+description: "cms-config.py, server settings, command-line options and environment variables."
+icon: "sliders"
+---
+
+## cms-config.py
+
+Setup writes `cms-config.py` next to `site/`. Like `wp-config.php`, it holds only what the CMS needs before it can reach its database:
+
+```python cms-config.py
+DB_NAME = 'my_site'
+DB_USER = 'cms'
+DB_PASSWORD = '…'
+DB_HOST = 'localhost'    # add :port or :/path/to/mysql.sock if needed
+TABLE_PREFIX = 'cms_'
+DB_TLS = 'preferred'     # preferred, required, verify or off
+SECRET_KEY = '…'         # encrypts the keys saved in Settings
+ADMIN_PATH = '/admin'    # optional: where the admin lives, such as '/cms'
+TRUST_PROXY = '1'        # optional: how many proxies stand in front of the server
+DOCS_ORIGIN = 'https://your-docs.mintlify.site'   # optional: serve these docs at /docs
+```
+
+The CMS reads it without running it. It's readable by its owner only and never served.
+
+<Warning>
+  Back it up. Without `SECRET_KEY`, the keys saved in Settings can't be read.
+</Warning>
+
+Environment variables win over the file, which suits Docker and systemd: `CMS_DB_NAME`, `CMS_DB_USER`, `CMS_DB_PASSWORD`, `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_SOCKET`, `CMS_DB_PREFIX`, `CMS_DB_TLS`, `CMS_SECRET_KEY`, `CMS_ADMIN_PATH`, `CMS_TRUST_PROXY`, `CMS_DOCS_ORIGIN`, `CMS_DOCS_PATH`, `CMS_FRONT_SITE` and `CMS_FILES_IN_DB`.
+
+## Hosts that empty the disk on every deploy
+
+Railway, Render and other container hosts start each deploy on an empty disk unless a volume is attached. With MySQL, the CMS keeps everything in the database, so a deploy loses nothing:
+
+- **The connection, kept in a file on a volume.** When the host mounts a volume, `cms-config.py` is kept on it: Railway says where with `RAILWAY_VOLUME_MOUNT_PATH`; on other hosts set `CMS_VOLUME` to the mount path, or `CMS_CONFIG_FILE` to the file. What setup saves is then read back after every restart and deploy. On Railway: the service's Settings › Volumes, mounted at `/data`. Setup warns when it runs on Railway or Render with no volume.
+- **Or the host's own connection.** With no `cms-config.py`, the CMS uses the connection the host gives the service: `MYSQL_URL` or `DATABASE_URL` (`mysql://user:password@host:port/name`), or Railway's `MYSQLHOST`, `MYSQLPORT`, `MYSQLUSER`, `MYSQLPASSWORD` and `MYSQLDATABASE`. On Railway, add `MYSQL_URL = ${{MySQL.MYSQL_URL}}` to the CMS service's variables. `CMS_DB_NAME` picks another database on that server, and `CMS_DB_PREFIX` another table prefix (`cms_` by default).
+- **The other settings.** The encryption key, `FRONT_SITE`, `ADMIN_PATH`, `TRUST_PROXY` and the docs settings are saved in the database too, and read back at start. The encryption key is stored sealed with a key made from the database password, which is not in the database. If you change that password, set `CMS_SECRET_KEY` or enter the saved keys again.
+- **The files.** Pages, themes, history, trash, test environments and the published site are copied into the `<prefix>files` table every few seconds and when the CMS stops. At start, every file missing from the disk is written back. `CMS_FILES_IN_DB=0` turns this off, for example when the disk is a volume.
+
+## Behind a proxy
+
+Set `TRUST_PROXY` to how many proxies stand in front of the server:
+
+| Setup | `TRUST_PROXY` |
+|---|---|
+| Caddy or nginx on the same machine | not needed |
+| Railway, Render, Fly, a load balancer, or Caddy/nginx on another machine | `1` |
+| A Cloudflare Worker or CDN in front of one of those | `2` |
+
+Each proxy adds the address it got the request from to the end of `X-Forwarded-For`, so the CMS reads the visitor's address that many places from the end and ignores anything a visitor could have sent. Sign-in and password-reset limits, form spam limits and the activity log use it. Without it, every visitor behind a hosted proxy looks like the same address, and one person's failed sign-ins or form posts can block everyone. Setup always asks for the setup code unless the request comes from the server's own machine.
+
+## Docs on the same address
+
+The CMS can serve a Mintlify docs site from its own address, so one host such as `cms.example.com` or a Railway address has the docs at `/docs` and the admin at `/admin` (or `ADMIN_PATH`).
+
+<Steps>
+  <Step title="Deploy the docs on Mintlify">
+    Connect the repository in the Mintlify dashboard. When the docs live in a folder, such as `docs/`, turn on **docs.json is in a subdirectory** and enter the folder. Note the site's address, `https://<name>.mintlify.site`.
+  </Step>
+  <Step title="Set the base path in Mintlify">
+    In **Settings → Custom domain**, add `<your host>/docs`, for example `cms.example.com/docs`.
+  </Step>
+  <Step title="Point the CMS at it">
+    Set `DOCS_ORIGIN = 'https://<name>.mintlify.site'` in `cms-config.py`, or `CMS_DOCS_ORIGIN` in the environment, and restart. `DOCS_PATH` changes `/docs` to another path; it must match the base path in Mintlify.
+  </Step>
+</Steps>
+
+Then `/` redirects to `/docs`, and `/docs`, `/_mintlify/*`, `/mintlify-assets/*` and `/.well-known/vercel/*` are forwarded to Mintlify with every method, without the `Host` header and with `Origin` set, as Mintlify's [reverse-proxy guide](https://www.mintlify.com/docs/deploy/reverse-proxy) asks. The CMS's own sign-in cookie is never sent on. The published site's custom domain keeps serving the site. Mintlify can't be served at the root of a domain through a proxy: for that, point a domain's DNS at Mintlify instead.
+
+## The admin's address
+
+The admin lives at `/admin` unless `ADMIN_PATH` says otherwise, for example `ADMIN_PATH = '/cms'`. Use one word of letters, numbers, `-` or `_`; `/api`, `/preview`, `/env`, `/staging`, `/theme-preview`, `/media` and `/fonts` are taken. Restart after changing it.
+
+Everything follows the new path: the admin's screens, its API, previews, redirects, and links in notifications and emails. Old `/admin` links redirect to the new path. See [Docs and CMS on one domain](/self-hosting/one-domain) for a setup that uses it.
+
+## Server settings
+
+A few settings only owners and admins can change, in **Settings → Sign-in**: the CMS's own address (`publicUrl`, used for Google sign-in, links in emails and Secure cookies), password sign-in on or off, and Google sign-in (client ID and secret, allowed domains and emails, and the role for new people). Like everything else, they're kept in the database.
+
+## Command line
+
+| Command or option | What it does |
+|---|---|
+| `python3 cms/server.py` | Starts the CMS. On first run, creates the site from the Starter theme. |
+| `python3 cms/server.py adduser name@example.com` | Adds an admin, or resets their password. |
+| `--port 8800` or `CMS_PORT=8800` | Uses another port. The default is 8765. |
+| `--host 0.0.0.0` | Listens on every network interface. The default is localhost only. |
+| `--no-browser` | Doesn't open a browser. |
+
+## Other environment variables
+
+| Variable | What it does |
+|---|---|
+| `CMS_HOME` | Keeps the site's files in another folder. The default is the folder above `cms/`. |
+| `CMS_SECURE=1` | Marks sign-in cookies Secure. |
+| `CMS_CRAWL_ALLOW_PRIVATE=1` | Lets audits fetch private addresses. For automated tests on one machine only: never set it on a server. |
+
+Keys for email, R2, Claude and other services are covered in [Keys and integrations](/self-hosting/keys).

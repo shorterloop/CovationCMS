@@ -1,0 +1,43 @@
+---
+title: "Custom domain"
+description: "Put your published website on your own domain. The admin stays at the CMS's own address."
+icon: "globe"
+---
+
+<Info>
+  The custom domain is for the **published website only**, never for the admin. The admin, its API, draft previews, test environments and sign-in stay at the address the CMS runs at, such as `cms.example.com/admin`. On the custom domain, every `/admin…` address answers "not found".
+</Info>
+
+**Settings → Domain** walks you through it:
+
+<Steps>
+  <Step title="Where will your live site be hosted?">
+    This CMS server (the default: it serves the published site itself), Cloudflare Pages, Firebase Hosting, Vercel, Netlify, AWS S3 + CloudFront, GitHub Pages, or Other.
+  </Step>
+  <Step title="Your domain">
+    With or without `www`, and the address your host gives the site (for example `your-project.pages.dev` or `your-name.github.io`), where the host has one.
+  </Step>
+  <Step title="The DNS records to add">
+    Each with a Copy button: a CNAME for `www.example.com`, and for `example.com` the host's documented values. Values that can differ per site are marked "Check in your … dashboard".
+  </Step>
+  <Step title="How to get the site there">
+    Download the published site as a zip, or copy the host's deploy command. Or connect the host in [Hosting](/publish/hosting) and let every publish deploy.
+  </Step>
+  <Step title="Check DNS">
+    Looks the domain up, compares it with the host's address, then opens `https://<domain>/` like a visitor and says plainly whether the website answers there.
+  </Step>
+</Steps>
+
+## When the CMS's own server hosts the site
+
+Point the domain at the machine that runs the CMS, behind a proxy for HTTPS, and add the domain to the proxy's config. The proxy must pass the visitor's `Host` header (Caddy does; in nginx add `proxy_set_header Host $host;`), because that is how the CMS knows a request is for the website only.
+
+```caddy Caddyfile
+# The custom domain shows the published site; the admin lives at cms.example.com
+www.example.com, example.com {
+    reverse_proxy 127.0.0.1:8765
+}
+cms.example.com {
+    reverse_proxy 127.0.0.1:8765
+}
+```

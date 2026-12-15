@@ -1,0 +1,58 @@
+---
+title: "Themes"
+description: "Start your site from any static website: upload it as a zip, preview it, and switch between themes."
+icon: "palette"
+---
+
+A theme is a whole website. The CMS ships with one, **Starter**: a neutral site with home, about, contact and 404 pages, 24 blocks and 4 page layouts. A new site starts from it, with your site title in its header and footer. Restyle it in **Look → Colours and fonts**, or upload your own theme.
+
+## The Starter theme
+
+- **Pages:** home, about, contact and a 404 page. Replace the wording and pictures, or delete what you don't need.
+- **Blocks** in **+ Add → Theme blocks**: basics (heading, paragraph, buttons, picture, space, line), sections (hero, intro, text, cards, picture and text, columns, steps, video, questions, call to action, contact details, team), proof (numbers, quote, logos), pricing and article text.
+- **Layouts** for new pages: blank page, landing page, article and legal page.
+- **Colours and fonts** changes its colours, fonts, corner radius, width and spacing everywhere: every style uses those settings.
+
+## Upload a theme
+
+An owner or admin uploads a `.zip` on **Look → Themes**. The folder structure inside the zip doesn't matter. The CMS:
+
+- finds the site's home page and its pages, styles, scripts, fonts and pictures
+- makes elements repeated on every page into **shared parts**: header, footer, navigation and the like
+- turns each section of a page into a **block** in **+ Add**
+- turns each page into a **layout** for new pages
+
+The import report lists the pages, shared parts, blocks and layouts it found, with any warnings. **Preview** shows a theme before you use it. You can keep several themes and switch between them.
+
+<Warning>
+  Using a theme replaces the draft pages (the old drafts go to the trash). The live site doesn't change until you publish.
+</Warning>
+
+## What makes a good theme
+
+- There is an `index.html`. The shallowest one is taken as the home page.
+- Links work when the site is opened from a web server. Relative (`../css/site.css`) and root (`/css/site.css`) paths both work.
+- The HTML is final. Pages built in the browser by React, Vue and the like have nothing to edit: export them to static HTML first.
+- The zip is under 800 MB and 5,000 files.
+
+## Remove a theme
+
+A theme the site doesn't use has a **Delete** button on its card in **Themes**:
+
+- **Delete** an uploaded theme. Its pages, styles, pictures and blocks are deleted for good, which frees their space on the disk and in the database. To have it back, upload its zip again.
+- **Delete** a built-in theme, such as Starter. It goes from your themes. It comes with the CMS, so **Bring it back** under the list restores it.
+
+The theme in use has neither button. Switch to another theme first.
+
+To mark shared parts by hand, or to ship named blocks and layouts, see [Theme authoring](/developers/theme-authoring).
+
+## Purge templates
+
+**Settings → Purge templates** (an owner; an admin when the site has no owner) deletes for good every uploaded template and what came with it: its pages, styles, scripts and pictures in `site/`, the shared parts taken from it, page history and trash, the theme kit and performance results. The drafts are left with one starter page.
+
+What the CMS itself provides is **kept**: the blog, resources and glossary, forms and their messages, FAQs, saved blocks and the section library, design settings and uploaded fonts, cookie, analytics and SEO settings, people, settings, keys and the database. Two choices go further:
+
+- **Also delete the Media library**: every uploaded picture and file. Blog posts and forms that show them lose their pictures.
+- **Also take down the published site**: the live site's files and every test environment. Copies already uploaded to another host are not touched.
+
+You confirm by typing the site's name. The purge is written to Activity, and it can't be undone.

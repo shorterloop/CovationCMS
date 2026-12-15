@@ -1,0 +1,42 @@
+---
+title: "Run it on a server"
+description: "Put the CMS behind HTTPS for your team, and serve the published site from anywhere."
+icon: "server"
+---
+
+Python's built-in web server is fine for a small team, but it doesn't handle HTTPS. Run the CMS on `127.0.0.1` and put a proxy such as Caddy or nginx in front of it.
+
+<Steps>
+  <Step title="Start the CMS">
+    ```bash
+    python3 cms/server.py --no-browser
+    ```
+
+    It listens on `127.0.0.1:8765`. Keep it there behind the proxy; use `--host 0.0.0.0` only if you know you need it.
+  </Step>
+  <Step title="Add a proxy for HTTPS">
+    ```caddy Caddyfile
+    cms.example.com {
+        reverse_proxy 127.0.0.1:8765
+    }
+    ```
+
+    The proxy must pass the visitor's `Host` header. Caddy does; in nginx add `proxy_set_header Host $host;`.
+  </Step>
+  <Step title="Tell the CMS its public address">
+    Set **Settings → Sign-in → Address of this CMS** to the HTTPS address, such as `https://cms.example.com`. Google's redirect URI is built from it, and sign-in cookies are marked Secure.
+
+    Cookies are also marked Secure when the proxy sends `X-Forwarded-Proto: https`, or when `CMS_SECURE=1` is set.
+  </Step>
+  <Step title="Keep it running">
+    Run it under systemd, Docker or your platform's process manager. Database settings and the encryption key can come from the environment instead of `cms-config.py`; see [Configuration](/self-hosting/configuration).
+  </Step>
+</Steps>
+
+## Serving the published site
+
+Serve `published/` from a CDN or static host (see [Hosting](/publish/hosting)), from the proxy directly, or let the CMS serve it. To show it on your own domain, see [Custom domain](/publish/custom-domain).
+
+## Keeping site files elsewhere
+
+`CMS_HOME=/srv/mysite` keeps the site's files (drafts, published site, `cms-data/` and `cms-config.py`) in another folder. The default is the folder above `cms/`. This lets you update the code without touching the site.

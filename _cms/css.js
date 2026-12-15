@@ -1,1 +1,0 @@
-document.querySelectorAll('link[rel=preload][as=style][data-cms-defer]').forEach(function(l){l.rel='stylesheet'})

@@ -1,0 +1,73 @@
+/* Hosting (sections/hosting.js): connect a static host, the environments on it, their domains and deploys. */
+.hs { display: grid; gap: 14px; min-width: 0; }
+.hs-lede { margin: 0 0 4px; }
+.hs-connect { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.hs-pick { margin-bottom: 6px; }
+.hs-fields { display: grid; gap: 0 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.hs-fields .hs-wide { grid-column: 1 / -1; }
+.hs-fields textarea { font-family: var(--mono); font-size: 12px; }
+.hs-msg { margin: 8px 0 0; }
+.hs-cancel { justify-self: start; }
+
+.hs-conn { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--sunken); min-width: 0; }
+.hs-conn__main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.hs-conn__main .hint { overflow-wrap: anywhere; }
+.hs-conn__meta { display: flex; gap: 6px 16px; flex-wrap: wrap; }
+.hs-conn__meta code, .hs-key code { overflow-wrap: anywhere; }
+.hs-auto { font-weight: 500; }
+.hs-rename { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+
+.hs-envs { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; min-width: 0; }
+.hs-table td { vertical-align: top; }
+.hs-table tr.hs-more td { padding-top: 0; background: var(--surface); }
+.hs-table tr.hs-row:has(+ tr.hs-more) td { border-bottom: 0; }
+.hs-table tr:hover td { background: transparent; }
+.hs-addr, .hs-dom code { overflow-wrap: break-word; word-break: normal; }
+.hs-dom { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.hs-last, .hs-job { display: grid; gap: 4px; min-width: 0; }
+.hs-job { min-width: 140px; }
+.hs-job .bar { flex: none; width: 100%; }
+.hs-stage { font-size: 13px; }
+.hs-here { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; color: var(--muted); }
+
+.hs-records { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--sunken); margin-bottom: 8px; }
+.hs-records p { margin: 0; }
+.hs-rec-list { display: grid; gap: 6px; }
+.hs-rec { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.hs-rec__type { font-weight: 600; font-size: 13px; }
+.hs-rec__cell { display: grid; gap: 2px; min-width: 0; }
+.hs-rec__cell code { overflow-wrap: anywhere; }
+.hs-rec__note { grid-column: 2 / -1; }
+.hs-conflict { display: grid; gap: 8px; justify-items: start; }
+.hs-conflict p { margin: 0; }
+
+.hs-history summary { cursor: pointer; color: var(--brand-text); font-weight: 500; font-size: 13px; padding: 4px 0; }
+.hs-hist { list-style: none; margin: 6px 0 4px; padding: 0; display: grid; gap: 6px; }
+.hs-hist li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 13px; }
+.hs-hist .error-text { flex-basis: 100%; }
+
+.hs-dns { min-width: 0; }
+.hs-dns__on { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.hs-hand { margin-top: 2px; }
+
+@media (max-width: 760px) {
+  .hs-table thead { display: none; }
+  .hs-table, .hs-table tbody, .hs-table tr, .hs-table td { display: block; width: 100%; }
+  .hs-table tr.hs-row { padding: 10px 12px 4px; border-top: 1px solid var(--border); }
+  .hs-table tbody tr.hs-row:first-child { border-top: 0; }
+  .hs-table tr.hs-row td { border: 0; padding: 0 0 8px; }
+  .hs-table td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin-bottom: 2px; }
+  .hs-table td.actions { text-align: left; }
+  .hs-table tr.hs-more td { padding: 0 12px 10px; border: 0; }
+  .hs-rec { grid-template-columns: minmax(0, 1fr); }
+  .hs-rec__note { grid-column: auto; }
+}
+
+/* the Environments card on Overview and Publish: the host under each environment */
+.hs-strip-note { margin-left: 4px; }
+.hs-pipe { display: grid; gap: 4px; margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--border-strong); min-width: 0; }
+.hs-pipe__line { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.hs-pipe__host { font-size: 12px; font-weight: 600; color: var(--muted); }
+.hs-pipe__err { font-size: 12px; overflow-wrap: anywhere; }
+.hs-pipe__acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hs-pipe__addr { font-size: 12px; overflow-wrap: anywhere; min-width: 0; }
