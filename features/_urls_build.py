@@ -20,7 +20,17 @@ CLOUDFLARE_MAX = 2000                         # Cloudflare Pages: 2,000 static r
 LD = re.compile(r'(<script\b[^>]*\btype\s*=\s*["\']application/ld\+json["\'][^>]*>)(.*?)(</script>)', re.I | re.S)
 URL_KEYS = {'url', '@id', 'item', 'mainEntityOfPage'}
 STUB = ('<!doctype html><html><head><meta charset="utf-8"><title>Moved</title><link rel="canonical" href="{canon}">'
-        '<meta http-equiv="refresh" content="0; url={to}"></head><body><p>This page moved to <a href="{to}">{shown}</a>.</p></body></html>\n')
+        '<meta http-equiv="refresh" content="0; url={to}"><meta name="robots" content="noindex">'
+        '<script>location.replace({js}+location.search+location.hash)</script></head>'
+        '<body><p>This page moved to <a href="{to}">{shown}</a>.</p></body></html>\n')
+# The 404 page of a static host, on production: the redirects again, for whatever the host's own rules did not catch
+# (an address past Cloudflare's 2,000 rules, a host with no redirect file, a stub the host does not serve). The visitor
+# goes on at once; search engines are told by the stubs and the host's rules.
+FALLBACK_MARK = 'data-cms-redirects'
+FALLBACK = ('<script ' + FALLBACK_MARK + '>(function(){{var M={map};var p=location.pathname;try{{p=decodeURI(p)}}catch(e){{}}'
+            'var k=p.replace(/\\/index\\.html?$/i,"/").replace(/\\.html?$/i,"").replace(/\\/+$/,"")||"/";'
+            'var t=M[k]||M[k.toLowerCase()];if(!t)return;'
+            'location.replace(t+(t.indexOf("?")<0?location.search:"")+(t.indexOf("#")<0?location.hash:""))}})()</script>')
 _state = {'v': None, 'ver': None, 't': 0.0}
 _last_sync = [0.0]
 _stash = {}
@@ -236,7 +246,47 @@ def transform_html(text, rel, env, ctx):
 # ---------------------------------------------------------------- the build
 
 def stub(canon, to):
-    return STUB.format(canon=htmllib.escape(canon), to=htmllib.escape(to), shown=htmllib.escape(to))
+    js = json.dumps(to).replace('<', '\\u003c')
+    return STUB.format(canon=htmllib.escape(canon), to=htmllib.escape(to), shown=htmllib.escape(to), js=js)
+
+
+def fallback_key(path):
+    """The form the 404 page's script looks an address up by: no index.html, no .html, no trailing slash."""
+    k = '/' + str(path).strip().strip('/')
+    k = re.sub(r'/index\.html?$', '/', k, flags=re.I)
+    k = re.sub(r'\.html?$', '', k, flags=re.I)
+    return k.rstrip('/') or '/'
+
+
+def write_fallback(folder, live):
+    """Put the live redirects into the built 404.html (made when the site has none), for every static host."""
+    if core.host() == 'cms':
+        return 0                                            # this server answers with real 301s itself
+    m = {}
+    for frm, x in live['rules'].items():
+        if x.get('code') != 301 or not x.get('to'):
+            continue
+        k = fallback_key(frm)
+        if k == '/' or (core.internal(x['to']) and fallback_key(x['to']) == k):
+            continue
+        m.setdefault(k, x['to'])
+        m.setdefault(k.lower(), x['to'])
+    nf = folder / '404.html'
+    if nf.is_file():
+        text = nf.read_text(encoding='utf-8', errors='replace')
+        text = re.sub(r'<script ' + FALLBACK_MARK + r'>.*?</script>', '', text, flags=re.S)
+    elif m:
+        text = ('<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not found</title>'
+                '</head><body><h1>Page not found</h1><p><a href="/">Go to the home page</a></p></body></html>\n')
+    else:
+        return 0
+    if m:
+        script = FALLBACK.format(map=json.dumps(m, separators=(',', ':'), sort_keys=True).replace('<', '\\u003c'))
+        head = re.search(r'<head\b[^>]*>', text, re.I)
+        text = text[:head.end()] + script + text[head.end():] if head else script + text
+    drop(nf)
+    nf.write_text(text, encoding='utf-8')
+    return len(m)
 
 
 def drop(p):
@@ -431,6 +481,7 @@ def _build(folder, env):
     rewrite_stubs(folder, st)
     live = live_doc(folder, reg, rd)
     write_stubs(folder, live)
+    write_fallback(folder, live)
     verify(folder, reg)
     core.save(core.REG, reg)
     prev = core.load(core.LIVE, None)
@@ -572,7 +623,7 @@ HOST_NOTES = {
     'cms': 'This server answers moved addresses with a real 301, removed pages with 410 Gone, and sends an earlier domain to the new one.',
     'netlify': 'Publish writes _redirects with real 301s (forced, so they win over old files). Netlify cannot answer 410: removed pages get its 404. '
                'An earlier domain redirects once it is added to the site as a domain alias.',
-    'cloudflare': 'Publish writes _redirects with real 301s (2,000 at most). Cloudflare Pages cannot answer 410 from _redirects: removed pages get its 404. '
+    'cloudflare': 'Publish writes _redirects with real 301s (2,000 at most; past that, the 404 page sends visitors on). Cloudflare Pages cannot answer 410 from _redirects: removed pages get its 404. '
                   'An earlier domain needs a Bulk Redirect or Redirect Rule in the Cloudflare dashboard.',
     'vercel': 'Publish writes vercel.json with real 301s, the trailing-slash rule, and host redirects for an earlier domain (add that domain to the project). '
               'Removed pages get Vercel\'s 404, not 410.',
@@ -584,6 +635,8 @@ HOST_NOTES = {
               'A true 301 is not possible on GitHub Pages. Removed pages get its 404.',
     'other': 'Each moved address gets a small page with a canonical and an instant meta refresh. For true 301s and 410s, add rules on your host.',
 }
+FALLBACK_NOTE = ('The published 404 page also carries every redirect: a moved address the host does not answer still sends the '
+                 'visitor on, on any host.')
 
 OLD_DOMAIN_GUIDE = {
     'cms': 'Point {old} at this server too: it answers every address there with a 301 to the same address on {new}.',

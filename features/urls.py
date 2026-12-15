@@ -123,7 +123,7 @@ def overview(login, rewrite=False):
             olds.append({'url': d.get('url'), 'until': d.get('until'),
                          'guide': bld.OLD_DOMAIN_GUIDE.get(h, bld.OLD_DOMAIN_GUIDE['other']).format(old=o, new=prim or 'the new domain')})
     q = core.load(core.QUEUE, {'urls': []})
-    return {'primary': prim, 'slash': core.slash(), 'host': h, 'hostName': core.HOST_NAMES.get(h, h), 'hostNote': bld.HOST_NOTES.get(h, ''),
+    return {'primary': prim, 'slash': core.slash(), 'host': h, 'hostName': core.HOST_NAMES.get(h, h), 'hostNote': bld.HOST_NOTES.get(h, '') + ('' if h == 'cms' else ' ' + bld.FALLBACK_NOTE),
             'oldDomains': olds, 'pages': pages, 'rules': [rule_row(x, live) for x in rd['rules']],
             'migrations': core.migrations()[:60], 'livePublished': live.get('time', ''), 'indexnowQueued': len(q.get('urls', [])),
             'liveIndexing': bool(CTX.settings().get('liveIndexing', True)), 'customDomain': CTX.settings().get('customDomain', '')}

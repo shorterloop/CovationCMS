@@ -156,10 +156,11 @@ async function reload(wrap, me) {
 function updateSidebar(a) {
   const side = document.querySelector('.side__user');
   if (!side) return;
-  side.querySelector('.avatar').textContent = (a.name || a.email)[0].toUpperCase();
-  const grow = side.querySelector('.grow');
-  grow.title = a.email;
-  grow.firstChild.textContent = a.name || a.email;
+  const shown = a.name || a.email || '';
+  const avatar = side.querySelector('.avatar');
+  if (avatar && shown) avatar.textContent = shown[0].toUpperCase();
+  const who = side.querySelector('.side__who > span:first-child');   // the sidebar's name line
+  if (who) { who.textContent = shown; who.title = a.email || ''; }
 }
 
 function revealButton(input) {
@@ -234,7 +235,7 @@ function profileRows(box, a, me, done) {
         try {
           const out = await api('account/profile', { method: 'POST', json: { [r.key]: v, current: askPassword ? form.current.value : '' } });
           if (me) { me.user = out.email; me.name = out.name; me.username = out.username; }
-          updateSidebar({ name: out.name, email: out.email });
+          try { updateSidebar({ name: out.name, email: out.email }); } catch (e) { /* saved already: the sidebar catches up on reload */ }
           toast(r.key === 'email' ? `You now sign in with ${out.email}` : `${r.label} saved`, 'ok');
           done();
         } catch (err) {
