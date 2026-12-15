@@ -1,0 +1,387 @@
+{
+ "/access": {
+  "lines": 7,
+  "missing": [],
+  "approved": 0
+ },
+ "/asana-alternative": {
+  "lines": 69,
+  "missing": [],
+  "approved": 13
+ },
+ "/aha-alternative": {
+  "lines": 76,
+  "missing": [],
+  "approved": 17
+ },
+ "/about-us": {
+  "lines": 100,
+  "missing": [],
+  "approved": 17
+ },
+ "/": {
+  "lines": 286,
+  "missing": [],
+  "approved": 93
+ },
+ "/blog": {
+  "lines": 22,
+  "missing": [],
+  "approved": 10
+ },
+ "/blog/authors": {
+  "lines": 54,
+  "missing": [],
+  "approved": 1
+ },
+ "/blog/authors/dinesh-rawat": {
+  "lines": 59,
+  "missing": [],
+  "approved": 9
+ },
+ "/blog/authors/kinshuk-kale": {
+  "lines": 62,
+  "missing": [],
+  "approved": 9
+ },
+ "/blog/categories/continuous-discovery": {
+  "lines": 60,
+  "missing": [],
+  "approved": 6
+ },
+ "/blog/categories/industry-perspectives": {
+  "lines": 56,
+  "missing": [],
+  "approved": 6
+ },
+ "/blog/categories/product-leadership": {
+  "lines": 56,
+  "missing": [],
+  "approved": 6
+ },
+ "/blog/categories/shorter-loop": {
+  "lines": 56,
+  "missing": [],
+  "approved": 5
+ },
+ "/blog/categories/strategy-prioritization": {
+  "lines": 64,
+  "missing": [],
+  "approved": 6
+ },
+ "/booking-confirmation": {
+  "lines": 37,
+  "missing": [],
+  "approved": 19
+ },
+ "/break-even": {
+  "lines": 47,
+  "missing": [],
+  "approved": 8
+ },
+ "/blog/your-business-model-canvas-is-outdated-here-s-how-to-fix-that": {
+  "lines": 137,
+  "missing": [],
+  "approved": 14
+ },
+ "/blog/your-roadmap-isn-t-failing-because-of-prioritization-it-s-a-structural-problem": {
+  "lines": 108,
+  "missing": [],
+  "approved": 14
+ },
+ "/blog/product-strategy-framework-for-teams-who-want-to-build-with-confidence": {
+  "lines": 193,
+  "missing": [],
+  "approved": 14
+ },
+ "/capabilities": {
+  "lines": 145,
+  "missing": [],
+  "approved": 57
+ },
+ "/capabilities/collaboration": {
+  "lines": 114,
+  "missing": [],
+  "approved": 24
+ },
+ "/capabilities/discover": {
+  "lines": 172,
+  "missing": [],
+  "approved": 35
+ },
+ "/capabilities/deliver": {
+  "lines": 144,
+  "missing": [],
+  "approved": 27
+ },
+ "/capabilities/feedback": {
+  "lines": 117,
+  "missing": [],
+  "approved": 22
+ },
+ "/capabilities/integrations": {
+  "lines": 131,
+  "missing": [],
+  "approved": 28
+ },
+ "/compare": {
+  "lines": 61,
+  "missing": [],
+  "approved": 5
+ },
+ "/capabilities/roadmap": {
+  "lines": 152,
+  "missing": [],
+  "approved": 22
+ },
+ "/claude-shorter-loop-alternative": {
+  "lines": 153,
+  "missing": [],
+  "approved": 28
+ },
+ "/capabilities/strategize": {
+  "lines": 121,
+  "missing": [],
+  "approved": 42
+ },
+ "/contact": {
+  "lines": 15,
+  "missing": [],
+  "approved": 3
+ },
+ "/demo": {
+  "lines": 2,
+  "missing": [],
+  "approved": 0
+ },
+ "/guides": {
+  "lines": 10,
+  "missing": [],
+  "approved": 3
+ },
+ "/design-partner": {
+  "lines": 113,
+  "missing": [],
+  "approved": 12
+ },
+ "/failure-ontology": {
+  "lines": 240,
+  "missing": [],
+  "approved": 10
+ },
+ "/how-you-work": {
+  "lines": 32,
+  "missing": [],
+  "approved": 3
+ },
+ "/guides/product-leaders-handbook": {
+  "lines": 180,
+  "missing": [],
+  "approved": 2
+ },
+ "/jira-product-discovery-alternative": {
+  "lines": 56,
+  "missing": [],
+  "approved": 9
+ },
+ "/labs": {
+  "lines": 73,
+  "missing": [],
+  "approved": 8
+ },
+ "/labs/career-os": {
+  "lines": 12,
+  "missing": [],
+  "approved": 1
+ },
+ "/labs/ost-app": {
+  "lines": 12,
+  "missing": [],
+  "approved": 2
+ },
+ "/labs/strategy-prompts": {
+  "lines": 12,
+  "missing": [],
+  "approved": 1
+ },
+ "/labs/forecast-wiz": {
+  "lines": 131,
+  "missing": [],
+  "approved": 33
+ },
+ "/pricing": {
+  "lines": 91,
+  "missing": [],
+  "approved": 60
+ },
+ "/org-chart": {
+  "lines": 96,
+  "missing": [],
+  "approved": 7
+ },
+ "/privacy-policy": {
+  "lines": 37,
+  "missing": [],
+  "approved": 2
+ },
+ "/product-integrity-architecture": {
+  "lines": 52,
+  "missing": [],
+  "approved": 21
+ },
+ "/product-integrity-high-performing-organizations": {
+  "lines": 58,
+  "missing": [],
+  "approved": 10
+ },
+ "/product-integrity": {
+  "lines": 192,
+  "missing": [],
+  "approved": 29
+ },
+ "/product-decision-failure-modes": {
+  "lines": 354,
+  "missing": [],
+  "approved": 16
+ },
+ "/product-management": {
+  "lines": 88,
+  "missing": [],
+  "approved": 6
+ },
+ "/resources": {
+  "lines": 22,
+  "missing": [],
+  "approved": 5
+ },
+ "/productboard-alternative": {
+  "lines": 104,
+  "missing": [],
+  "approved": 15
+ },
+ "/sales-led-teams": {
+  "lines": 54,
+  "missing": [],
+  "approved": 13
+ },
+ "/sage": {
+  "lines": 231,
+  "missing": [],
+  "approved": 24
+ },
+ "/security": {
+  "lines": 104,
+  "missing": [],
+  "approved": 3
+ },
+ "/shorter-loop-alternatives": {
+  "lines": 49,
+  "missing": [],
+  "approved": 13
+ },
+ "/shorter-loop-return-on-investment": {
+  "lines": 62,
+  "missing": [],
+  "approved": 3
+ },
+ "/solutions/data-led": {
+  "lines": 54,
+  "missing": [],
+  "approved": 12
+ },
+ "/solutions/connect-customer-evidence-to-decisions": {
+  "lines": 106,
+  "missing": [],
+  "approved": 18
+ },
+ "/solutions/delivery-led": {
+  "lines": 54,
+  "missing": [],
+  "approved": 11
+ },
+ "/solutions/engineering-led": {
+  "lines": 54,
+  "missing": [],
+  "approved": 13
+ },
+ "/solutions/enterprise-led": {
+  "lines": 54,
+  "missing": [],
+  "approved": 15
+ },
+ "/solutions/founder-led": {
+  "lines": 54,
+  "missing": [],
+  "approved": 12
+ },
+ "/solutions/keep-strategy-connected-to-delivery": {
+  "lines": 108,
+  "missing": [],
+  "approved": 13
+ },
+ "/solutions/know-what-changed-after-you-shipped": {
+  "lines": 107,
+  "missing": [],
+  "approved": 18
+ },
+ "/solutions/make-better-product-investments": {
+  "lines": 111,
+  "missing": [],
+  "approved": 21
+ },
+ "/solutions/product-agencies": {
+  "lines": 54,
+  "missing": [],
+  "approved": 11
+ },
+ "/solutions/product-led-growth": {
+  "lines": 54,
+  "missing": [],
+  "approved": 14
+ },
+ "/solutions/product-leaders": {
+  "lines": 120,
+  "missing": [],
+  "approved": 26
+ },
+ "/solutions/product-managers": {
+  "lines": 119,
+  "missing": [],
+  "approved": 23
+ },
+ "/solutions/product-ops": {
+  "lines": 115,
+  "missing": [],
+  "approved": 32
+ },
+ "/solutions/product-teams": {
+  "lines": 124,
+  "missing": [],
+  "approved": 24
+ },
+ "/terms-and-conditions": {
+  "lines": 38,
+  "missing": [],
+  "approved": 1
+ },
+ "/solutions/sales-led": {
+  "lines": 58,
+  "missing": [],
+  "approved": 14
+ },
+ "/white-papers": {
+  "lines": 27,
+  "missing": [],
+  "approved": 3
+ },
+ "/white-papers/hidden-factory-internal-tools-failing": {
+  "lines": 226,
+  "missing": [],
+  "approved": 1
+ },
+ "/white-papers/sales-led-discovery-solving-the-economic-conflict-between-closing-and-learning": {
+  "lines": 309,
+  "missing": [],
+  "approved": 26
+ }
+}

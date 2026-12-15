@@ -1,0 +1,2 @@
+Site-wide settings the pages were published with (Settings and Search & AI).
+Version: 6221a815afa06c6c

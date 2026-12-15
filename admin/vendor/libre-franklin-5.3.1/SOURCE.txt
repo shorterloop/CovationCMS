@@ -1,2 +1,0 @@
-Libre Franklin 5.3.1 variable (wght 100-900), from npm @fontsource-variable/libre-franklin. SIL Open Font License 1.1 (LICENSE).
-The Covation Labs brand guidelines set text in Libre Franklin.

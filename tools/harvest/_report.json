@@ -1,0 +1,409 @@
+{
+ "/access": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 7
+ },
+ "/blog": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 24
+ },
+ "/asana-alternative": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 77
+ },
+ "/aha-alternative": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 84
+ },
+ "/about-us": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 101
+ },
+ "/blog/authors": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 57
+ },
+ "/blog/authors/dinesh-rawat": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 65
+ },
+ "/blog/authors/kinshuk-kale": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 68
+ },
+ "/blog/categories/continuous-discovery": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 63
+ },
+ "/blog/categories/industry-perspectives": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 59
+ },
+ "/": {
+  "groups": 6,
+  "notes": [],
+  "timedLines": 297
+ },
+ "/blog/categories/product-leadership": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 59
+ },
+ "/blog/categories/shorter-loop": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 59
+ },
+ "/blog/categories/strategy-prioritization": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 67
+ },
+ "/blog/your-business-model-canvas-is-outdated-here-s-how-to-fix-that": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 143
+ },
+ "/blog/product-strategy-framework-for-teams-who-want-to-build-with-confidence": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 196
+ },
+ "/blog/your-roadmap-isn-t-failing-because-of-prioritization-it-s-a-structural-problem": {
+  "groups": 0,
+  "notes": [
+   "no <main>: took the elements between header and footer"
+  ],
+  "timedLines": 113
+ },
+ "/booking-confirmation": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 37
+ },
+ "/break-even": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 55
+ },
+ "/capabilities": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 157
+ },
+ "/capabilities/collaboration": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 123
+ },
+ "/capabilities/deliver": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 151
+ },
+ "/capabilities/integrations": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 173
+ },
+ "/capabilities/discover": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 178
+ },
+ "/capabilities/feedback": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 125
+ },
+ "/capabilities/roadmap": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 164
+ },
+ "/capabilities/strategize": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 130
+ },
+ "/contact": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 15
+ },
+ "/demo": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 2
+ },
+ "/compare": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 61
+ },
+ "/claude-shorter-loop-alternative": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 156
+ },
+ "/design-partner": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 117
+ },
+ "/guides": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 11
+ },
+ "/how-you-work": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 33
+ },
+ "/jira-product-discovery-alternative": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 58
+ },
+ "/failure-ontology": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 270
+ },
+ "/guides/product-leaders-handbook": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 186
+ },
+ "/labs": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 76
+ },
+ "/labs/career-os": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 12
+ },
+ "/labs/ost-app": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 12
+ },
+ "/labs/strategy-prompts": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 12
+ },
+ "/labs/forecast-wiz": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 134
+ },
+ "/pricing": {
+  "groups": 1,
+  "notes": [],
+  "timedLines": 93
+ },
+ "/privacy-policy": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 37
+ },
+ "/org-chart": {
+  "groups": 1,
+  "notes": [],
+  "timedLines": 103
+ },
+ "/product-integrity-architecture": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 53
+ },
+ "/product-decision-failure-modes": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 392
+ },
+ "/product-integrity": {
+  "groups": 1,
+  "notes": [],
+  "timedLines": 205
+ },
+ "/product-integrity-high-performing-organizations": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 58
+ },
+ "/productboard-alternative": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 112
+ },
+ "/product-management": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 94
+ },
+ "/resources": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 25
+ },
+ "/sales-led-teams": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 60
+ },
+ "/security": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 104
+ },
+ "/shorter-loop-alternatives": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 59
+ },
+ "/shorter-loop-return-on-investment": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 63
+ },
+ "/sage": {
+  "groups": 1,
+  "notes": [],
+  "timedLines": 175
+ },
+ "/solutions/connect-customer-evidence-to-decisions": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 112
+ },
+ "/solutions/data-led": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 60
+ },
+ "/solutions/delivery-led": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 60
+ },
+ "/solutions/engineering-led": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 60
+ },
+ "/solutions/enterprise-led": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 60
+ },
+ "/solutions/founder-led": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 60
+ },
+ "/solutions/keep-strategy-connected-to-delivery": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 114
+ },
+ "/solutions/know-what-changed-after-you-shipped": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 113
+ },
+ "/solutions/make-better-product-investments": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 117
+ },
+ "/solutions/product-agencies": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 60
+ },
+ "/solutions/product-led-growth": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 60
+ },
+ "/solutions/product-leaders": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 127
+ },
+ "/solutions/product-managers": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 126
+ },
+ "/solutions/product-ops": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 122
+ },
+ "/solutions/sales-led": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 64
+ },
+ "/solutions/product-teams": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 131
+ },
+ "/terms-and-conditions": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 38
+ },
+ "/white-papers": {
+  "groups": 0,
+  "notes": [],
+  "timedLines": 27
+ },
+ "/white-papers/hidden-factory-internal-tools-failing": {
+  "groups": 1,
+  "notes": [],
+  "timedLines": 232
+ },
+ "/white-papers/sales-led-discovery-solving-the-economic-conflict-between-closing-and-learning": {
+  "groups": 1,
+  "notes": [],
+  "timedLines": 309
+ }
+}
