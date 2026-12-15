@@ -315,6 +315,9 @@ def api_repo(h, login):
                                'The published website, pushed by Covation Labs CMS')
         elif not r:
             return h.fail(f'There is no repository {c["owner"]}/{name}, or the token cannot see it.')
+        for branch in {r.get('default_branch') or 'main', *(env_conf(c, e)['branch'] for e in CTX.envs())}:
+            if not b.get('create') and gh.holds_cms(k, c['owner'], name, branch):
+                return h.fail(gh.cms_words(c['owner'], name, branch))
     except DeployError as e:
         return h.fail(str(e))
     c.update(repo=r.get('name') or name, private=bool(r.get('private')))

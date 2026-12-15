@@ -162,6 +162,25 @@ def _ref(conn, owner, repo, branch):
         raise
 
 
+CMS_FILES = {'server.py', 'store.py', 'features', 'admin'}       # at the top of the repository this CMS itself is installed from
+
+
+def is_cms(names):
+    return CMS_FILES <= set(names)
+
+
+def holds_cms(conn, owner, repo, branch):
+    """True when the branch is the code of this CMS. A push makes a branch hold only the website, so it would delete that code,
+    and a server that is deployed from the branch would stop."""
+    head = _ref(conn, owner, repo, branch)
+    return bool(head) and is_cms(e.get('path') for e in gh(conn, 'GET', f'/repos/{owner}/{repo}/git/trees/{head}').get('tree') or [])
+
+
+def cms_words(owner, repo, branch):
+    return (f'{owner}/{repo} ({branch}) holds the code of this CMS. Pushing the website there would delete it and stop the CMS. '
+            'Choose another repository for the website.')
+
+
 def push(conn, owner, repo, branch, files, message, progress=lambda *a: None):
     """Make the branch hold exactly files, as one commit. Returns {'commit', 'url', 'uploaded', 'skipped', 'deleted',
     'changed'}; changed is False (and no commit is made) when the branch already holds exactly these files."""
@@ -170,6 +189,8 @@ def push(conn, owner, repo, branch, files, message, progress=lambda *a: None):
     progress('Checking what changed', 0, len(files))
     head = _ref(conn, owner, repo, branch)
     remote, have, base_tree = {}, set(), None
+    if head and holds_cms(conn, owner, repo, branch):
+        raise DeployError(cms_words(owner, repo, branch), 409)
     if head:
         commit = gh(conn, 'GET', f'/repos/{owner}/{repo}/git/commits/{head}')
         base_tree = (commit.get('tree') or {}).get('sha')
