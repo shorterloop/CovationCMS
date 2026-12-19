@@ -27,7 +27,7 @@ _local = threading.local()
 _lock = threading.RLock()
 backend = None                  # FileBackend or MySQLBackend
 DATA = None
-QUIET = ('r2/', 'media-storage/', 'jobs', 'sessions', 'rate/', 'forms/submissions/', 'publish-log', 'perf/', 'media/meta/', 'seo/pagespeed', 'team/invites', 'theme-meta/', 'grammar/', 'resets/', 'branding/logo')     # not worth an activity entry
+QUIET = ('r2/', 'media-storage/', 'jobs', 'sessions', 'rate/', 'forms/submissions/', 'publish-log', 'perf/', 'media/meta/', 'seo/pagespeed', 'team/invites', 'theme-meta/', 'grammar/', 'resets/', 'branding/logo', 'mcp/')     # not worth an activity entry
 COALESCE_SECONDS = 120          # the same person saving the same thing again within this time updates one entry
 REDACT = ('hash', 'password', 'secret', 'token', 'apiKey', 'api_key', 'clientSecret')
 SENTINEL = '__kept__'
@@ -40,6 +40,19 @@ def actor():
 
 def set_actor(user):
     _local.user = user or ''
+
+
+def via():
+    """The AI app acting for the person on this request (features/mcp.py), or ''."""
+    return getattr(_local, 'via', '')
+
+
+def set_via(name):
+    _local.via = name or ''
+
+
+def _with_via(e):
+    return {**e, 'via': via()} if via() else e
 
 
 # ---------------------------------------------------------------- encryption of saved keys (stdlib only)
@@ -284,12 +297,12 @@ def _record(key, before, after, note=''):
         return
     user, t = actor(), time.time()
     last = backend.last_activity(user, 'doc:' + key)
-    if last and last.get('kind') == 'doc' and t - last['time'] < COALESCE_SECONDS and not last.get('revertedAt') \
+    if last and last.get('kind') == 'doc' and (last.get('via') or '') == via() and t - last['time'] < COALESCE_SECONDS and not last.get('revertedAt') \
             and not getattr(_local, 'undoing', False):          # an undo is an entry of its own: what follows the log has to see it
         backend.update_activity(last['id'], after=a, time=t, summary=note or _summary(last.get('before'), a))
         return
-    backend.add_activity({'time': t, 'user': user, 'kind': 'doc', 'action': 'deleted' if after is None else 'saved',
-                          'target': 'doc:' + key, 'summary': note or _summary(before, after), 'before': b, 'after': a})
+    backend.add_activity(_with_via({'time': t, 'user': user, 'kind': 'doc', 'action': 'deleted' if after is None else 'saved',
+                                    'target': 'doc:' + key, 'summary': note or _summary(before, after), 'before': b, 'after': a}))
 
 
 def put(key, value, note=''):
@@ -316,12 +329,12 @@ def log(action, target, summary, coalesce=False, **extra):
     user, t = actor(), time.time()
     if coalesce:
         last = backend.last_activity(user, target)
-        if last and last.get('kind') == 'event' and last.get('action') == action and t - last['time'] < COALESCE_SECONDS \
+        if last and last.get('kind') == 'event' and (last.get('via') or '') == via() and last.get('action') == action and t - last['time'] < COALESCE_SECONDS \
                 and not last.get('revertedAt'):           # an edit never folds into "created": that entry undoes the whole page
             backend.update_activity(last['id'], time=t)
             return last['id']
-    return backend.add_activity({'time': t, 'user': user, 'kind': 'event', 'action': action,
-                                 'target': target, 'summary': summary, **extra})
+    return backend.add_activity(_with_via({'time': t, 'user': user, 'kind': 'event', 'action': action,
+                                           'target': target, 'summary': summary, **extra}))
 
 
 def activity(limit=50, before_id=None, target=None, user=None):

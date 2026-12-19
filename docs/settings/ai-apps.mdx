@@ -1,0 +1,68 @@
+---
+title: "AI apps"
+description: "Let Claude, ChatGPT, Cursor and other AI apps read your site and work on its drafts."
+icon: "plug"
+---
+
+The CMS has an MCP server. Any app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) can connect to it and work on the site for you: find a page, fix a sentence, write a post, add a picture, and publish if you allow that.
+
+This is different from [AI and Claude skills](/settings/ai), where the CMS itself asks Claude for help with your own key. Here the app brings its own AI, and the CMS needs no key.
+
+## Switch it on
+
+It is off until someone who can change settings opens **Manage → AI apps** and chooses **Switch on**. Switching it off stops every connected app at once.
+
+## Connect an app
+
+**AI apps** shows the address to give the app. It is your CMS's own address followed by `/_mcp`, for example `https://cms.example.com/_mcp`. Apps on the web, such as Claude and ChatGPT, need that address to be public and on https.
+
+<Steps>
+  <Step title="Add the address in the app">
+    In Claude, add a custom connector. In Claude Code, run `claude mcp add --transport http my-site https://cms.example.com/_mcp`, then `/mcp` to sign in. The screen has the steps for ChatGPT and Cursor too.
+  </Step>
+  <Step title="Sign in">
+    The app opens the admin in your browser. Sign in as you always do, with Google too.
+  </Step>
+  <Step title="Choose what it may do">
+    Pick from the list below and choose **Allow**. If you didn't start this yourself, choose **Don't allow**.
+  </Step>
+</Steps>
+
+## What an app may do
+
+| Access | What it covers |
+|---|---|
+| **Read the site** | Pages, posts and media, drafts included. Every app has this |
+| **Edit drafts** | Pages, posts, media and search details. Visitors see nothing until it is published |
+| **Edit code** | Stylesheets, scripts and other files, and scripts in pages |
+| **Publish** | Put drafts on your environments and the live site |
+
+An app acts as you. It never gets more than your [role](/people/roles) allows, and when your role changes, so does the app's access. Apps can't see people, settings, saved keys or form messages at all.
+
+Without **Edit code**, an app can't add a script to a page. Without **Publish**, its changes to a post that is already live wait in the editor until a person presses **Update**.
+
+## See and undo its work
+
+[Activity](/people/activity) shows each change under your name, with the app's name beside it. You can undo it like any other, and every page keeps its earlier versions.
+
+## Disconnect
+
+**AI apps** lists your connected apps and when each was last used. Change what one may do, or disconnect it. People who manage accounts see everyone's apps and can disconnect them.
+
+A connection also ends when you change your password, when your account is removed, or after 60 days without use.
+
+## Programs without a browser
+
+For a script or a server, choose **Make an access token** on the same screen. Give it a name, how long it works and what it may do. The token is shown once. Send it with each request:
+
+```
+Authorization: Bearer cms_pat_…
+```
+
+Keep it like a password: whoever has it can do what you chose, as you.
+
+## Good to know
+
+- Text on your pages can try to steer an AI that reads it. Give an app only the access it needs, and look at the preview before you publish.
+- The address is never answered on your [custom domain](/publish/custom-domain), only where the CMS runs.
+- With AI apps on, anyone who knows the address of the CMS can find out where its admin is, even when `ADMIN_PATH` has moved it. They still need to sign in.

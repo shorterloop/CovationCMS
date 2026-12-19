@@ -87,9 +87,10 @@ def connect(ip, port, host, scheme, timeout):
 
 
 class Fetcher:
-    def __init__(self, allowed_hosts, allowed_ports=(80, 443), cancelled=None):
+    def __init__(self, allowed_hosts, allowed_ports=(80, 443), cancelled=None, max_bytes=MAX_BYTES):
         self.hosts = {h.lower().rstrip('.') for h in allowed_hosts if h}
         self.ports = set(allowed_ports)
+        self.max_bytes = max_bytes
         self.cancelled = cancelled or (lambda: False)
         self.sem = threading.BoundedSemaphore(CONCURRENCY)
         self.lock = threading.Lock()
@@ -147,9 +148,9 @@ class Fetcher:
                 r = conn.getresponse()
                 body = b''
                 if method != 'HEAD':
-                    body = r.read(MAX_BYTES + 1)
+                    body = r.read(self.max_bytes + 1)
                 headers = {k.lower(): v for k, v in r.getheaders()}
-                return {'status': r.status, 'headers': headers, 'body': body[:MAX_BYTES], 'truncated': len(body) > MAX_BYTES, 'ip': ip}
+                return {'status': r.status, 'headers': headers, 'body': body[:self.max_bytes], 'truncated': len(body) > self.max_bytes, 'ip': ip}
             finally:
                 conn.close()
 
