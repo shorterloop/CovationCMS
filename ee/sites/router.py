@@ -69,7 +69,8 @@ def forward(h, port):
         started = True
         for k, v in r.getheaders():
             if k.lower() not in HOP:
-                h.send_header(k, v)
+                # a header folded over two lines arrives with its line break: ours go out on one line
+                h.send_header(k.replace('\r', '').replace('\n', ''), v.replace('\r', '').replace('\n', ''))
         h.send_header('Connection', 'close')
         h.end_headers()
         if h.command != 'HEAD':

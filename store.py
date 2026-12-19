@@ -117,7 +117,11 @@ class FileBackend:
         self.data = data
 
     def _path(self, key):
-        return self.data / (key + '.json')
+        base = os.path.abspath(self.data)
+        p = os.path.abspath(os.path.join(base, key + '.json'))
+        if not p.startswith(base + os.sep):
+            raise ValueError('That name is outside the data folder')
+        return pathlib.Path(p)
 
     def get(self, key):
         try:

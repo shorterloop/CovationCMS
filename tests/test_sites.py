@@ -2,6 +2,7 @@
 deleted. With files always; with MySQL too when CMS_TEST_MYSQL is host:port,user,password of a server it may use.
 """
 import http.client
+import http.server
 import json
 import os
 import pathlib
@@ -12,6 +13,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -20,6 +22,36 @@ CMS = pathlib.Path(__file__).resolve().parent.parent
 PASSWORD = secrets.token_urlsafe(18)
 ME = 'boss@example.com'
 MYSQL = os.environ.get('CMS_TEST_MYSQL', '')
+
+
+class Router(unittest.TestCase):
+    def test_a_header_stays_on_one_line(self):
+        for p in (str(CMS), str(CMS / 'ee' / 'sites')):
+            sys.path.insert(0, p)
+            self.addCleanup(sys.path.remove, p)
+        import router
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.wfile.write(b'HTTP/1.0 200 OK\r\nX-Note: one\r\n Set-Cookie: not=mine\r\nContent-Length: 2\r\n\r\nok')
+
+        class Front(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                router.forward(self, site.server_port)
+
+            def log_message(self, *a):
+                pass
+
+        servers = site, front = [http.server.HTTPServer(('127.0.0.1', 0), x) for x in (Site, Front)]
+        for s in servers:
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+            self.addCleanup(s.server_close)
+            self.addCleanup(s.shutdown)
+        with socket.create_connection(('127.0.0.1', front.server_port), 10) as c:
+            c.sendall(b'GET / HTTP/1.0\r\nHost: a\r\n\r\n')
+            raw = b''.join(iter(lambda: c.recv(9999), b''))
+        self.assertIn(b'\r\nX-Note: one Set-Cookie: not=mine\r\n', raw)
+        self.assertTrue(raw.endswith(b'\r\n\r\nok'), raw)
 
 
 class Panel:

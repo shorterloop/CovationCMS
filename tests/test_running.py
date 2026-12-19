@@ -19,6 +19,27 @@ HTTPS = {'X-Forwarded-Proto': 'https'}
 OWNER = {'email': 'owner@example.com', 'password': PASSWORD, 'siteName': 'Harbor', 'language': 'en'}
 
 
+class Names(unittest.TestCase):
+    def test_a_name_stays_in_the_data_folder(self):
+        sys.path.insert(0, str(CMS))
+        self.addCleanup(sys.path.remove, str(CMS))
+        import store
+        with tempfile.TemporaryDirectory() as d:
+            data = pathlib.Path(d) / 'cms-data'
+            data.mkdir()
+            (pathlib.Path(d) / 'outside.json').write_text('{"a": 1}')
+            (pathlib.Path(d) / 'cms-data-old').mkdir()
+            b = store.FileBackend(data)
+            b.put('blog/posts/one', {'a': 2})
+            self.assertEqual(b.get('blog/posts/one'), {'a': 2})
+            self.assertEqual(b.keys('blog/'), ['blog/posts/one'])
+            for name in ('../outside', 'blog/../../outside', '../cms-data-old/x', str(pathlib.Path(d) / 'outside')):
+                self.assertIsNone(b.get(name))
+                self.assertRaises(ValueError, b.put, name, {})
+                self.assertRaises(ValueError, b.delete, name)
+            self.assertEqual((pathlib.Path(d) / 'outside.json').read_text(), '{"a": 1}')
+
+
 class Running(unittest.TestCase):
     def setUp(self):
         self.home = pathlib.Path(tempfile.mkdtemp(prefix='cms-running-test-'))
