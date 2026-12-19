@@ -15,6 +15,8 @@ icon: "box-archive"
 
 `published/` and `environments/` don't need a backup: publishing makes them again.
 
+With [several sites on one server](/self-hosting/several-sites), the control panel makes these backups for you.
+
 ## Updating the CMS
 
 The CMS's code is the `cms/` folder; your site lives in the folders around it (or in `CMS_HOME`). To update, replace `cms/` with the new version (for example with `git pull` inside it) and restart the server. Data from older versions moves into its new place at start, and each move is checked before anything old is deleted.

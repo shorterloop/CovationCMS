@@ -36,6 +36,7 @@ the settings are saved with store.put and so appear in Activity):
 """
 import apppath  # noqa: E402  (the admin's address: /admin or ADMIN_PATH)
 import datetime
+import delivery
 import hashlib
 import json
 import os
@@ -136,7 +137,7 @@ def notify(kind, title, body='', link='', email=False):
 def _send_alert(item):
     prefs = conf()['email']
     to = [r for r in prefs.get('recipients') or [] if r]
-    if not to or not CTX.mailer.status()['configured']:
+    if not to or not CTX.mailer.status()['configured'] or delivery.off():
         return
     key = 'alert:' + item['id']
     if not _claim_mail(key):
@@ -609,7 +610,7 @@ def email_audit(aid):
     prefs = conf()['email']
     a = _get(f'health/audit/{aid}')
     to = [r for r in prefs.get('recipients') or [] if r]
-    if not a or not to or prefs.get('mode') == 'off' or not CTX.mailer.status()['configured'] or a.get('status') not in ('done', 'partial'):
+    if not a or not to or prefs.get('mode') == 'off' or not CTX.mailer.status()['configured'] or a.get('status') not in ('done', 'partial') or delivery.off():
         return 'skipped'                # a cancelled audit is not reported by email
     if prefs.get('mode') == 'critical' and not (a.get('counts') or {}).get('critical'):
         return 'skipped'
@@ -634,7 +635,7 @@ def email_summary(kind):
     prefs = conf()['email']
     to = [r for r in prefs.get('recipients') or [] if r]
     a = _latest(full=True)
-    if not a or not to or not CTX.mailer.status()['configured']:
+    if not a or not to or not CTX.mailer.status()['configured'] or delivery.off():
         return 'skipped'
     key = _summary_period(kind, datetime.datetime.now())
     if not _claim_mail(key):
@@ -1367,6 +1368,8 @@ def after_publish(env, entry, ctx):
 def _scheduler():
     while True:
         time.sleep(TICK)
+        if delivery.off():                  # a copy of a site: the original does these
+            continue
         try:
             c = conf()
             from . import _health_claude as HC

@@ -25,7 +25,7 @@ cmsconfig.apply(cmsconfig.location(_HOME))           # like wp-config.php: how t
 if (_HOME / '.env').is_file():                        # older versions kept these in .env: used until moved (below)
     for _k, _v in envfile.parse((_HOME / '.env').read_text(encoding='utf-8', errors='replace')).items():
         os.environ.setdefault(_k, _v)
-import apppath, clientip, docsproxy, features, jobs, mailer, r2, social, store, themes  # noqa: E402,E401
+import apppath, clientip, delivery, docsproxy, features, jobs, mailer, r2, sessions, social, store, themes  # noqa: E402,E401
 mimetypes.add_type('application/wasm', '.wasm')   # the grammar checker in the admin is WebAssembly
 mimetypes.add_type('text/markdown', '.md')         # the Markdown copies of pages for AI agents (features/seo.py)
 mimetypes.add_type('text/xsl', '.xsl')             # the sitemap's stylesheet
@@ -347,7 +347,6 @@ AI_BOTS = ('GPTBot', 'ClaudeBot', 'Claude-Web', 'anthropic-ai', 'CCBot', 'Google
            'Omgilibot', 'ImagesiftBot', 'Timpibot', 'AI2Bot', 'PanguBot')
 
 lock = threading.RLock()
-sessions = {}         # token -> {'user', 'expires'}
 failed_logins = {}    # ip -> (count, locked_until)
 
 
@@ -473,7 +472,7 @@ def config():
     g.setdefault('allowedEmails', [])
     g.setdefault('newUserRole', 'editor')
     c.setdefault('passwordLogin', True)
-    c.setdefault('publicUrl', '')
+    c['publicUrl'] = os.environ.get('CMS_PUBLIC_URL') or c.get('publicUrl', '')
     c.setdefault('publish', {}).setdefault('command', '')
     c['publish'].setdefault('stagingCommand', '')
     return c
@@ -535,7 +534,9 @@ def move_env_keys():
 
 
 move_env_keys()
-SETUP_CODE = secrets.token_hex(3).upper()      # printed in the terminal; the web setup asks for it from other machines
+# Printed in the terminal; the web setup asks for it from other machines. CMS_SETUP_CODE sets it from outside (the Sites
+# control panel puts it in a link for the first owner); then it is not printed.
+SETUP_CODE = os.environ.get('CMS_SETUP_CODE', '').strip().upper() or secrets.token_hex(3).upper()
 
 
 def key_status():
@@ -1517,6 +1518,10 @@ def run_deploy(env=PROD):
 
 def deliver(env, entry, user):
     """After a build: the deploy command and the R2 upload, as a background job. The log entry gets the results."""
+    if delivery.off():
+        no_search(entry, delivery.WHY)
+        features.after_publish(env, entry, sys.modules[__name__])
+        return None
     upload = r2.configured() and settings()['r2Upload']
     if not upload and not run_deploy_command_set(env):
         features.after_publish(env, entry, sys.modules[__name__])
@@ -1558,7 +1563,7 @@ def deliver(env, entry, user):
 def no_search(entry, why):
     """Search engines are not told about this publish: each row of the checklist says why."""
     entry['announced'] = True
-    entry['search'] = {k: {'state': 'skipped', 'note': why, 'time': now()} for k in ('indexnow', 'bing', 'google')}
+    entry['search'] = {k: {'state': 'skipped', 'note': why, 'time': stamp()} for k in ('indexnow', 'bing', 'google')}
     save_entry(entry)
 
 
@@ -2123,9 +2128,7 @@ def apply_db_resets():
         set_user(login, password=new)
         with lock:
             us = users(); us[login]['passwordChanged'] = stamp(); save_users(us)
-            for tk, s in list(sessions.items()):
-                if s['user'] == login:
-                    sessions.pop(tk)
+        sessions.end_all(login)
         store.log('password reset', login, 'Password reset from the database')
         done += 1
     return done
@@ -2144,9 +2147,7 @@ def rename_user(old, new):
         us = {(new if k == old else k): v for k, v in us.items()}
         us[new]['emailChanged'] = stamp()
         save_users(us)
-        for s in sessions.values():
-            if s['user'] == old:
-                s['user'] = new
+    sessions.rename(old, new)
     g = store.get(Handler.grammar_key(old), None)
     if g is not None:
         store.put(Handler.grammar_key(new), g, note='Spelling settings moved to the new email')
@@ -2243,6 +2244,53 @@ def gzipped(p, st):
     return body
 
 
+BOOT = {'error': ''}                    # what went wrong while starting, for the Sites control panel
+STOPPING = threading.Event()            # set once the process is told to stop: no new change starts
+_busy, _busy_lock = {'posts': 0}, threading.Lock()
+
+
+def stop_cleanly(server):
+    """Told to stop (SIGTERM, or the control panel closed our input): no new changes, what runs gets CMS_STOP_WAIT seconds
+    to finish (8 by default), the files get their last copy into the database, then the server ends."""
+    with _busy_lock:
+        if STOPPING.is_set():
+            return
+        STOPPING.set()
+    import filestore
+    filestore.last_copy()                              # first of all: the host may not give us the whole wait
+    until = time.time() + float(os.environ.get('CMS_STOP_WAIT') or 8)
+    while time.time() < until and (_busy['posts'] or jobs.running()):
+        time.sleep(.1)
+    lock.acquire(timeout=max(.1, until - time.time()))   # kept: no publish begins while the process ends
+    filestore.last_copy()
+    server.shutdown()
+
+
+def watch_stop(server):
+    """SIGTERM stops the server cleanly. With CMS_STOP_WITH_PARENT=1 so does the end of our input: the control panel holds
+    the other end, so its sites also stop when it is killed."""
+    import signal
+    stop = lambda *a: threading.Thread(target=stop_cleanly, args=(server,), name='stop', daemon=True).start()
+    try:
+        signal.signal(signal.SIGTERM, stop)
+    except ValueError:                                 # not the main thread
+        pass
+    if os.environ.get('CMS_STOP_WITH_PARENT') != '1':
+        return
+    fd, null = os.dup(0), os.open(os.devnull, os.O_RDONLY)   # ours alone: commands this process runs get an empty input
+    os.dup2(null, 0)
+    os.close(null)
+
+    def wait():
+        try:
+            while os.read(fd, 1024):
+                pass
+        except OSError:
+            pass
+        stop()
+    threading.Thread(target=wait, name='parent', daemon=True).start()
+
+
 class Server(ThreadingHTTPServer):
     # The admin loads some 30 modules at once and browsers open several connections each: the default queue of 5
     # waiting connections made the system reset the rest ("connection reset", a screen that failed to load).
@@ -2287,6 +2335,8 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def log_message(self, fmt, *args):
+        if self.path == '/admin/api/panel/status':     # asked every few seconds by the Sites control panel
+            return
         if self.command == 'POST' or (len(args) > 1 and str(args[1])[:1] == '5'):
             sys.stderr.write('%s %s\n' % (self.command, fmt % args))
 
@@ -2340,7 +2390,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def redirect(self, to, headers=(), status=302):
         self.send_response(status)
-        self.send_header('Location', apppath.url(to))
+        self.send_header('Location', apppath.url(to).replace('\r', '').replace('\n', ''))
         self.send_header('Content-Length', '0')
         headers = self.with_app_headers(headers)
         if getattr(self, 'is_app', False):
@@ -2386,25 +2436,34 @@ class Handler(SimpleHTTPRequestHandler):
         """The visitor's address, behind as many proxies as TRUST_PROXY says (clientip.py)."""
         return clientip.visitor(self)
 
+    # Over HTTPS the cookie's name starts with __Host-: browsers then refuse one set by another address under the same
+    # domain, so a site next to this one cannot replace someone's sign-in here.
+    SAFE_COOKIE, PLAIN_COOKIE = '__Host-cms_session', 'cms_session'
+
     def session_cookie(self, token, max_age):
-        c = f'cms_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}'
-        return c + '; Secure' if self.secure() else c
+        rest = f'={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}'
+        return self.SAFE_COOKIE + rest + '; Secure' if self.secure() else self.PLAIN_COOKIE + rest
+
+    def session(self):
+        """(token, session) of this request, or ('', None). A sign-in made over HTTPS counts only in its own cookie."""
+        for name in (self.SAFE_COOKIE, self.PLAIN_COOKIE):
+            token = self.cookie(name) or ''
+            s = sessions.get(token)
+            if s and (name == self.SAFE_COOKIE or not s.get('safe')):
+                return token, s
+        return '', None
 
     def user(self):
         # Without the site lock: a publish holds it for as long as it builds, and every page of the admin would wait.
-        # The dict lookup and pop are atomic, and users.json is replaced whole (save_json), so a read never sees half.
-        token = self.cookie('cms_session') or ''
-        s = sessions.get(token)
-        if s and s['expires'] > time.time() and s['user'] in users():
-            return s['user']
-        sessions.pop(token, None)
-        return None
+        # The sign-ins are in memory, and users.json is replaced whole (save_json), so a read never sees half.
+        s = self.session()[1]
+        return s['user'] if s and s['user'] in users() else None
 
     def start_session(self, login):
         token = secrets.token_urlsafe(32)
         with lock:
-            sessions[token] = {'user': login, 'expires': time.time() + SESSION_HOURS * 3600, 'started': stamp(),
-                               'agent': (self.headers.get('User-Agent') or '')[:300], 'ip': self.client_ip()}
+            sessions.start(token, {'user': login, 'expires': time.time() + SESSION_HOURS * 3600, 'started': stamp(), 'safe': self.secure(),
+                                   'agent': (self.headers.get('User-Agent') or '')[:300], 'ip': self.client_ip()})
             all_users = users()
             if login in all_users:
                 all_users[login]['previousLogin'] = all_users[login].get('lastLogin', '')
@@ -2734,6 +2793,18 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.starting():
             return
+        with _busy_lock:
+            stopping = STOPPING.is_set()
+            _busy['posts'] += not stopping
+        if stopping:
+            return self.fail('The CMS is restarting. Try again in a moment.', 503)
+        try:
+            self.answer_post()
+        finally:
+            with _busy_lock:
+                _busy['posts'] -= 1
+
+    def answer_post(self):
         path = urllib.parse.urlparse(self.path).path
         if self.docs(path):
             return
@@ -2756,15 +2827,29 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(405)
 
     # ---- API
-    OPEN = {('GET', 'auth/options'), ('POST', 'login'), ('GET', 'auth/google'), ('GET', 'auth/google/callback'),
+    OPEN = {('GET', 'panel/status'), ('GET', 'auth/options'), ('POST', 'login'), ('GET', 'auth/google'), ('GET', 'auth/google/callback'),
             ('GET', 'setup/status'), ('POST', 'setup/test'), ('POST', 'setup/create'), ('POST', 'setup/database'), ('POST', 'setup/admin'),
             ('GET', 'auth/reset-help'), ('POST', 'password/forgot'), ('POST', 'password/reset')}
+
+    def get_panel_status(self):
+        """For the Sites control panel that runs this CMS (CMS_PANEL_TOKEN): is it ready, what does it need, which domains
+        are its own. Nobody else gets an answer."""
+        token = os.environ.get('CMS_PANEL_TOKEN', '')
+        if not token or not hmac.compare_digest((self.headers.get('X-CMS-Panel') or '').encode(), token.encode()):
+            return self.fail('Not found', 404)
+        s, log = settings(), publish_log()
+        self.json({'ready': not BOOT['error'], 'error': BOOT['error'], 'problems': list(features.errors), 'code': CMS.name,
+                   'setupNeeded': not users(), 'siteName': s['siteName'], 'adminPath': APP, 'pid': os.getpid(), 'busy': bool(_busy['posts'] or jobs.running()),
+                   'domain': s.get('customDomain') or '',
+                   'testDomains': [e['domain'] for e in s.get('environments') or [] if e.get('domain')],
+                   'published': next((e.get('time') for e in log if (e.get('env') or PROD) == PROD), None)})
 
     # ---- first-time setup: the database, then the first account. Only while nobody has an account.
     def setup_allowed(self, b=None):
         if users():
             raise ValueError('This CMS is already set up. Sign in.')
-        if not clientip.same_computer(self) and str((b or {}).get('code', '')).strip().upper() != SETUP_CODE:
+        code = str((b or {}).get('code', '')).strip().upper()
+        if not clientip.same_computer(self) and not hmac.compare_digest(code.encode(), SETUP_CODE.encode()):
             raise ValueError('Enter the setup code shown in the terminal where the CMS runs')
 
     def get_setup_status(self):
@@ -2925,9 +3010,7 @@ class Handler(SimpleHTTPRequestHandler):
         set_user(login, password=new)
         with lock:
             us = users(); us[login]['passwordChanged'] = stamp(); save_users(us)
-            for tk, s in list(sessions.items()):
-                if s['user'] == login:
-                    sessions.pop(tk)
+        sessions.end_all(login)
         store.log('password reset', login, 'Password reset with an emailed link')
         self.json({'ok': True}, headers=[('Set-Cookie', self.start_session(login))])
 
@@ -3002,8 +3085,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.redirect('/admin', [('Set-Cookie', self.start_session(email)), ('Set-Cookie', clear)])
 
     def post_logout(self, login):
-        with lock:
-            sessions.pop(self.cookie('cms_session') or '', None)
+        sessions.end(self.session()[0])
         self.json({'ok': True}, headers=[('Set-Cookie', self.session_cookie('', 0))])
 
     def get_me(self, login):
@@ -3724,9 +3806,7 @@ class Handler(SimpleHTTPRequestHandler):
             u = users()
             u.pop(who, None)
             save_users(u)
-            for t, s in list(sessions.items()):
-                if s['user'] == who:
-                    sessions.pop(t)
+        sessions.end_all(who)
         self.json({'ok': True})
 
     # ---- a person's spelling and grammar settings (dictionary, checks turned off, ignored problems)
@@ -3770,24 +3850,12 @@ class Handler(SimpleHTTPRequestHandler):
         failed_logins.pop(key, None)
 
     def my_sessions(self, login):
-        here = self.cookie('cms_session') or ''
-        with lock:
-            live = [(t, s) for t, s in sessions.items() if s['user'] == login and s['expires'] > time.time()]
-        return [{'id': hashlib.sha256(t.encode()).hexdigest()[:16], 'current': hmac.compare_digest(t, here), 'started': s.get('started', ''),
-                 'agent': s.get('agent', ''), 'ip': s.get('ip', '')} for t, s in live]
+        here = sessions.fingerprint(self.session()[0])
+        return [{'id': k[:16], 'current': k == here, 'started': s.get('started', ''),
+                 'agent': s.get('agent', ''), 'ip': s.get('ip', '')} for k, s in sessions.of(login)]
 
     def end_sessions(self, login, keep_current=True, only=None):
-        here = self.cookie('cms_session') or ''
-        n = 0
-        with lock:
-            for t, s in list(sessions.items()):
-                if s['user'] != login or (keep_current and hmac.compare_digest(t, here)):
-                    continue
-                if only and hashlib.sha256(t.encode()).hexdigest()[:16] != only:
-                    continue
-                sessions.pop(t)
-                n += 1
-        return n
+        return sessions.end_all(login, keep=self.session()[0] if keep_current else '', only=only or '')
 
     def notify(self, to, subject, lines):
         """A short security notice by email, when email is set up. Never holds a password or a link that signs in."""
@@ -4040,8 +4108,9 @@ def boot(args):
     if apply_db_resets():
         print('Applied a password reset from the database. Sign in with the new password.')
     if not users():
-        print(f'Not set up yet. Open http://localhost:{port_of(args)}{APP} to choose the database and create the first account.\n'
-              f'From another computer, the setup asks for this code: {SETUP_CODE}')
+        print(f'Not set up yet. Open http://localhost:{port_of(args)}{APP} to choose the database and create the first account.\n' +
+              ('From another computer, open the setup link the Sites screen gives you.' if os.environ.get('CMS_SETUP_CODE') else
+               f'From another computer, the setup asks for this code: {SETUP_CODE}'))
 
 
 def main(args):
@@ -4063,12 +4132,14 @@ def main(args):
         server = Server((host, port), Handler)            # the port first: the host sees the server up at once
     except OSError:
         sys.exit(f'Port {port} is in use. Is the CMS already running? Open http://localhost:{port}{APP}')
+    watch_stop(server)
 
     def ready():
         try:
             boot(args)
-        except Exception:
+        except Exception as e:
             import traceback
+            BOOT['error'] = f'{type(e).__name__}: {e}'[:300]
             traceback.print_exc()
             print('Starting hit the error above; the CMS serves anyway.', flush=True)
         finally:

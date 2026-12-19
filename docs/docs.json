@@ -29,7 +29,7 @@
       {
         "tab": "Self-hosting",
         "groups": [
-          { "group": "Run it", "pages": ["self-hosting/server", "self-hosting/one-domain", "self-hosting/database", "self-hosting/configuration", "self-hosting/keys", "self-hosting/backups", "self-hosting/troubleshooting"] }
+          { "group": "Run it", "pages": ["self-hosting/server", "self-hosting/one-domain", "self-hosting/database", "self-hosting/configuration", "self-hosting/keys", "self-hosting/backups", "self-hosting/several-sites", "self-hosting/troubleshooting"] }
         ]
       },
       {

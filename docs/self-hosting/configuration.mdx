@@ -93,6 +93,10 @@ A few settings only owners and admins can change, in **Settings → Sign-in**: t
 | Variable | What it does |
 |---|---|
 | `CMS_HOME` | Keeps the site's files in another folder. The default is the folder above `cms/`. |
+| `CMS_PUBLIC_URL` | The address people open the CMS at, such as `https://cms.example.com`. Wins over the one in the sign-in settings. |
+| `CMS_SETUP_CODE` | Sets the code the first setup asks for from another computer. Without it, a new one is printed at every start. `/admin#setup=CODE` fills it in. |
+| `CMS_DELIVERY=off` | For a copy of a site: publishing stays on this server, and it sends no form or report emails. The [Sites control panel](/self-hosting/several-sites) sets it. |
+| `CMS_STOP_WAIT` | How many seconds a publish or another job gets to finish when the server is told to stop. 8 unless you change it. |
 | `CMS_SECURE=1` | Marks sign-in cookies Secure. |
 | `CMS_CRAWL_ALLOW_PRIVATE=1` | Lets audits fetch private addresses. For automated tests on one machine only: never set it on a server. |
 

@@ -21,6 +21,7 @@ characters. The rest lives in the store: 'deploy/settings' (connections without 
 Test mode only (CMS_ALLOW_FILES=1): CMS_DEPLOY_BASE_<PROVIDER>, CMS_DEPLOY_BASE_CFDNS and CMS_DEPLOY_BASE_DOH point the API
 calls at stub servers, and CMS_DEPLOY_POLL / CMS_DEPLOY_WAIT shorten the waits.
 """
+import delivery
 import importlib
 import os
 import pathlib
@@ -289,6 +290,7 @@ def notify(title, body):
 
 def enqueue(env_id, trigger, by=''):
     """Start a deploy of env_id, or queue one behind the running deploy. Returns the job id."""
+    delivery.check()
     pid = active()
     if not pid:
         raise ValueError('Connect a host first')
@@ -600,7 +602,7 @@ def auto_dns(pid, e, confirmed=()):
 
 def poll_once():
     pid = active()
-    if not pid:
+    if not pid or delivery.off():
         return
     for e in envs():
         if not eligible(e):

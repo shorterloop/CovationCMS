@@ -99,6 +99,17 @@ def decrypt(blob, key=None):
 
 # ---------------------------------------------------------------- file backend
 
+def _replace(tmp, p):
+    """tmp becomes p. Windows refuses while another request reads p: try again for a moment."""
+    for left in range(50, -1, -1):
+        try:
+            return tmp.replace(p)
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(.02)
+
+
 class FileBackend:
     name = 'files'
 
@@ -106,7 +117,11 @@ class FileBackend:
         self.data = data
 
     def _path(self, key):
-        return self.data / (key + '.json')
+        base = os.path.abspath(self.data)
+        p = os.path.abspath(os.path.join(base, key + '.json'))
+        if not p.startswith(base + os.sep):
+            raise ValueError('That name is outside the data folder')
+        return pathlib.Path(p)
 
     def get(self, key):
         try:
@@ -119,7 +134,7 @@ class FileBackend:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + '.tmp')
         tmp.write_text(json.dumps(value, indent=2, ensure_ascii=False), encoding='utf-8')
-        tmp.replace(p)
+        _replace(tmp, p)
 
     def delete(self, key):
         try:
@@ -188,7 +203,7 @@ class FileBackend:
                     r.update(changes)
             tmp = self._log().with_name('activity.jsonl.tmp')
             tmp.write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows[-20000:]), encoding='utf-8')
-            tmp.replace(self._log())
+            _replace(tmp, self._log())
 
     def last_activity(self, user, target):
         for r in reversed(self._read_log()[-50:]):

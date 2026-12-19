@@ -86,8 +86,8 @@ def forward(handler):
     body = handler.rfile.read(n) if n else None
     headers = {k: v for k, v in handler.headers.items() if k.lower() not in HOP}
     if handler.headers.get('Cookie'):
-        headers['Cookie'] = '; '.join(c for c in handler.headers['Cookie'].split('; ')
-                                      if not c.startswith('cms_'))          # never the CMS's own session
+        headers['Cookie'] = '; '.join(c.strip() for c in handler.headers['Cookie'].split(';')
+                                      if not c.strip().startswith(('cms_', '__Host-cms_')))      # never the CMS's own session
     peer = handler.client_address[0]
     fwd = handler.headers.get('X-Forwarded-For')
     headers['X-Forwarded-For'] = f'{fwd}, {peer}' if fwd else peer
@@ -114,7 +114,9 @@ def forward(handler):
         lk = k.lower()
         if lk in HOP:
             continue
-        handler.send_header(k, _location(v) if lk == 'location' else v)
+        v = _location(v) if lk == 'location' else v
+        # a header folded over two lines arrives with its line break: ours go out on one line
+        handler.send_header(k.replace('\r', '').replace('\n', ''), v.replace('\r', '').replace('\n', ''))
     handler.send_header('Content-Length', str(len(data)))
     handler.end_headers()
     if method != 'HEAD':

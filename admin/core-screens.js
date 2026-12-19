@@ -409,7 +409,7 @@ export async function setupWizard(root, status, done) {
   root.append(shell);
   const body = shell.querySelector('.setup__body');
   const at = i => { shell.querySelectorAll('.setup__steps span').forEach((s, j) => { s.classList.toggle('on', j === i); s.classList.toggle('done', j < i); }); body.innerHTML = ''; window.scrollTo(0, 0); };
-  let code = '', language = navigator.language && LANGUAGES.some(l => l[0] === navigator.language) ? navigator.language : 'en';
+  let code = (location.hash.match(/^#setup=([\w-]+)$/) || [])[1] || '', language = navigator.language && LANGUAGES.some(l => l[0] === navigator.language) ? navigator.language : 'en';
 
   const chooseLanguage = () => {
     at(0);
@@ -492,7 +492,10 @@ export async function setupWizard(root, status, done) {
         await api('setup/admin', { method: 'POST', json: { siteName: f.siteName.value.trim(), username: f.username.value.trim(), name: f.name.value.trim(), email: f.email.value.trim(),
           password: f.password.value, discourage: f.discourage.checked, language, code: f.code ? f.code.value.trim() : code } });
         success(f.username.value.trim());
-      } catch (err) { msg.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+      } catch (err) {
+        if (code && /setup code/i.test(err.message)) { code = ''; toast('That setup link is no longer valid. Get a new one, or enter the code.', 'error'); siteInfo(); return; }
+        msg.innerHTML = `<div class="error">${esc(err.message)}</div>`;
+      }
     };
   };
 

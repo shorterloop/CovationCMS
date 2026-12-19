@@ -14,6 +14,7 @@ Storage: 'seoskills/schedules', 'seoskills/track' (what is tracked), 'seoskills/
 check, newest first: the trend), 'seoskills/track/snap/<run>' (one check in full: keywords and links).
 """
 import datetime
+import delivery
 import hashlib
 import json
 import re
@@ -97,6 +98,8 @@ def due(S):
 def tick(S):
     """Start the schedules that are due. Called by the loop; safe to call any time."""
     started = []
+    if delivery.off():                              # a copy of a site: the original does these, and they cost money
+        return started
     for s in due(S):
         try:
             if not S.CTX.can(s['by'], 'seoskills.run'):       # the person who set it up no longer may run skills: paused, said on the schedule
