@@ -549,6 +549,17 @@ Keys can also come from the server's environment (for Docker or systemd); a key 
 | `TURNSTILE_SECRET` | Cloudflare Turnstile on forms |
 | `PAGESPEED_API_KEY` | Optional; PageSpeed works without it at a lower quota |
 
+## AI apps (MCP server)
+
+**Manage → AI apps** (`/admin/mcp`) lets Claude, ChatGPT, Cursor and any other MCP app read the site and work on its drafts as the person who connected it. Off by default; until it is on, every address below answers 404. It needs no AI key.
+
+- **Addresses**, on the CMS's own address only, never on the custom domain: `/_mcp` (the server), `/_mcp/authorize`, `/token`, `/register` and `/revoke` (sign-in), and `/.well-known/oauth-protected-resource` and `oauth-authorization-server`. Apps on the web need the CMS on public https; set the public address in Settings when a proxy changes the host name.
+- **Protocol.** Streamable HTTP with plain JSON answers and no sessions: versions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26.
+- **Sign-in.** The CMS is its own OAuth 2.1 server: PKCE (S256), client ID metadata documents, and dynamic registration that stores nothing (the `client_id` is the signed registration). Access keys last an hour, refresh keys rotate and last 60 days from the last use. Only SHA-256 hashes are kept, in `mcp/connections/`. For programs without a browser, the screen makes access tokens for 30, 90 or 365 days.
+- **Access.** Read, edit drafts, edit code and publish, chosen per connection and never more than the person's role allows. People, settings, keys and form messages have no tools. Without code access a page edit that adds a script, an `on…` attribute or the like is refused. Without publish access, a change to a live post waits as an unsaved version in the editor.
+- **Tools** call the admin's own API as the person, so history, permissions and Activity (which names the app) work as they do in the browser. To add one, write a function with `@tool(…)` in `features/_mcp_tools.py`.
+- Code: `features/mcp.py` (addresses, protocol, screen API), `features/_mcp_auth.py` (connections and keys), `features/_mcp_tools.py` (tools), `admin/sections/mcp.js`. Tests: `python3 -m unittest discover tests`.
+
 ## Activity and undo
 
 **Activity** (under Site) lists who changed what and when: pages, settings, people, keys, blog posts, forms, parts, publishes. Filter by kind or person. **Details** shows each changed field before and after, with passwords and keys hidden. **Undo** puts that thing back as it was before the change; the undo is logged too, so it can be undone. Saving a key logs that it changed, never its value. Undo refuses anything that would leave the site without an owner, change your own access, or remove one of the site's own records.

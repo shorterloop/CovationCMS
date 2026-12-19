@@ -23,6 +23,13 @@ icon: "shield-halved"
 - In the editor, scripts and `on…` attributes in pages don't run.
 - The live-site fetcher used by audits refuses private, loopback, link-local and cloud metadata addresses, and re-checks every redirect.
 
+## AI apps
+
+- [AI apps](/settings/ai-apps) are off until you switch them on. Each one signs in as a person, with OAuth and PKCE, and can do only what that person chose and their role allows.
+- An app's keys are stored only as SHA-256 hashes. Access keys work for an hour and are renewed by the app. A renewal key that is used again later ends the connection.
+- Changing a password or removing an account ends that person's connections.
+- Without the **Edit code** access, an app can't add scripts to a page.
+
 ## The admin stays out of search engines
 
 Every admin answer carries `X-Robots-Tag: noindex, nofollow, noarchive`, `Cache-Control: no-store`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: same-origin`. `/admin` is never in `sitemap.xml`, and on your custom domain it doesn't exist at all.

@@ -50,11 +50,28 @@ function fromHash() {
 }
 fromHash();
 
+// An AI app sent this person here to be allowed (features/mcp.py), and they have to sign in first, perhaps with Google:
+// its request is kept for this tab, and the screen opens once they are in.
+const ASKED = 'cms-mcp-request';
+const isRequest = url => url.startsWith('/admin/mcp?') && new URLSearchParams(url.split('?')[1]).has('connect');
+function keepRequest() {
+  const here = location.pathname + location.search;
+  if (isRequest(here)) try { sessionStorage.setItem(ASKED, JSON.stringify({ here, at: Date.now() })); } catch { /* private mode */ }
+}
+function openRequest() {
+  try {
+    const { here, at } = JSON.parse(sessionStorage.getItem(ASKED)) || {};
+    sessionStorage.removeItem(ASKED);
+    if (here && isRequest(here) && Date.now() - at < 15 * 60000) history.replaceState(null, '', here);
+  } catch { /* nothing kept */ }
+}
+
 async function start() {
   const error = where().params.get('error') || decodeURIComponent((location.hash.match(/error=([^&]*)/) || [])[1] || '');
   if (where().section === 'reset' && where().params.get('token')) return resetScreen(root, where().params.get('token'), start);
   const setup = await api('setup/status').catch(() => null);
   if (setup && setup.needed) return setupWizard(root, setup, () => { history.replaceState(null, '', '/admin'); start(); });
+  keepRequest();
   try {
     me = await api('me');
   } catch (err) {
@@ -63,6 +80,7 @@ async function start() {
     return;
   }
   if (error) history.replaceState(null, '', location.pathname);
+  openRequest();
   if (me.database === 'files' && !me.filesAllowed) return databaseGate(root, me, () => { history.replaceState(null, '', '/admin'); start(); });
   shell();
   siteMark(me.settings);
@@ -85,7 +103,7 @@ const PLACE = {
   blog: ['Content', 10], resources: ['Content', 20], glossary: ['Content', 30], faqs: ['Content', 40],
   themes: ['Look', 10], design: ['Look', 20, 'Colours and fonts'], blocks: ['Look', 30, 'Components'],
   health: ['Grow', 5], leads: ['Grow', 10], forms: ['Grow', 20], seo: ['Grow', 30], analytics: ['Grow', 40],
-  settings: ['Manage', 10], users: ['Manage', 20], consent: ['Manage', 30], ai: ['Manage', 40], code: ['Manage', 50], activity: ['Manage', 60],
+  settings: ['Manage', 10], users: ['Manage', 20], consent: ['Manage', 30], ai: ['Manage', 40], mcp: ['Manage', 45], code: ['Manage', 50], activity: ['Manage', 60],
   account: ['You', 10], grammar: ['You', 20],
 };
 const GROUP_ICON = {

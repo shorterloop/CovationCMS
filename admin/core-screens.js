@@ -202,13 +202,13 @@ function recordName(key) {
 function describeTarget(t) {
   const [kind, ...rest] = t.split(':'), what = rest.join(':');
   return { file: cleanPages(what), doc: recordName(what), env: `Environment ${what}`, secret: `Key ${what}`, media: what,
-    blog: 'Blog', urls: 'Addresses', part: `Shared part ${what}`, github: 'GitHub', webmaster: 'Search engines', seo: 'Search & AI', hosting: 'Hosting' }[kind] || t;
+    blog: 'Blog', urls: 'Addresses', part: `Shared part ${what}`, github: 'GitHub', webmaster: 'Search engines', seo: 'Search & AI', hosting: 'Hosting', mcp: 'AI apps' }[kind] || t;
 }
 
 function activityRow(r, reload) {
   const row = h(`<div class="act">
     <span class="act__who" title="${esc(r.user)}">${esc(initials(r.user))}</span>
-    <div class="act__main"><div><strong>${esc(r.user === 'system' ? 'The system' : r.user)}</strong> <span>${esc(cleanPages(r.summary))}</span></div>
+    <div class="act__main"><div><strong>${esc(r.user === 'system' ? 'The system' : r.user)}</strong>${r.via ? ` <span class="hint">with ${esc(r.via)}</span>` : ''} <span>${esc(cleanPages(r.summary))}</span></div>
       <div class="hint">${esc(describeTarget(r.target))} · <time title="${esc(new Date(r.time * 1000).toLocaleString())}">${esc(ago(new Date(r.time * 1000).toISOString()))}</time>${r.revertedAt ? ` · <span class="badge">Undone by ${esc(r.revertedBy || '')}</span>` : ''}</div>
       <div class="act__detail" hidden></div></div>
     <div class="act__actions">${r.kind === 'doc' && r.details !== false ? '<button class="btn btn-xs btn-ghost" data-show>Details</button>' : ''}${r.revertible ? '<button class="btn btn-xs" data-undo>Undo</button>' : ''}</div></div>`);

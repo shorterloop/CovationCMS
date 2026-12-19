@@ -2749,6 +2749,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.fail('Missing header', 403)
         return self.api('POST', route.split('/api/', 1)[1])
 
+    def do_DELETE(self):
+        path = urllib.parse.urlparse(self.path).path
+        if ('DELETE', path) in features.PUBLIC and not self.starting():
+            return features.PUBLIC[('DELETE', path)](self)
+        self.send_error(405)
+
     # ---- API
     OPEN = {('GET', 'auth/options'), ('POST', 'login'), ('GET', 'auth/google'), ('GET', 'auth/google/callback'),
             ('GET', 'setup/status'), ('POST', 'setup/test'), ('POST', 'setup/create'), ('POST', 'setup/database'), ('POST', 'setup/admin'),
