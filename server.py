@@ -2390,7 +2390,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def redirect(self, to, headers=(), status=302):
         self.send_response(status)
-        self.send_header('Location', apppath.url(to))
+        self.send_header('Location', apppath.url(to).replace('\r', '').replace('\n', ''))
         self.send_header('Content-Length', '0')
         headers = self.with_app_headers(headers)
         if getattr(self, 'is_app', False):

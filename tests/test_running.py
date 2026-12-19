@@ -1,6 +1,7 @@
 """Starting, stopping and signing in, from the outside: sign-ins outlive a restart, a setup code can be given, the control
 panel's status, stopping with the parent, and a copy that stays on this server."""
 import http.client
+import http.server
 import json
 import os
 import pathlib
@@ -10,8 +11,11 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import unittest.mock
+import urllib.parse
 
 CMS = pathlib.Path(__file__).resolve().parent.parent
 PASSWORD = secrets.token_urlsafe(16)
@@ -38,6 +42,38 @@ class Names(unittest.TestCase):
                 self.assertRaises(ValueError, b.put, name, {})
                 self.assertRaises(ValueError, b.delete, name)
             self.assertEqual((pathlib.Path(d) / 'outside.json').read_text(), '{"a": 1}')
+
+
+class Docs(unittest.TestCase):
+    def test_the_docs_host_gets_no_session_and_headers_stay_on_one_line(self):
+        sys.path.insert(0, str(CMS))
+        self.addCleanup(sys.path.remove, str(CMS))
+        import docsproxy
+        got = []
+
+        class Origin(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                got.append(self.headers.get('Cookie'))
+                self.wfile.write(b'HTTP/1.0 200 OK\r\nX-Note: one\r\n Set-Cookie: not=mine\r\nContent-Length: 2\r\n\r\nok')
+
+        class Front(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                docsproxy.forward(self)
+
+            def log_message(self, *a):
+                pass
+
+        servers = origin, front = [http.server.HTTPServer(('127.0.0.1', 0), x) for x in (Origin, Front)]
+        for s in servers:
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+            self.addCleanup(s.server_close)
+            self.addCleanup(s.shutdown)
+        with unittest.mock.patch.object(docsproxy, 'ORIGIN', urllib.parse.urlparse(f'http://127.0.0.1:{origin.server_port}')), \
+                socket.create_connection(('127.0.0.1', front.server_port), 10) as c:
+            c.sendall(b'GET /docs HTTP/1.0\r\nHost: a\r\nCookie: theme=dark; __Host-cms_session=one; cms_session=two;cms_state=three; lang=en\r\n\r\n')
+            raw = b''.join(iter(lambda: c.recv(9999), b''))
+        self.assertEqual(got, ['theme=dark; lang=en'])
+        self.assertIn(b'\r\nX-Note: one Set-Cookie: not=mine\r\n', raw)
 
 
 class Running(unittest.TestCase):
