@@ -1,0 +1,42 @@
+/* The Sites control panel. Everything else comes from /admin/admin.css. */
+.sp-top { display: flex; align-items: center; gap: 18px; padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.sp-top img { height: 30px; width: auto; display: block; }
+.sp-top nav { display: flex; gap: 4px; flex: 1; }
+.sp-top nav a { padding: 6px 12px; border-radius: var(--radius-sm); text-decoration: none; color: var(--muted); }
+.sp-top nav a:hover { background: var(--hover); }
+.sp-top nav a[aria-current] { background: var(--brand-tint); color: var(--brand-text); }
+.sp { max-width: 1080px; margin: 0 auto; padding: 28px 24px 64px; }
+.sp h1 { font-size: 21px; font-weight: 600; overflow-wrap: anywhere; }
+.sp h2 { font-weight: 500; }
+.sp .table .title, .sp .table th, .sp .field > label, .sp .badge, .modal .field > label { font-weight: 500; }
+.sp-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+.sp-head > :first-child { flex: 1; min-width: 200px; }
+.sp .sub, .sp-quiet { color: var(--muted); font-size: 13px; }
+.sp .table .title a { text-decoration: none; color: var(--text); }
+.sp .table .title a:hover { text-decoration: underline; }
+.sp .table th, .sp .table td { padding-inline: 18px; }
+.sp .table tr td:first-child { overflow-wrap: anywhere; }
+.sp-note { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 16px; border-radius: var(--radius); background: var(--info-tint); color: var(--text); }
+.sp-note > :first-child { flex: 1; min-width: 220px; overflow-wrap: anywhere; }
+.sp-note.is-bad { background: var(--danger-tint); }
+.sp-note.is-warn { background: var(--warn-tint); }
+.sp-facts { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 16px; margin: 0; }
+.sp-facts dt { color: var(--muted); }
+.sp-facts dd { margin: 0; overflow-wrap: anywhere; }
+.sp-back { display: inline-block; margin-bottom: 12px; text-decoration: none; color: var(--muted); }
+.sp-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sp-log li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
+.sp-gap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.sp-gap > .card { margin: 0; }
+.sp-bar { height: 4px; border-radius: 4px; background: var(--sunken); overflow: hidden; margin-top: 12px; }
+.sp-bar i { display: block; height: 100%; width: 35%; background: var(--brand); border-radius: 4px; animation: sp-run 1.4s ease-in-out infinite; }
+.setup__card.sp-door { width: min(420px, 100%); margin: 0; padding: 28px 32px; }
+@keyframes sp-run { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .sp-bar i { animation: none; width: 100%; opacity: .5; } }
+@media (max-width: 720px) {
+  .sp { padding: 20px 14px 48px; }
+  .sp-top { padding: 10px 14px; gap: 10px; flex-wrap: wrap; }
+  .sp-wide { display: none; }
+  .sp-facts, .sp-log li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .sp-facts dd { margin-bottom: 8px; }
+}

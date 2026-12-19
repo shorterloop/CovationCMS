@@ -10,6 +10,7 @@ import clientip  # the visitor's address behind proxies: TRUST_PROXY
 import collections
 import csv
 import datetime
+import delivery
 import hashlib
 import io
 import json
@@ -725,7 +726,9 @@ def prune():
 def notify(form, entry):
     c = ctx()
     result = {}
-    if not c.mailer.status()['configured']:
+    if delivery.off():
+        result['notified'] = 'This site is a copy, so nobody was emailed'
+    elif not c.mailer.status()['configured']:
         result['notified'] = 'Email is not set up, so nobody was emailed'
     elif not form['notify']['to'] and not form['autoresponder']['enabled']:
         result['notified'] = 'Nobody is set to get an email for this form'

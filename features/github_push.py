@@ -24,6 +24,7 @@ import time
 from features import _deploy_github as gh
 from features._deploy_http import DeployError, files_of
 
+import delivery
 import store
 
 SECRET = 'GITHUB_PUSH_TOKEN'
@@ -144,6 +145,8 @@ def push_env(env_id, by, trigger, note='', job=None):
            'branch': ec['branch'], 'repo': f'{c["owner"]}/{c["repo"]}' if c['repo'] else '', 'by': by, 'trigger': trigger,
            'ok': False, 'error': '', 'commit': '', 'url': '', 'uploaded': 0, 'deleted': 0, 'changed': False}
     try:
+        if delivery.off():
+            raise DeployError(delivery.WHY)
         if not e:
             raise DeployError('There is no such environment.')
         k = conn(c)
@@ -182,7 +185,7 @@ def push_env(env_id, by, trigger, note='', job=None):
 
 def after_publish(env, entry, ctx):
     c = conf()
-    if not c['repo'] or not conn(c):
+    if delivery.off() or not c['repo'] or not conn(c):
         return
     e = next((x for x in ctx.envs() if x['id'] == env), None)
     if not e or not env_conf(c, e)['auto']:
