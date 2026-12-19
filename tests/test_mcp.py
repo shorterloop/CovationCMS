@@ -482,6 +482,16 @@ class D_Tools(unittest.TestCase):
         self.assertFalse(self.all.use('publish', paths=[])[0])
         self.assertFalse(self.all.use('publish', environment='nope')[0])
 
+    def test_publishing_keeps_blank_lines_in_code_samples(self):
+        sample = '<pre><code><b>one</b>\n\n<b>two</b>\n  \n  <b>three</b></code></pre>'
+        path = self.all.ok('create_page', path='code-sample', title='Sample', copy_from='index.html')['path']
+        _, old = self.all.ok('get_page', path=path)
+        self.all.ok('edit_page', path=path, edits=[{'old_text': old, 'new_text':
+                    '<!doctype html>\n<html lang="en"><head>\n<title>Sample</title>\n<link rel="canonical" href="/code-sample/">\n'
+                    f'<meta property="og:title" content="Sample">\n<meta property="og:url" content="/code-sample/">\n</head>\n<body><main>{sample}</main></body></html>\n'}])
+        self.all.ok('publish', paths=[path], note='A code sample')
+        self.assertIn(sample, request('GET', '/code-sample/')[2].decode().replace('\r\n', '\n'))
+
     def test_the_log_names_person_and_app(self):
         self.write.ok('create_page', path='logged', title='Logged', copy_from='index.html')
         rows = owner.get('activity')
