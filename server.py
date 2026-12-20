@@ -1150,6 +1150,13 @@ def name_starter_site(name, lang=None):
             seed_parts(reset=True)
 
 
+def site_is_for(b, login):
+    """Keep the audience and purpose a new site starts with; the rest of the guidelines come later."""
+    audience, purpose = (str(b.get(k) or '').strip()[:1500] for k in ('audience', 'purpose'))
+    if audience or purpose:
+        store.put('guidelines/site', {'audience': audience, 'purpose': purpose, 'by': login, 'updatedAt': stamp()}, note='Audience and purpose of the site')
+
+
 def init_site(template=None):
     """Create site/ (first run): from the named theme, else the first built-in one (templates/starter), else one
     blank starter page. Other themes can be uploaded and used later in the admin (Themes)."""
@@ -2927,6 +2934,7 @@ class Handler(SimpleHTTPRequestHandler):
                 save_json(DATA / 'settings.json', s)
                 name_starter_site(s['siteName'], s.get('language'))
                 role = 'owner'
+                site_is_for(b, login)
             elif not made and b.get('change') and role != everyone[login].get('role') and not self.other_owner(login):
                 raise ValueError(f'{login} is the only owner of this site')
             if made or b.get('change'):
@@ -3019,7 +3027,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.setup_allowed(b)
         if store.backend.name != 'mysql' and not files_allowed():
             raise ValueError('Connect the database first')
-        audience, purpose = (str(b.get(k) or '').strip()[:1500] for k in ('audience', 'purpose'))
         login = str(b.get('email', '')).strip().lower()
         if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', login) or not valid_login(login):
             raise ValueError('Enter a valid email address')
@@ -3042,8 +3049,7 @@ class Handler(SimpleHTTPRequestHandler):
         name_starter_site(s['siteName'], s.get('language'))
         store.set_actor(login)
         set_user(login, role='owner', password=password, name=str(b.get('name') or '').strip() or None, username=username or None)
-        if audience or purpose:                  # the form asks for both; the rest of the guidelines come later
-            store.put('guidelines/site', {'audience': audience, 'purpose': purpose, 'by': login, 'updatedAt': stamp()}, note='Audience and purpose of the site')
+        site_is_for(b, login)
         store.log('set up', 'site', f'Set up the CMS; {login} is the owner')
         self.json({'ok': True}, headers=[('Set-Cookie', self.start_session(login))])
     # What each built-in route needs. GETs not listed need site.view; POSTs not listed need settings.manage.

@@ -5,25 +5,28 @@
 - the check before publishing, when it is switched on: what is about to go out is read, whoever wrote it, and a publish waits
   until it passes (before_publish, called by server.py for a publish and for moving an environment on).
 
-The check has two parts. Exact rules (words to avoid, texts a page has to carry) need no AI. The rest is judged by Claude
+The check has two parts. Exact rules (words to avoid, texts a page has to carry, and length limits: features/_guidelines_limits.py)
+need no AI. The rest is judged by Claude
 (features/_guidelines_check.py). An answer is kept by the content, the guidelines and the audience it was given for, so a
 page that did not change is not read again, and one that did can never go out on an old answer.
 
 When the check cannot be done (no key, Claude out of reach), the publish waits too: it never counts as passed.
 
-Kept in the store: guidelines/site, guidelines/settings, guidelines/pages (own audiences), guidelines/accepted, guidelines/results.
+Kept in the store: guidelines/site, guidelines/settings, guidelines/pages (own audiences), guidelines/accepted, guidelines/results,
+guidelines/limits.
 """
 import contextlib
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from . import _guidelines_check as check
+from . import _guidelines_limits as limits
 
 PERMS = {'guidelines.manage': 'Change the site guidelines and the check before publishing, and accept what it finds'}
 
 TEXTS = {'audience': 1500, 'purpose': 1500, 'voice': 8000, 'content': 8000, 'design': 8000, 'layout': 8000, 'disclosures': 8000}
 TITLES = {'audience': 'Audience', 'purpose': 'Purpose', 'voice': 'Voice', 'content': 'Content', 'design': 'Design', 'layout': 'Layout',
-          'disclosures': 'Disclosures', 'words': 'Words to avoid', 'required': 'Required text'}
+          'disclosures': 'Disclosures', 'words': 'Words to avoid', 'required': 'Required text', 'length': 'Length'}
 SETTINGS = {'mode': 'off',            # off; warn: shown before publishing; block: a publish waits until the check passes
             'where': 'production',    # production, or all: test environments too
             'ai': True,               # Claude judges the written guidelines; without it only the exact rules count
@@ -62,7 +65,7 @@ def taking_down():
 
 def on_start(ctx):
     global CTX
-    CTX = ctx
+    CTX = limits.CTX = ctx
 
 
 # ---------------------------------------------------------------- the guidelines
@@ -137,6 +140,7 @@ def as_text(g, whom, exact_rules=True):
         rows.append(('words', '\n'.join(f'- "{w["avoid"]}"' + (f': write "{w["use"]}"' if w.get('use') else '') for w in g['words'])))
         rows.append(('required', '\n'.join(f'- "{r["text"]}"' + (f', on pages under {r["pages"]}' if r.get('pages') else '')
                                            + (f', on pages that mention: {r["when"]}' if r.get('when') else '') for r in g['required'])))
+        rows.append(('length', limits.as_text()))
     body = '\n\n'.join(f'{TITLES[k]}:\n{v}' for k, v in rows if v)
     return f'<site_guidelines>\n{body}\n</site_guidelines>' if body else ''
 
@@ -170,7 +174,7 @@ def for_ai(key=None):
 def things(files, g, s):
     """files: {path: {'text', 'made', 'old'}}. Returns the exact findings and what Claude has to read, each thing once."""
     from . import ai
-    mine, exact, ask = own(), [], {}
+    mine, exact, ask, parts = own(), [], {}, limits.active()
     judged = s['ai'] and any(g[k] for k in TEXTS)
 
     def add(kind, text, whom, key, rel):
@@ -192,6 +196,8 @@ def things(files, g, s):
             exact.append({**x, 'key': key, 'pages': [rel], 'where': url})
         if f.get('made') and not it:
             continue                                   # a list of posts: its words are the posts', which are checked themselves
+        for shared, x in limits.findings(f['text'], parts, post=bool(it and f.get('made'))):
+            exact.append({**x, 'key': 'shared' if shared else key, 'pages': [rel], 'where': 'Header, menu or footer' if shared else url})
         add('page', page['main'] + (f'\nStyles in the page:\n{page["style"]}' if page['style'] and (g['design'] or g['layout']) else ''),
             for_whom(key, g, mine), key, rel)
         add('shared', page['shared'], {'audience': g['audience'], 'purpose': g['purpose']}, 'shared', rel)
@@ -398,6 +404,15 @@ def post_settings(h, login):
     h.json({'ok': True, 'settings': s})
 
 
+def get_limits(h, login):
+    h.json({**limits.get(), 'canManage': CTX.can(login, 'guidelines.manage')})
+
+
+def post_limits(h, login):
+    limits.save(h.body_json())
+    h.json({'ok': True, **limits.get()})
+
+
 def _page_key(b, login, change=False):
     from . import blog
     coll, iid = str(b.get('coll') or ''), str(b.get('id') or '')
@@ -539,6 +554,8 @@ ROUTES = {
     ('GET', 'guidelines'): ('site.view', get_all),
     ('POST', 'guidelines'): ('guidelines.manage', post_all),
     ('POST', 'guidelines/settings'): ('guidelines.manage', post_settings),
+    ('GET', 'guidelines/limits'): ('site.view', get_limits),
+    ('POST', 'guidelines/limits'): ('guidelines.manage', post_limits),
     ('GET', 'guidelines/page'): ('site.view', get_page),
     ('POST', 'guidelines/page'): ('site.view', post_page),
     ('POST', 'guidelines/check'): ('site.view', post_check),

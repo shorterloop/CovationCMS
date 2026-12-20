@@ -25,6 +25,20 @@ Owners and admins change them. Everyone else can read them.
 
 **Draft from my pages** lets Claude read your pages and fill in the fields that are still empty. Nothing is saved until you save it.
 
+## Length limits
+
+Say how many words a headline, a section heading, an intro, a button, a post title or the text in a card may have. Claude writes within the limits, and the page editor and blog editor count along while you type.
+
+The starting values come from your theme, because they follow from its design. You can change each one, give it a least as well as a most, switch it off, or switch all of them off. **Add a limit** makes one of your own, for any part of the page with a class, such as `.quote`. When you change themes, what you didn't change follows the new theme.
+
+With a theme that has no limits of its own, such as an uploaded website, they are off until you switch them on.
+
+In the check before publishing, text outside a limit is a suggestion. Mark a limit **Strict** to have it hold the publish when the check is set to **Hold until it passes**.
+
+<Note>
+Words are counted by the spaces between them, so the limits don't suit languages written without spaces, such as Japanese or Chinese. Buttons, cards and intros are recognised by their place on the page and by common class names such as `btn`, `card` and `lead`. If your theme uses other names, add a limit with the class.
+</Note>
+
 ## A page with its own audience
 
 A page or post can have its own audience and purpose, when it speaks to other people than the rest of the site. Choose **Audience and purpose** in the page's menu under Pages, in the page editor or in the blog editor, or fill it in when you make the page. What you leave empty is the site's. It stays with the page when its address changes.
@@ -47,7 +61,7 @@ An owner or admin can **accept** a finding with a reason. It then stays accepted
 
 ### With and without Claude
 
-The exact rules need no key. For the principles, audience and purpose Claude reads each changed page, on [your key](/settings/ai).
+The exact rules and length limits need no key. For the principles, audience and purpose Claude reads each changed page, on [your key](/settings/ai).
 
 If Claude can't be reached or gives no clear answer, the page counts as not checked, and with **Hold until it passes** the publish waits. To publish in the meantime, switch off **Claude judges the principles, audience and purpose**.
 

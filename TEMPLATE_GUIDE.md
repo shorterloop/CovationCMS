@@ -107,6 +107,23 @@ my-template/
 
 `blockStyles` lists the stylesheets that blocks need. When someone adds a block to a page that lacks one of them, the CMS adds a link to it in the page's `<head>`.
 
+`limits` is optional: how many words the parts of your design have room for. They are the starting values under **Guidelines › Length limits**, where each site can change them or switch them off. Without `limits`, they are off until a site switches them on.
+
+```json
+"limits": {
+  "headline": { "max": 10 },
+  "intro": { "max": 30, "classes": ["hero-text"] },
+  "button": { "max": 3, "strict": true },
+  "title": false,
+  "quote": { "name": "Quote", "classes": ["testimonial"], "min": 10, "max": 40 }
+}
+```
+
+- The built-in parts are `headline`, `title` (of a post), `heading`, `intro`, `button` and `card`. Those you leave out keep the CMS's own starting values; `false` switches one off.
+- `classes` adds class names by which a part is recognised.
+- A part of your own needs a `name` and `classes`.
+- `strict` lets the limit hold a publish on sites that have the check set to hold.
+
 ### Layouts
 
 A layout is a complete HTML page. These placeholders are filled in when someone creates a page from it:

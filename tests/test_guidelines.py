@@ -370,6 +370,50 @@ class Guidelines(unittest.TestCase):
         self.assertFalse([a for a in Claude.asked[n:] if 'BUY NOW' in a['prompt']])       # the publish goes by the same answer
         owner.post('blog/delete', {'coll': 'posts', 'ids': [first['id'], it['id']]})
 
+    def limits(self, **more):
+        d = owner.get('guidelines/limits')
+        body = {'on': True, 'parts': [p for p in d['parts'] if not p.get('own')], 'own': [], **more}
+        return owner.call('POST', 'guidelines/limits', body)
+
+    def part(self, pid):
+        return next(p for p in owner.get('guidelines/limits')['parts'] if p['id'] == pid)
+
+    def test_length_limits(self):
+        long = '<h1>' + ' '.join(['word'] * 13) + '</h1>'
+        theirs = owner.get('guidelines/limits')
+        self.assertEqual((theirs['on'], theirs['theme'], self.part('headline')['max']), (True, 'Starter', 12))        # the theme's own
+        try:
+            self.mode('block', ai=False)
+            page('t-long.html', long)
+            f = [x for x in owner.job('guidelines/check', {'path': 't-long.html'})['result']['findings'] if x['topic'] == 'length']
+            self.assertEqual([(x['must'], x['problem'], x['fix']) for x in f], [(False, 'This has 13 words. The most is 12.', 'Make it 1 word shorter.')])
+            self.goes_out()                                                       # a suggestion does not hold
+            strict = [{**p, 'strict': p['id'] == 'headline', 'max': 5 if p['id'] == 'headline' else p['max']} for p in theirs['parts']]
+            self.assertEqual(self.limits(parts=strict)[0], 200)
+            page('t-long.html', long + '<p>More</p>')
+            self.held('The most is 5.')
+            page('t-long.html', '<h1>Short and <b>clear</b></h1><blockquote class="quote">Nice</blockquote>')
+            self.goes_out()
+            self.assertEqual(self.limits(own=[{'name': 'Quote', 'classes': '.quote', 'min': 3, 'strict': True}])[0], 200)
+            page('t-long.html', '<h1>Short</h1><blockquote class="quote">Very nice</blockquote>')
+            self.held('The least is 3.')
+            owner.post('ai/complete', {'mode': 'text', 'task': 'write', 'instruction': 'Shorten', 'text': 'Hello there'})
+            self.assertIn('Quote (class quote): at least 3 words', Claude.asked[-1]['system'])
+            self.assertEqual(self.limits(on=False)[0], 200)                        # all of them off at once
+            self.goes_out()
+            owner.post('ai/complete', {'mode': 'text', 'task': 'write', 'instruction': 'Shorten', 'text': 'Hello there'})
+            self.assertNotIn('Length', Claude.asked[-1]['system'])
+        finally:
+            self.mode('off', ai=True)
+            owner.post('guidelines/limits', {'on': True, 'parts': [{**p, **p['start']} for p in theirs['parts']], 'own': []})
+
+    def test_length_limits_that_make_no_sense(self):
+        self.assertEqual(self.limits(parts=[{**self.part('headline'), 'min': 20, 'max': 5}])[0], 400)
+        self.assertEqual(self.limits(own=[{'name': 'Quote', 'classes': 'a{b}', 'max': 3}])[0], 400)
+        self.assertEqual(self.limits(own=[{'name': 'Quote', 'classes': 'quote'}])[0], 400)
+        self.assertNotEqual(Person(EDITOR).call('POST', 'guidelines/limits', {'on': False})[0], 200)
+        self.assertTrue(owner.get('guidelines/limits')['on'])
+
     def test_drafting_from_the_pages(self):
         j = owner.job('guidelines/draft', {})
         self.assertEqual(j['state'], 'done', j)
@@ -404,6 +448,53 @@ class Guidelines(unittest.TestCase):
         self.assertNotEqual(s, 200, out)
         self.assertEqual(Person(REVIEWER).get('guidelines')['canManage'], False)
 
+
+class ThemeLimits(unittest.TestCase):
+    """The limits of one theme after another, without a CMS."""
+
+    def setUp(self):
+        sys.path.insert(0, str(CMS))
+        from features import _guidelines_limits as limits
+        self.limits, self.before, self.kept, self.meta = limits, limits.CTX, {}, {}
+        store = type('Store', (), {'get': lambda s, k, d=None: self.kept.get(k, d), 'put': lambda s, k, v, note='': self.kept.update({k: v})})()
+        limits.CTX = type('Ctx', (), {'store': store, 'settings': lambda s: {'template': 'x'}, 'template_dir': lambda s, n: n, 'theme_meta': lambda s, d: self.meta})()
+
+    def tearDown(self):
+        self.limits.CTX = self.before
+        sys.path.remove(str(CMS))
+
+    def most(self):
+        return {p['id']: p['max'] for p in self.limits.active()}
+
+    def test_the_theme_gives_the_start_and_the_site_has_the_last_word(self):
+        self.meta = {'name': 'One', 'limits': {'headline': {'max': 10}, 'intro': 25, 'title': False, 'quote': {'name': 'Quote', 'classes': ['testimonial'], 'max': 40}}}
+        self.assertEqual(self.most(), {'headline': 10, 'heading': 10, 'intro': 25, 'button': 4, 'card': 30, 'quote': 40})
+        parts = [{**p, 'max': 3} if p['id'] == 'button' else p for p in self.limits.get()['parts']]
+        self.limits.save({'on': True, 'parts': parts, 'own': [{'name': 'Price', 'classes': '.price', 'max': 2}]})
+        self.meta = {'name': 'Two', 'limits': {'headline': {'max': 6}, 'button': {'max': 5}}}      # another theme: what was not changed follows it
+        self.assertEqual(self.most(), {'headline': 6, 'title': 16, 'heading': 10, 'intro': 30, 'button': 3, 'card': 30, 'own-0': 2})
+        self.limits.save({'on': False, 'parts': parts})
+        self.assertEqual((self.most(), self.limits.as_text()), ({}, ''))
+
+    def test_off_until_switched_on_without_limits_in_the_theme(self):
+        self.meta = {'name': 'Uploaded'}
+        self.assertEqual(self.most(), {})
+        self.limits.save({'on': True, 'parts': self.limits.get()['parts']})
+        self.assertEqual(self.most()['headline'], 12)
+
+    def test_a_broken_theme_file_is_left_out(self):
+        for bad in ('text', ['headline'], {'headline': 'long', 'Bad id': {'max': 3}, 'quote': {'max': 3}, 'own-0': {'name': 'A', 'classes': 'a', 'max': 1}}):
+            self.meta = {'name': 'Bad', 'limits': bad}
+            self.assertEqual([p['id'] for p in self.limits.get()['parts']], ['headline', 'title', 'heading', 'intro', 'button', 'card'], bad)
+
+    def test_what_counts_as_which_part(self):
+        self.meta = {'name': 'One', 'limits': {'headline': {'max': 10}}}
+        found = self.limits.measure('''<header><a class="btn">Get in touch</a></header><main><h1>Fresh<br>bread <b>d</b>aily</h1><p>Under the headline<p>Plain
+            <div class="b-card"><h3>Rye</h3><p>Dark loaf</p></div><button class="accordion" aria-expanded="false">A question</button><button>Go</button>
+            <article><h1 class="blg-title">Post</h1><p>Its text</p></article></main>''', self.limits.active())
+        self.assertEqual([(p['id'], text, shared) for p, text, shared in found],
+                         [('button', 'Get in touch', True), ('headline', 'Fresh bread daily', False), ('intro', 'Under the headline', False), ('heading', 'Rye', False),
+                          ('card', 'Dark loaf', False), ('button', 'Go', False), ('title', 'Post', False)])
 
 if __name__ == '__main__':
     unittest.main()

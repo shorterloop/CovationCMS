@@ -3,6 +3,7 @@ import { api, esc, h, toast, fail, modal, confirmBox, formBox, popMenu, copyText
 import { pickMedia } from '../media.js';
 import { COLL, STATUS, statusBadge, meta, toLocalInput, fromLocalInput, previewSrc, askAI, aiReady } from './shared.js';
 import { audienceBox, clearToPublish } from '../guidelines.js';
+import { limits, lengthOf } from '../limits.js';
 import { richEditor } from './rich.js';
 import { writingEditor } from './koenig.js';
 import { publishBox } from './manage.js';
@@ -102,6 +103,18 @@ export async function openEditor(coll, id, onClose = () => {}) {
   if (excerpt) excerpt.value = item.excerpt || '';
   const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
   [title, excerpt].filter(Boolean).forEach(t => { t.addEventListener('input', () => { grow(t); touch(); }); setTimeout(() => grow(t)); });
+  // Words counted against the length limits (Guidelines): the title, and the summary where the CMS shows it as the intro.
+  limits().then(parts => {
+    for (const [t, id] of [[title, onPage ? 'headline' : 'title'], [onPage ? null : excerpt, 'intro']]) {
+      const part = t && parts.find(p => p.id === id);
+      if (!part) continue;
+      const note = h('<div class="be__len hint" aria-live="off"></div>');
+      const show = () => { const l = lengthOf(t.value, part); note.textContent = t.value.trim() ? l.text : ''; note.classList.toggle('off', l.off); };
+      t.after(note);
+      t.addEventListener('input', show);
+      show();
+    }
+  });
   title.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); (excerpt || body).focus(); } });
 
   // ---- settings pane

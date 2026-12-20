@@ -863,6 +863,14 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .gl-row { display: flex; gap: 8px; width: 100%; align-items: center; }
 .gl-row .input { min-width: 0; width: auto; }
 .gl-save { display: flex; gap: 12px; align-items: center; margin: 16px 0 24px; }
+.gl-limit { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px 48px; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.gl-limit--head { border-top: 0; padding: 4px 0; color: var(--muted); font-size: 12.5px; }
+.gl-limit > input[type=checkbox], .gl-limit--head span:last-child { justify-self: center; }
+.gl-limit .input { min-width: 0; width: 100%; }
+.gl-limit .hint { display: block; }
+.gl-limit__own { display: flex; gap: 8px; align-items: center; }
+.be__len { margin: -4px 0 8px; min-height: 18px; }
+.be__len.off { color: var(--warn, #8A5B14); }
 .gl-modes { display: grid; gap: 8px; margin-bottom: 16px; }
 .gl-mode { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .gl-mode input { margin-top: 4px; }
@@ -879,5 +887,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .gl-item .btn { margin: 6px 0 0 -8px; }
 @media (max-width: 640px) {
   .gl-row { flex-wrap: wrap; padding-bottom: 8px; }
+  .gl-limit { grid-template-columns: minmax(0, 1fr) 60px 60px 40px; }
+  .gl-limit__own { flex-wrap: wrap; }
   .gl-row .input { flex: 1 1 100% !important; }
 }
