@@ -4,6 +4,8 @@
 """
 import base64
 import hashlib
+import io
+import zipfile
 import http.client
 import json
 import os
@@ -507,6 +509,49 @@ class D_Tools(unittest.TestCase):
         rows = rows if isinstance(rows, list) else rows.get('items') or rows.get('entries')
         self.assertTrue([r for r in rows if r.get('via') == 'Writer' and r['user'] == OWNER], rows[:3])
         self.assertFalse([r for r in rows if 'cms_' in json.dumps(r)])
+
+
+class D_Transfer(unittest.TestCase):
+    def test_url_capture(self):
+        from features._mcp_recovery import page_zip
+        html = '<html><body><a href="#faq">FAQ</a><a href="/panel/apply">Join</a><img src="logo.svg"></body></html>'
+        raw = page_zip(html, 'https://example.org/research/?private=value')
+        page = zipfile.ZipFile(io.BytesIO(raw)).read('index.html').decode()
+        self.assertIn('href="#faq"', page)
+        self.assertIn('https://example.org/panel/apply', page)
+        self.assertIn('https://example.org/research/logo.svg', page)
+        self.assertNotIn('private=value', page)
+
+    def test_round_trip(self):
+        reader = connect(owner, ['read'], 'Read drafts')
+        app = connect(owner, ['read', 'write', 'code'], 'Site recovery')
+        self.assertFalse({'apply_theme', 'import_site', 'export_site'} & reader.tools())
+        self.assertIn('validate_site', reader.tools())
+        html = '<html><head><title>Recovered</title></head><body><h1>Research</h1><a href="/gone/">X</a><img src="/missing.jpg"></body></html>'
+        before = app.ok('get_page', path='/')[0]['title']
+        self.assertFalse(app.use('import_site', name='bad', data='YWJj')[0])
+        self.assertFalse(app.use('import_site', name='bad', url='http://localhost/')[0])
+        self.assertFalse(app.use('apply_theme', id='absent')[0])
+        self.assertFalse(app.use('import_site', name='bad', html=html, url='https://example.com/')[0])
+        self.assertFalse(app.use('import_site', name='bad', url='https://127.0.0.1/')[0])
+        t = app.ok('import_site', name='Research', html=html)
+        self.assertEqual(app.ok('get_page', path='/')[0]['title'], before)
+        self.assertIn(t['id'], [x['id'] for x in reader.ok('list_themes')['items']])
+        app.ok('apply_theme', id=t['id'])
+        self.assertEqual(app.ok('get_page', path='/')[0]['title'], 'Recovered')
+        issues = reader.ok('validate_site')
+        self.assertTrue({'missing-asset', 'link-broken'} <= {i['code'] for i in issues['items']}, issues)
+        app.ok('edit_file', path='large.js', content='//' + secrets.token_hex(60000))
+        out = app.ok('export_site')
+        self.assertIn('next_offset', out)
+        self.assertFalse(app.use('export_site', offset=out['next_offset'], sha256='wrong')[0])
+        data = base64.b64decode(out['data'])
+        while 'next_offset' in out:
+            out = app.ok('export_site', offset=out['next_offset'], sha256=out['sha256'])
+            data += base64.b64decode(out['data'])
+        self.assertEqual(hashlib.sha256(data).hexdigest(), out['sha256'])
+        self.assertIn(b'Research', zipfile.ZipFile(io.BytesIO(data)).read('index.html'))
+        self.assertEqual(app.ok('import_site', name='Copy', data=base64.b64encode(data).decode())['pages'], 1)
 
 
 class E_OwnDomain(unittest.TestCase):

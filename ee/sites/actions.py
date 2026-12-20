@@ -55,8 +55,9 @@ class Actions:
 
         def run(job):
             job.step('Making a backup')
-            self.sites.backup(sid, 'manual')
+            name = self.sites.backup(sid, 'manual')
             self.sites.reg.log(who, sid, 'Made a backup')
+            return {'backup': name}
         self.job('Backing up', run)
 
     def _simple(self, title, fn):

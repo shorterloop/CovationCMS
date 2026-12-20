@@ -93,25 +93,75 @@ def CTX():
              'purpose': {**tools.STR, 'description': 'What the site is for.'}, 'template': {**tools.STR, 'description': 'An id from list_sites. Default: the first.'}},
             ['name', 'audience', 'purpose'], 'sites', 'sites.manage', when=sites_on)
 def create_site(s, a):
-    name = ' '.join(a['name'].split())
+    name = new_name(a['name'])
+    job = s.api('POST', 'sites/sites/create', body={'template': '', **a, 'name': name})['job']
+    return creation_result(s, job)
+
+
+def new_name(value):
+    name = ' '.join(value.split())
+    if not name:
+        raise tools.ToolError('Give the new site a name.')
     if name.casefold() in [n.casefold() for n in (F.Main().name(), *(x['name'] for x in F.SITES.reg.sites() if x['state'] != 'trash'))]:
         raise tools.ToolError(f'There is already a site called {name}, or it is being made. list_sites shows every site.')
     if F.SITES.needs_mysql():
         raise tools.ToolError('The CMS may not make databases yet. The person can connect a database user that may, in the admin under Sites, then Settings.')
-    job = s.api('POST', 'sites/sites/create', body={'template': '', **a, 'name': name})['job']
+    return name
+
+
+def wait_for_job(s, job):
     until = time.time() + CREATE_WAIT
-    while True:
+    while time.time() < until:
         j = s.api('GET', 'sites/job', {'id': job})
         if j['state'] == 'failed':
-            raise tools.ToolError(f'The site was not created: {j["error"]}')
+            raise tools.ToolError(j['error'])
         if j['state'] == 'done':
-            break
-        if time.time() > until:
-            return {'running': True, 'note': 'Still being made. list_sites shows it when it is ready. Do not create it again.'}
+            return j['result']
         time.sleep(.3)
-    site = described(F.SITES.reg.site(j['result']['id']))
+    return None
+
+
+def creation_result(s, job):
+    result = wait_for_job(s, job)
+    if result is None:
+        return {'running': True, 'note': 'Still being made. list_sites shows it when it is ready. Do not create it again.'}
+    site = described(F.SITES.reg.site(result['id']))
     later = ' Its address and preview links work once the DNS of its address is set up (guide: Several sites).' if F.SITES.apart() else ''
     return {'created': True, **site, 'note': f'Work on it with site: "{site["id"]}". That works right away.{later} Visitors see it once it is published and has a domain or a host.'}
+
+
+def managed(s, a):
+    site = find(s.login, a['site'])
+    if not site:
+        raise tools.ToolError('Full backups are for managed sites. Use export_site for the primary site.')
+    return site
+
+
+@tools.tool('list_backups', 'List full backups', 'Backups of a managed site, newest first. No backup contents.',
+            {'site': tools.SITE, **tools.PAGED}, ['site'], 'sites', 'sites.manage', when=sites_on)
+def list_backups(s, a):
+    site = managed(s, a)
+    return {'site': str(site['id']), **tools.cut(F.SITES.list_backups(site), a)}
+
+
+@tools.tool('create_backup', 'Back up a managed site', 'Make a full backup on the CMS server. Does not publish.',
+            {'site': tools.SITE}, ['site'], 'sites', 'sites.manage', when=sites_on)
+def create_backup(s, a):
+    site = managed(s, a)
+    job = s.api('POST', 'sites/site/backup', body={'id': site['id']})['job']
+    result = wait_for_job(s, job)
+    return {'site': str(site['id']), **(result or {'running': True, 'note': 'Check list_backups before continuing.'})}
+
+
+@tools.tool('restore_backup', 'Restore a backup as a new site',
+            'Only when requested. Copies a managed site backup into a separate site with a new name. Never overwrites the original.',
+            {'site': tools.SITE, 'backup': tools.STR, 'name': tools.STR}, ['site', 'backup', 'name'],
+            'sites', 'sites.manage', when=sites_on)
+def restore_backup(s, a):
+    site = managed(s, a)
+    body = {'id': site['id'], 'backup': a['backup'], 'name': new_name(a['name'])}
+    job = s.api('POST', 'sites/site/restore', body=body)['job']
+    return creation_result(s, job)
 
 
 def connect(feature):

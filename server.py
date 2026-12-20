@@ -449,6 +449,16 @@ def page_rel(rel, base=None):
     return rel + '.html'
 
 
+def export_zip(buf, what):
+    if what == 'published' and not PUBLISHED.exists():
+        raise ValueError('Nothing has been published')
+    src = PUBLISHED if what != 'drafts' and PUBLISHED.exists() else SITE
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for p in walk(src):
+            z.write(p, rel_of(p, src))
+    return src
+
+
 def walk(base, exts=None):
     out = []
     if not base.exists():
@@ -3582,11 +3592,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.json({'ok': True})
 
     def get_export(self, login):
-        src = PUBLISHED if self.query().get('what') != 'drafts' and PUBLISHED.exists() else SITE
         buf = io.BytesIO()
-        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
-            for p in walk(src):
-                z.write(p, rel_of(p, src))
+        src = export_zip(buf, self.query().get('what'))
         name = f'{slug(settings()["siteName"])}-{"published" if src == PUBLISHED else "drafts"}-{now():%Y-%m-%d}.zip'
         self.send(buf.getvalue(), 'application/zip', headers=[('Content-Disposition', f'attachment; filename="{name}"')])
 

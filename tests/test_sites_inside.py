@@ -308,6 +308,24 @@ class WithFiles(Base, unittest.TestCase):
         me.do('sites/site/start', {'id': sid})
         self.assertEqual(ann.open(sid), 403)
 
+    def test_mcp_recovery(self):
+        self.me.api('mcp/switch', {'on': True})
+        self.on()
+        site = str(self.create('Basin'))
+        use = self.app(self.me, 'write', 'sites', 'code')
+        self.assertNotIn('restore_backup', self.app(self.me, 'code').tools())
+        self.assertIn('primary', use('create_backup', True, site='0'))
+        self.assertIn('no such backup', use('restore_backup', True, site=site, backup='missing', name='Archive'))
+        t = use('import_site', site=site, name='Panel', html='<html><head><title>Panel</title></head><body>Draft</body></html>')
+        use('apply_theme', site=site, id=t['id'])
+        backup = use('create_backup', site=site)['backup']
+        self.assertIn(backup, [b['name'] for b in use('list_backups', site=site)['items']])
+        restored = use('restore_backup', site=site, backup=backup, name='Archive')
+        self.assertNotEqual(restored['id'], site)
+        for sid in (site, restored['id']):
+            self.assertEqual(use('get_page', site=sid, path='/')['title'], 'Panel')
+        self.assertNotEqual(use('get_page', site='0', path='/')['title'], 'Panel')
+
     def test_an_ai_app_makes_a_site_and_works_on_it(self):
         cms, me = self.cms, self.me
         me.api('mcp/switch', {'on': True})
@@ -359,7 +377,8 @@ class WithFiles(Base, unittest.TestCase):
         me.api('sites/site/access', {'id': basin, 'login': ANN, 'role': 'reviewer'})
         use = self.app(ann, 'write', 'sites')
         self.assertEqual([s['name'] for s in use('list_sites')['sites']], ['Harbor', 'Basin'])
-        self.assertNotIn('create_site', use.tools())
+        self.assertFalse({'create_site', 'create_backup', 'list_backups', 'restore_backup'} & set(use.tools()))
+        self.assertIn('role', use('create_backup', True, site='Basin'))
         self.assertIn('role', use('create_site', True, name='New', audience='a', purpose='b'))
         self.assertIn('no site called', use('get_site', True, site='Cove'))
         self.assertIn('role', use('create_page', True, site='Basin', path='x', title='X', copy_from='/'))      # an editor here, a reviewer there
