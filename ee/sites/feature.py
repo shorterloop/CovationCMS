@@ -24,6 +24,7 @@ import apppath  # noqa: E402
 import clientip  # noqa: E402
 import cmsconfig  # noqa: E402
 import jobs  # noqa: E402
+import mcptools  # noqa: E402
 import mysql  # noqa: E402
 import registry  # noqa: E402
 import router  # noqa: E402
@@ -125,6 +126,7 @@ def switch_off():
 def on_start(ctx):
     global CTX
     CTX = ctx
+    mcptools.connect(sys.modules[__name__])
     db = folder() / 'panel.db'
     if not db.is_file() or cannot():
         return

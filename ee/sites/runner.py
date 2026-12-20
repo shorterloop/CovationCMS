@@ -47,9 +47,9 @@ def ask(port, token, timeout=5):
         c.close()
 
 
-def tell(port, token, route, body):
-    """Something only we may ask of a site: route is panel/enter or panel/leave (server.py). Returns its answer."""
-    c = http.client.HTTPConnection('127.0.0.1', port, timeout=30)
+def tell(port, token, route, body, seconds=30):
+    """Something only we may ask of a site: route is panel/enter, panel/leave or panel/tool (server.py). Returns its answer."""
+    c = http.client.HTTPConnection('127.0.0.1', port, timeout=seconds)
     try:
         c.request('POST', '/admin/api/' + route, json.dumps(body), {'X-CMS-Panel': token, 'X-CMS': '1', 'Host': '127.0.0.1', 'Content-Type': 'application/json'})
         r = c.getresponse()

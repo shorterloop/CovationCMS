@@ -27,7 +27,7 @@ from features import _health_net as net
 
 CTX = None
 PREFIX = 'mcp/connections/'
-SCOPES = ('read', 'write', 'code', 'publish')      # read is always given
+SCOPES = ('read', 'write', 'code', 'publish', 'sites')      # read is always given
 ACCESS_SECONDS = 3600
 REFRESH_SECONDS = 60 * 86400                        # since the last use
 CODE_SECONDS = 300
@@ -37,6 +37,7 @@ TOKEN = re.compile(r'^cms_(at|rt|pat)_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$')
 LOOPBACK = ('127.0.0.1', 'localhost', '::1')
 BAD_SCHEMES = {'javascript', 'data', 'vbscript', 'file', 'blob', 'about', 'view-source', 'filesystem', 'ftp', 'ws', 'wss', 'mailto', 'tel'}
 _lock = threading.RLock()
+SITES = None                                        # the other sites of this CMS (ee/sites/mcptools.py), when it can run several
 _codes = {}                                         # sha256(code) -> what was allowed
 
 
@@ -74,6 +75,8 @@ def allowed_scopes(login):
         out.append('code')
     if perms & {'publish', 'promote', 'blog.publish'}:
         out.append('publish')
+    if SITES and SITES.on(login):
+        out.append('sites')
     return out
 
 

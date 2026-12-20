@@ -2894,7 +2894,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(405)
 
     # ---- API
-    OPEN = {('GET', 'panel/status'), ('POST', 'panel/enter'), ('POST', 'panel/leave'), ('GET', 'auth/site'), ('GET', 'auth/options'), ('POST', 'login'), ('GET', 'auth/google'), ('GET', 'auth/google/callback'),
+    OPEN = {('GET', 'panel/status'), ('POST', 'panel/enter'), ('POST', 'panel/leave'), ('POST', 'panel/tool'), ('GET', 'auth/site'), ('GET', 'auth/options'), ('POST', 'login'), ('GET', 'auth/google'), ('GET', 'auth/google/callback'),
             ('GET', 'setup/status'), ('POST', 'setup/test'), ('POST', 'setup/create'), ('POST', 'setup/database'), ('POST', 'setup/admin'),
             ('GET', 'auth/reset-help'), ('POST', 'password/forgot'), ('POST', 'password/reset')}
 
@@ -2968,6 +2968,17 @@ class Handler(SimpleHTTPRequestHandler):
                 _tickets.pop(t, None)
         sessions.end_all(login)
         self.json({'ok': True})
+
+    def post_panel_tool(self):
+        """An AI app connected to the CMS that runs this one works on this site, as a person with an account here."""
+        mcp = next((m for m in features.modules if m.__name__ == 'features.mcp'), None)
+        if not self.from_panel() or not mcp:
+            return self.fail('Not found', 404)
+        b = self.body_json()
+        if b.get('login') not in users():
+            raise ValueError('That person has no account here')
+        store.set_actor(b['login'])
+        self.json(mcp.from_panel(self, b))
 
     def get_auth_site(self):
         login, until = _tickets.pop(self.query().get('ticket', ''), ('', 0))

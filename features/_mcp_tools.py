@@ -21,6 +21,7 @@ import urllib.parse
 from html.parser import HTMLParser
 
 from features import _health_net as net
+from features import _mcp_auth as auth
 
 CTX = None
 PAGE_CHARS = 60_000
@@ -236,11 +237,13 @@ PATH = {**STR, 'description': 'The page, as list_pages gives it (about.html) or 
 PAGED = {'limit': {**INT, 'description': 'At most 200.'}, 'offset': INT}
 COLL = {'type': 'string', 'enum': COLLS, 'description': 'posts (the blog), resources (guides, e-books, templates) or glossary (terms). Default: posts.'}
 NOTE = {**STR, 'description': 'What changed, for the publishing history.'}
+SITE = {**STR, 'description': 'The site to work on, an id from list_sites. Default: the first.'}
 
 
-def tool(name, title, description, props=None, required=(), scope='read', perm='site.view', destructive=False, open_world=False):
+def tool(name, title, description, props=None, required=(), scope='read', perm='site.view', destructive=False, open_world=False, when=None):
+    """when: a function that says whether the tool is there at all now."""
     def add(fn):
-        TOOLS[name] = {'fn': fn, 'scope': scope, 'perm': perm, 'spec': {
+        TOOLS[name] = {'fn': fn, 'scope': scope, 'perm': perm, 'when': when, 'spec': {
             'name': name, 'title': title, 'description': description,
             'inputSchema': {'type': 'object', 'properties': props or {}, 'required': list(required), 'additionalProperties': False},
             'annotations': {'title': title, 'readOnlyHint': name.startswith(('get_', 'list_', 'search_')), 'destructiveHint': destructive,
@@ -251,7 +254,19 @@ def tool(name, title, description, props=None, required=(), scope='read', perm='
 
 def available(conn):
     perms = CTX.perms_of(conn['user'])
-    return {n: t for n, t in TOOLS.items() if t['scope'] in conn['scopes'] and t['perm'] in perms}
+    far = reaches(conn)                                # on another site their role can be another: that site decides
+    out = {n: t for n, t in TOOLS.items() if t['scope'] in conn['scopes'] and (t['perm'] in perms or (far and t['scope'] != 'sites')) and (not t['when'] or t['when']())}
+    return {n: with_site(t) if t['scope'] != 'sites' else t for n, t in out.items()} if far else out
+
+
+def reaches(conn):
+    """May this connection work on the other sites of this CMS? (ee/sites/mcptools.py)"""
+    return 'sites' in conn['scopes'] and bool(auth.SITES) and auth.SITES.on(conn['user'])
+
+
+def with_site(t):
+    schema = t['spec']['inputSchema']
+    return {**t, 'spec': {**t['spec'], 'inputSchema': {**schema, 'properties': {**schema['properties'], 'site': SITE}}}}
 
 
 @tool('get_site', 'Site overview', 'The site, its environments (where drafts are published, in order), how many draft changes wait for each, and what this connection may do. Start here.')
@@ -712,9 +727,18 @@ def check_args(schema, v, where='arguments'):
 def run(name, args, conn, origin):
     """The result of tools/call. Problems go to the AI as an error it can act on."""
     t = TOOLS[name]
+    far = reaches(conn)
     try:
+        if t['when'] and not t['when']():
+            raise ToolError('Several sites are switched off in this CMS. The person can switch them on in the admin, under Settings, Advanced.')
         if t['scope'] not in conn['scopes']:
             raise ToolError(f'This connection may not do this ({t["scope"]}). The person can allow it in the admin, under AI apps, if their role can do it.')
+        if far and t['scope'] != 'sites' and 'site' in args:
+            args = dict(args)
+            check_args(SITE, args['site'], 'site')
+            got = auth.SITES.call(conn, args.pop('site'), name, args)
+            if got is not None:
+                return got
         if t['perm'] not in CTX.perms_of(conn['user']):
             raise ToolError('The role of the person who connected this app does not allow this')
         check_args(t['spec']['inputSchema'], args)
@@ -722,6 +746,8 @@ def run(name, args, conn, origin):
     except (ToolError, ValueError) as e:
         return {'content': [{'type': 'text', 'text': str(e) or 'That did not work'}], 'isError': True}
     facts, text = got if isinstance(got, tuple) else (got, None)
+    if (far or conn.get('far')) and t['scope'] != 'sites':
+        facts = {'on_site': CTX.settings()['siteName'], **facts}
     content = [{'type': 'text', 'text': json.dumps(facts, ensure_ascii=False)}]
     if text is not None:
         content.append({'type': 'text', 'text': text})
