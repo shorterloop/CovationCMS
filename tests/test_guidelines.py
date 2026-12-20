@@ -315,6 +315,7 @@ class Guidelines(unittest.TestCase):
     def test_environments_moving_on(self):
         owner.post('settings', {'environments': [{'id': 'qa', 'name': 'QA'}]})
         try:
+            self.assertEqual(owner.call('POST', 'publish/promote', {'from': '../drafts'})[0], 400)
             page('t-env.html', 'BUY NOW')
             self.goes_out(env='qa')                                               # only the live site is checked
             s, out = owner.call('POST', 'publish/promote', {'from': 'qa'})

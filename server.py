@@ -1955,6 +1955,9 @@ def put_on(env, snapshot):
 
 def promote(user, source, note=''):
     """Move what is on source to the next environment, exactly as it is."""
+    source = next((e for e in env_ids() if e == source), '')      # the site's own name for it: it becomes a folder
+    if not source:
+        raise ValueError('Unknown environment')
     target = next_env(source)
     if not target:
         raise ValueError('Production is the last environment')
