@@ -191,8 +191,12 @@ def absolutize(text, rel, root):
         slash = '/' if path.endswith('/') and resolved != '.' else ''      # "about/" stays a folder address
         return '/' + ('' if resolved == '.' else resolved) + slash + (sep + rest if sep else '')
 
+    return rewrite_urls(text, fix)
+
+
+def rewrite_urls(text, fix):
     text = ATTR_URL.sub(lambda m: m.group(1) + m.group(2) + fix(m.group(3)) + m.group(2), text)
-    text = SRCSET.sub(lambda m: m.group(1) + m.group(2) + ', '.join(
+    text = SRCSET.sub(lambda m: m.group(0) if 'data:' in m.group(3) else m.group(1) + m.group(2) + ', '.join(
         ' '.join([fix(p.strip().split(' ')[0])] + p.strip().split(' ')[1:]) for p in m.group(3).split(',') if p.strip()
     ) + m.group(2), text)
     return text

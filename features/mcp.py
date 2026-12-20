@@ -17,6 +17,7 @@ import urllib.parse
 
 from features import _mcp_auth as auth
 from features import _mcp_tools as tools
+from features import _mcp_recovery  # registers site transfer and validation tools
 from features import guidelines
 
 CTX = None
@@ -30,9 +31,9 @@ MAX_BODY = 8 * 1024 * 1024
 SCOPE_INFO = {
     'read': ('Read the site', 'Pages, posts and media, drafts included. Never people, settings, keys or form messages.'),
     'write': ('Edit drafts', 'Pages, posts, media and search details. Visitors see nothing until it is published.'),
-    'code': ('Edit code', 'Stylesheets, scripts and other files, and scripts in pages.'),
+    'code': ('Edit code', 'Stylesheets, scripts and other files, scripts in pages, theme imports and switches, and static ZIP exports.'),
     'publish': ('Publish', 'Put drafts on your environments and the live site, as far as your role allows.'),
-    'sites': ('Other sites', 'All of the above on every other site of this CMS you can open, and new sites if your role can make them.'),
+    'sites': ('Other sites', 'All of the above on every other site of this CMS you can open, and site creation, backups and recovery into new sites for site managers.'),
 }
 
 

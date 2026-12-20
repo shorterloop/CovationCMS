@@ -246,7 +246,7 @@ def tool(name, title, description, props=None, required=(), scope='read', perm='
         TOOLS[name] = {'fn': fn, 'scope': scope, 'perm': perm, 'when': when, 'spec': {
             'name': name, 'title': title, 'description': description,
             'inputSchema': {'type': 'object', 'properties': props or {}, 'required': list(required), 'additionalProperties': False},
-            'annotations': {'title': title, 'readOnlyHint': name.startswith(('get_', 'list_', 'search_')), 'destructiveHint': destructive,
+            'annotations': {'title': title, 'readOnlyHint': name.startswith(('get_', 'list_', 'search_', 'validate_', 'export_')), 'destructiveHint': destructive,
                             'openWorldHint': open_world}}}
         return fn
     return add
@@ -580,6 +580,26 @@ class _Anywhere:
         return True
 
 
+def download(url):
+    if not url.startswith('https://'):
+        raise ToolError('The address must start with https://')
+    f = net.Fetcher((), (443,), max_bytes=MAX_DOWNLOAD)
+    f.hosts = _Anywhere()
+    r = f.get(url)
+    if r.get('error') or r.get('status') != 200:
+        raise ToolError('That file could not be fetched: ' + (r.get('error') or f'the server answered {r.get("status")}'))
+    if r['truncated']:
+        raise ToolError('That file is larger than 20 MB. Ask the person to upload it in the admin instead.')
+    return r
+
+
+def decode_data(data):
+    try:
+        return base64.b64decode(re.sub(r'^data:[^,]*,|\s+', '', data), validate=True)
+    except ValueError:
+        raise ToolError('data is not valid base64')
+
+
 @tool('upload_media', 'Add a file to the media library', 'Add a picture, video or document from a public https address (url), or a small one as base64 (data). Answers with the address to use in a page.',
       {'name': {**STR, 'description': 'The file name with its ending, for example team-photo.jpg.'}, 'url': STR, 'data': {**STR, 'description': 'The file as base64, at most 5 MB.'},
        'alt': {**STR, 'description': 'What the picture shows, for people who cannot see it.'}}, ['name'], 'write', 'media.manage', open_world=True)
@@ -587,21 +607,9 @@ def upload_media(s, a):
     if bool(a.get('url')) == bool(a.get('data')):
         raise ToolError('Give url or data, one of them')
     if a.get('url'):
-        if not a['url'].startswith('https://'):
-            raise ToolError('The address must start with https://')
-        f = net.Fetcher((), (443,), max_bytes=MAX_DOWNLOAD)
-        f.hosts = _Anywhere()
-        r = f.get(a['url'])
-        if r.get('error') or r.get('status') != 200:
-            raise ToolError('That file could not be fetched: ' + (r.get('error') or f'the server answered {r.get("status")}'))
-        if r['truncated']:
-            raise ToolError('That file is larger than 20 MB. Ask the person to upload it in the admin, under Media.')
-        raw = r['body']
+        raw = download(a['url'])['body']
     else:
-        try:
-            raw = base64.b64decode(re.sub(r'^data:[^,]*,|\s+', '', a['data']), validate=True)
-        except ValueError:
-            raise ToolError('data is not valid base64')
+        raw = decode_data(a['data'])
     m = s.api('POST', 'media/upload', {'name': pathlib.PurePosixPath(a['name']).name}, raw=raw)
     if a.get('alt'):
         s.api('POST', 'media/meta', body={'path': m['path'], 'alt': a['alt']})
