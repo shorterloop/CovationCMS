@@ -180,7 +180,9 @@ def fix_head(text, rel, st):
     new = ''.join(out)
     if not cuts:
         new = text[:at] + '\n'.join(x for x in (add_canon, add_og) if x) + '\n' + text[at:]
-    new = re.sub(r'\n[ \t]*\n(?=[ \t]*<)', '\n', new) if new.count('\n\n') > text.count('\n\n') else new
+    if new.count('\n\n') > text.count('\n\n'):          # only in the head: a blank line in the body can be part of a code sample
+        i = head_end(new)
+        new = re.sub(r'\n[ \t]*\n(?=[ \t]*<)', '\n', new[:i]) + new[i:]
     return new, keep
 
 
