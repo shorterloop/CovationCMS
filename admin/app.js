@@ -161,7 +161,7 @@ function siteMark(s) {
   if (!el) return;
   const letter = esc((s.siteName || 'S')[0].toUpperCase());
   const tries = [];
-  if (s.favicon) for (const f of ['apple-touch-icon.png', 'icon-192.png', 'favicon.svg', 'icon-32.png']) tries.push(`/preview/_cms/${f}?v=${encodeURIComponent(s.favicon)}`);
+  if (s.favicon) for (const f of ['apple-touch-icon.png', 'icon-192.png', 'favicon.svg', 'icon-32.png']) tries.push(`/admin/preview/_cms/${f}?v=${encodeURIComponent(s.favicon)}`);
   if (s.siteLogo) tries.push(`/admin/brand-logo?v=${encodeURIComponent(s.siteLogo)}`);
   const next = i => {
     if (i >= tries.length) { el.classList.remove('side__logo--pic'); el.innerHTML = letter; return; }
@@ -1084,7 +1084,7 @@ async function settingsPage(main) {
   // ---- the custom domain: features/sitewide.py and sections/sitewide.js (the Domain tab)
 
   const pub = h(`<section class="card"><div class="card__head"><h2>Publishing</h2></div><div class="card__body">
-    <p>Publish builds the finished site on this server, and this server shows it at <a href="/" target="_blank">/</a>. To put it on another host, see <a href="/admin/settings/domain">Hosting and domain</a>.</p>
+    <p>Publish builds the finished site on this server, and ${/^\/admin\//.test(me.settings.viewUrl) ? `you can look at it <a href="${esc(me.settings.viewUrl)}" target="_blank">here</a>, signed in` : 'this server shows it at <a href="/" target="_blank">/</a>'}. To put it on another host, see <a href="/admin/settings/domain">Hosting and domain</a>.</p>
     <p style="margin-top:10px"><strong>After publishing, run:</strong> ${s.deployCommand ? `<code>${esc(s.deployCommand)}</code>` : '<span class="hint">nothing</span>'}</p>
     ${Object.entries(s.commands || {}).map(([env, cmd]) => `<p style="margin-top:6px"><strong>After publishing to ${esc(env)}, run:</strong> <code>${esc(cmd)}</code></p>`).join('')}
     <p class="hint" style="margin-top:6px">To put the site on Cloudflare, Netlify, Vercel, Firebase, AWS, GitHub Pages or any other host after every publish, connect it in <a href="/admin/settings/domain">Hosting and domain</a>. Whoever runs this server can also set a command to run after each publish (see the README).</p></div></section>`);

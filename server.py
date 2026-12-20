@@ -579,8 +579,14 @@ def settings():
     s['adminOffCustomDomain'] = True       # the custom domain only ever serves the static site; an old False is ignored
     s['liveUrl'] = (f"https://{s['customDomain']}" if s['customDomain'] else '') or s['siteUrl'].rstrip('/')   # the primary domain
     # where "View the live site" goes: the domain, else the host's own address (<project>.pages.dev), else this server
-    s['viewUrl'] = s['liveUrl'] or (f"https://{s['cnameTarget']}" if s.get('cnameTarget') else '') or (PUBLISHED_AT if FRONT else '/')
+    s['viewUrl'] = s['liveUrl'] or (f"https://{s['cnameTarget']}" if s.get('cnameTarget') else '') or published_here()
     return s
+
+
+def published_here():
+    """Where this server shows the published site on the address the CMS runs at. With other sites at that address it is
+    only for people who signed in."""
+    return f'{apppath.APP}/env/{PROD}/' if apppath.MOUNT else PUBLISHED_AT if FRONT else '/'
 
 
 DOMAIN = re.compile(r'^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$')
@@ -2289,6 +2295,7 @@ def gzipped(p, st):
 
 # Set by the CMS that runs this one as one of its sites (ee/sites/feature.py): where to ask it, its own address, our number.
 PANEL_HOME, PANEL_URL, PANEL_SITE = (os.environ.get(k, '') for k in ('CMS_PANEL_HOME', 'CMS_PANEL_URL', 'CMS_PANEL_SITE'))
+PANEL_APP = os.environ.get('CMS_PANEL_APP') or APP          # and where its admin is
 TICKET_SECONDS = 60
 _tickets = {}                           # people it sends here, signed in already: {ticket: (login, until)}. Each works once
 BOOT = {'error': ''}                    # what went wrong while starting, for the Sites control panel
@@ -2488,6 +2495,10 @@ class Handler(SimpleHTTPRequestHandler):
         proto = self.headers.get('X-Forwarded-Proto') or 'http'
         return f'{proto}://{self.headers.get("Host", "localhost")}'
 
+    def public_url(self):
+        """base_url() for what answers without a sign-in (forms, AI apps, shared links): /_… goes behind it."""
+        return self.base_url() + apppath.MOUNT
+
     def client_ip(self):
         """The visitor's address, behind as many proxies as TRUST_PROXY says (clientip.py)."""
         return clientip.visitor(self)
@@ -2555,6 +2566,8 @@ class Handler(SimpleHTTPRequestHandler):
             d = s['customDomain'].lower()
             names |= {d, 'www.' + d, d[4:] if d.startswith('www.') else d}
         names |= {str(e.get('domain') or '').lower() for e in s.get('environments') or [] if e.get('domain')}
+        if apppath.MOUNT:                               # the address shared with other sites is never this site's own
+            names.discard(urllib.parse.urlsplit(self.base_url()).hostname)
         return bool(host) and host in names
 
     def admin_off_here(self):
@@ -2596,10 +2609,16 @@ class Handler(SimpleHTTPRequestHandler):
         """The address belongs to another site this CMS runs, which answered."""
         return any(fn(self) for fn in features._each('answer_host'))
 
+    def asked_for(self):
+        """The path of the request. A public endpoint asked for below the admin's path is the endpoint (apppath.public_path)."""
+        path = urllib.parse.urlparse(self.path).path
+        inner = apppath.public_path(path)
+        return inner if any(p == inner for _, p in features.PUBLIC) else path
+
     def do_GET(self):
         if self.elsewhere() or self.starting():
             return
-        path = urllib.parse.urlparse(self.path).path
+        path = self.asked_for()
         if self.docs(path):
             return
         if self.front_or_published(path):
@@ -2637,7 +2656,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.redirect(APP + '/env/staging/' + sub[len('/staging/'):])
         if sub.startswith('/env/'):
             env, _, rest = sub[len('/env/'):].partition('/')
-            if env not in env_ids() or env == PROD:
+            if env not in env_ids() or env == PROD and not apppath.MOUNT:
                 return self.send('Not found', 'text/plain; charset=utf-8', 404)
             if not _ and not rest:
                 return self.redirect(f'{APP}/env/{env}/')
@@ -2870,7 +2889,7 @@ class Handler(SimpleHTTPRequestHandler):
                 _busy['posts'] -= 1
 
     def answer_post(self):
-        path = urllib.parse.urlparse(self.path).path
+        path = self.asked_for()
         if self.docs(path):
             return
         if ('POST', path) in features.PUBLIC:
@@ -2888,7 +2907,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_DELETE(self):
         if self.elsewhere():
             return
-        path = urllib.parse.urlparse(self.path).path
+        path = self.asked_for()
         if ('DELETE', path) in features.PUBLIC and not self.starting():
             return features.PUBLIC[('DELETE', path)](self)
         self.send_error(405)
@@ -3265,7 +3284,7 @@ class Handler(SimpleHTTPRequestHandler):
         out_envs = []
         for e in envs():
             row = {**e, 'published': env_dir(e['id']).exists(), 'last': last(e['id']), 'next': next_env(e['id']),
-                   'url': (live_address() or '/') if e['id'] == PROD else f'{APP}/env/{e["id"]}/', 'r2Folder': r2.folder(e['id']) if r2.configured() else ''}
+                   'url': (live_address() or published_here()) if e['id'] == PROD else f'{APP}/env/{e["id"]}/', 'r2Folder': r2.folder(e['id']) if r2.configured() else ''}
             if e['id'] != PROD:
                 row['waiting'] = waiting(e['id'])
             out_envs.append(row)

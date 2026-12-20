@@ -18,7 +18,7 @@ function problem(message) {
 async function start() {
   if (!token) return problem('This link has no invitation in it. Open the link from your email again.');
   let inv;
-  try { inv = await call('/_team/invite?token=' + encodeURIComponent(token)); } catch (err) { return problem(err.message); }
+  try { inv = await call('/admin/_team/invite?token=' + encodeURIComponent(token)); } catch (err) { return problem(err.message); }
   card.innerHTML = `
     <h1>Join ${esc(inv.siteName || 'the website')}</h1>
     <p class="hint">${esc(inv.by)} invited <strong>${esc(inv.email)}</strong> as <strong>${esc(inv.roleName)}</strong>.</p>
@@ -42,14 +42,14 @@ async function start() {
     const btn = form.querySelector('button');
     btn.disabled = true;
     try {
-      const r = await call('/_team/accept', 'POST', { token, name: form.name.value, password: form.password.value });
+      const r = await call('/admin/_team/accept', 'POST', { token, name: form.name.value, password: form.password.value });
       location.href = r.redirect;
     } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
   };
   const g = card.querySelector('[data-google]');
   if (g) g.onclick = async () => {
     g.disabled = true;
-    try { const r = await call('/_team/google', 'POST', { token, name: form ? form.name.value : '' }); location.href = r.redirect; }
+    try { const r = await call('/admin/_team/google', 'POST', { token, name: form ? form.name.value : '' }); location.href = r.redirect; }
     catch (ex) { problem(ex.message); }
   };
 }

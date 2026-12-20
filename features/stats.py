@@ -129,7 +129,7 @@ def endpoint():
             base = ''
     if not base and (ctx().settings().get('hostingProvider') or 'cms') != 'cms':
         base = (ctx().config().get('publicUrl') or '').strip().rstrip('/')
-    return base + COLLECT if base else COLLECT
+    return apppath.below(base, ctx().config().get('publicUrl')) + COLLECT if base else COLLECT
 
 
 def configured_address():

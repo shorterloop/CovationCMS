@@ -171,7 +171,7 @@ function connectForm(ui) {
     const rest = pasteInstead([...box.children].slice(1).filter(n => !n.matches('.hs-pick')));
     rest.open = !!saved;
     box.append(cf.mode === 'own' ? signIn(cf, use)
-      : h(`<p class="hint">To use a sign-in, ask the owner of <a href="${esc(cf.main)}/admin/settings/domain">the main site</a> to share its Cloudflare connection.</p>`), rest);
+      : h(`<p class="hint">To use a sign-in, ask the owner of <a href="${esc(cf.main)}">the main site</a> to share its Cloudflare connection.</p>`), rest);
   }
   const projectHint = () => {
     const el = box.querySelector('[data-project-hint]');

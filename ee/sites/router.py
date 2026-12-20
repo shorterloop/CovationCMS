@@ -2,6 +2,7 @@
 import html
 import http.client
 import os
+import re
 import sys
 
 import clientip
@@ -30,7 +31,34 @@ def body_length(h):
     return int(sizes[0]) if sizes else 0
 
 
-def forward(h, port):
+# Sites at one address share the browser's cookies for it, so each site's are kept apart here, where they pass: cms_session of
+# site 3 is cms_session-s3 in the browser. A site gets its own under their usual names, and never another's, or ours.
+PRIVATE = re.compile(r'(?:__Host-)?cms_(?:session|state|wm_state|cf_state)')
+MARKED = re.compile(r'(.+)-s(\d+)')
+
+
+def cookies_in(header, sid):
+    """The Cookie header as site sid should see it."""
+    mine, rest = [], []
+    for part in (x.strip() for x in header.split(';')):
+        name, _, value = part.partition('=')
+        m = MARKED.fullmatch(name)
+        if m and PRIVATE.fullmatch(m[1]):
+            if int(m[2]) == sid:
+                mine.append(f'{m[1]}={value}')
+        elif part and not PRIVATE.fullmatch(name):
+            rest.append(part)
+    return '; '.join(mine + rest)
+
+
+def cookie_out(header, sid):
+    """A Set-Cookie of site sid as the browser should keep it."""
+    name, eq, rest = header.partition('=')
+    return f'{name}-s{sid}={rest}' if eq and PRIVATE.fullmatch(name.strip()) else header
+
+
+def forward(h, port, sid=0):
+    """sid: the site, when it answers below a path of an address others use too."""
     n = body_length(h)
     if n is None:
         return page(h, 411, 'The request could not be read', 'It did not say how long it is.')
@@ -46,6 +74,8 @@ def forward(h, port):
         c.putheader('Host', h.headers.get('Host') or '')
         for k, v in h.headers.items():
             if k.lower() not in drop:
+                if sid and k.lower() == 'cookie':
+                    v = cookies_in(v, sid)
                 c.putheader(k, v.encode('latin-1', 'replace'))
         c.putheader('X-Forwarded-For', clientip.visitor(h))
         c.putheader('X-Forwarded-Proto', scheme(h))
@@ -69,6 +99,8 @@ def forward(h, port):
         started = True
         for k, v in r.getheaders():
             if k.lower() not in HOP:
+                if sid and k.lower() == 'set-cookie':
+                    v = cookie_out(v, sid)
                 # a header folded over two lines arrives with its line break: ours go out on one line
                 h.send_header(k.replace('\r', '').replace('\n', ''), v.replace('\r', '').replace('\n', ''))
         h.send_header('Connection', 'close')

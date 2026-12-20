@@ -147,7 +147,7 @@ export function setupLayers(E) {
   const panel = $('layersPanel'), tree = $('layerTree'), filter = $('layerFilter');
   const ID = E.ID;
   const isOpen = () => panel.classList.contains('open');
-  const KEY = () => `cms-layers:${E.page}`;
+  const KEY = () => `cms-layers:/admin/${E.page}`;
   let view = localStorage.getItem('cms-layers-view') === 'outline' ? 'outline' : 'tree';
   let quick = '';
   let openKeys = null;                                      // expanded rows, by position in the page, remembered per page

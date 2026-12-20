@@ -15,7 +15,7 @@ const frame = $('frame'), stage = $('stage'), statusEl = $('status');
 const ID = 'data-cms-e';                    // every element gets an id, so the view and the saved copy stay in step
 const SKIP = 'script, style, svg, noscript, template, video, audio, iframe, select, textarea, canvas, object';
 const PREFIX = '/admin/preview/';
-const CLIP_KEY = 'cms-clipboard';
+const CLIP_KEY = 'cms-clipboard:/admin';
 
 // The page comes from its clean address: /admin/edit/ is the home page, /admin/edit/about is /about. Old links
 // (/admin/edit/about.html, /admin/editor.html?page=about.html) move to the clean address without a reload.

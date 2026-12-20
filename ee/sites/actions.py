@@ -122,13 +122,23 @@ class Actions:
     def settings_shown(self):
         m = self.sites.mysql_settings()
         db = {'host': m.get('socket') or f'{m["host"]}:{m["port"]}', 'user': m['user'], 'own': bool(self.sites.reg.get('mysql').get('own'))} if m else None
-        return {'base': self.sites.base(), 'mysql': db, 'home': str(self.sites.home), 'me': self.who, 'events': self.sites.reg.events(limit=100)}
+        return {'base': self.sites.base(), 'apart': self.sites.apart(), 'mysql': db, 'home': str(self.sites.home), 'me': self.who, 'events': self.sites.reg.events(limit=100)}
 
     def post_settings_address(self):
         self.sites.set_base(self.text('base'))
         who = self.who
         self.sites.reg.log(who, None, f'Changed the address to {self.sites.base()}')
+        self.addresses_changed(who)
 
+    def post_settings_apart(self):
+        if not self.sites.main:
+            raise ValueError('Here each site always has its own address')
+        who, apart = self.who, bool(self.body.get('apart'))
+        self.sites.reg.put('apart', apart)
+        self.sites.reg.log(who, None, 'Gave each site an address of its own' if apart else 'Opened every site at the address of the CMS')
+        self.addresses_changed(who)
+
+    def addresses_changed(self, who):
         def run(job):                                       # each site knows its own public address
             for s in self.sites.reg.sites():
                 if s['state'] == 'running':

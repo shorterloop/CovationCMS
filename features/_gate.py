@@ -22,6 +22,8 @@ import re
 import time
 import urllib.parse
 
+import apppath
+
 TTL = 24 * 3600
 PATH = '/_blog/download'
 ID = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
@@ -124,8 +126,8 @@ def base(handler):
     from features import forms
     ep = (forms.conf().get('endpoint') or '').strip().rstrip('/')
     if ep:
-        return ep
-    return handler.base_url()
+        return apppath.below(ep, handler.base_url())
+    return handler.public_url()
 
 
 # ---------------------------------------------------------------- hooks

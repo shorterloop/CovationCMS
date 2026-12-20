@@ -6,6 +6,7 @@ Submissions go to POST /_forms/submit (works without JavaScript: 303 back to the
 store (ctx.store): forms at 'forms/defs/<id>', submissions at 'forms/submissions/<form>/<id>' (left out of the activity log).
 The forms a theme brings with it are sent here too (features/_siteforms.py): they have a record with 'site': True.
 """
+import apppath  # the admin's address, and whether other sites share it
 import clientip  # the visitor's address behind proxies: TRUST_PROXY
 import collections
 import csv
@@ -192,7 +193,7 @@ def endpoint():
             base = stats.configured_address() if stats.hosting()['elsewhere'] else ''
         except Exception:
             base = ''
-    return (base + SUBMIT_PATH) if base else SUBMIT_PATH
+    return (apppath.below(base, ctx().config().get('publicUrl')) + SUBMIT_PATH) if base else SUBMIT_PATH
 
 
 def no_address(env=None):
@@ -227,7 +228,7 @@ def render(form, design=None, n=1, env='preview', hidden=None):
     note = f'<p class="cmsf__note">{form["note"]}</p>' if form.get('note') else ''
     # In the admin's previews and the editor a form is a test: it goes to this CMS, never the live endpoint, and
     # _submit checks it like a real one but keeps nothing and emails no one.
-    url = SUBMIT_PATH if env == 'preview' else endpoint()
+    url = apppath.MOUNT + SUBMIT_PATH if env == 'preview' else endpoint()
     test = '<input type="hidden" name="_preview" value="1">' if env == 'preview' else ''
     body = (f'<form class="{tk.join("cmsf__form", tk.form_wrap(k))}" method="post" action="{esc(url)}" data-endpoint="{esc(url)}" accept-charset="utf-8">'
             f'<input type="hidden" name="_form" value="{esc(fid)}"><input type="hidden" name="_t" value="">{test}'
@@ -372,7 +373,7 @@ def send_site_forms(text, rel, env):
     if not found or (env != 'preview' and no_address(env)):
         return text
     test = env == 'preview'
-    url = SUBMIT_PATH if test else endpoint()
+    url = apppath.MOUNT + SUBMIT_PATH if test else endpoint()
     text, n = sf.mark(text, found, remember(found, rel, keep=not test), url, test, rel)
     if not n:
         return text

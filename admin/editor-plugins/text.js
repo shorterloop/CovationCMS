@@ -20,7 +20,7 @@ const SAFE_FONTS = [
   ['"Trebuchet MS", sans-serif', 'Trebuchet MS'], ['Georgia, serif', 'Georgia'], ['"Times New Roman", Times, serif', 'Times New Roman'],
   ['"Courier New", Courier, monospace', 'Courier New'],
 ];
-const RECENT_KEY = 'cms-recent-colours';
+const RECENT_KEY = 'cms-recent-colours:/admin';
 
 const svg = path => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const I = {
