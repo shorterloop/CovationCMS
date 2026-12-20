@@ -2244,6 +2244,10 @@ def gzipped(p, st):
     return body
 
 
+# Set by the CMS that runs this one as one of its sites (ee/sites/feature.py): where to ask it, its own address, our number.
+PANEL_HOME, PANEL_URL, PANEL_SITE = (os.environ.get(k, '') for k in ('CMS_PANEL_HOME', 'CMS_PANEL_URL', 'CMS_PANEL_SITE'))
+TICKET_SECONDS = 60
+_tickets = {}                           # people it sends here, signed in already: {ticket: (login, until)}. Each works once
 BOOT = {'error': ''}                    # what went wrong while starting, for the Sites control panel
 STOPPING = threading.Event()            # set once the process is told to stop: no new change starts
 _busy, _busy_lock = {'posts': 0}, threading.Lock()
@@ -2258,11 +2262,16 @@ def stop_cleanly(server):
         STOPPING.set()
     import filestore
     filestore.last_copy()                              # first of all: the host may not give us the whole wait
+    ending = [threading.Thread(target=fn, args=(sys.modules[__name__],), daemon=True) for fn in features._each('on_stop')]
+    for t in ending:
+        t.start()
     until = time.time() + float(os.environ.get('CMS_STOP_WAIT') or 8)
     while time.time() < until and (_busy['posts'] or jobs.running()):
         time.sleep(.1)
     lock.acquire(timeout=max(.1, until - time.time()))   # kept: no publish begins while the process ends
     filestore.last_copy()
+    for t in ending:
+        t.join()
     server.shutdown()
 
 
@@ -2345,7 +2354,11 @@ class Handler(SimpleHTTPRequestHandler):
             return 'text/markdown; charset=utf-8'
         return super().guess_type(path)
 
+    passed_on = False                                  # the answer is another site's (answer_host): its headers stay as they are
+
     def end_headers(self):
+        if self.passed_on:
+            return super().end_headers()
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
         for k, v in self.extra:
@@ -2481,7 +2494,7 @@ class Handler(SimpleHTTPRequestHandler):
             gz = p.with_name(p.name + '.gz')
             if gz.is_file() and 'gzip' in (self.headers.get('Accept-Encoding') or ''):
                 return self.send(gz.read_bytes(), ctype, headers=headers + [('Content-Encoding', 'gzip'), ('Vary', 'Accept-Encoding')])
-        elif apppath.MOVED and ADMIN in p.parents and p.suffix.lower() in ('.js', '.mjs', '.html', '.css', '.json'):
+        elif apppath.MOVED and (ADMIN in p.parents or features.PAID in p.parents) and p.suffix.lower() in ('.js', '.mjs', '.html', '.css', '.json'):
             return self.send(apppath.text(p.read_text(encoding='utf-8')), ctype, headers=headers)
         self.send(p.read_bytes(), ctype, headers=headers)
 
@@ -2536,8 +2549,12 @@ class Handler(SimpleHTTPRequestHandler):
             return True
         return False
 
+    def elsewhere(self):
+        """The address belongs to another site this CMS runs, which answered."""
+        return any(fn(self) for fn in features._each('answer_host'))
+
     def do_GET(self):
-        if self.starting():
+        if self.elsewhere() or self.starting():
             return
         path = urllib.parse.urlparse(self.path).path
         if self.docs(path):
@@ -2599,6 +2616,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.serve_file(ADMIN / 'invite.html', 'text/html; charset=utf-8')
         if sub.startswith('/edit/') or sub == '/edit':           # /admin/edit/about.html: the page editor for that page
             return self.serve_file(ADMIN / 'editor.html', 'text/html; charset=utf-8')
+        if sub.startswith('/ee/'):                               # the scripts and styles of a paid feature's screen
+            m = re.fullmatch(r'/ee/([a-z]+)/([a-z][a-z-]*\.(?:js|css))', sub)       # checked before the disk is touched
+            ui = features.PAID / m[1] / 'ui' if m else None
+            p = next((f for f in ui.iterdir() if f.name == m[2]), None) if ui and ui.is_dir() else None
+            return self.serve_file(p) if p else self.send('Not found', 'text/plain; charset=utf-8', 404)
         p = (ADMIN / urllib.parse.unquote(sub).lstrip('/')).resolve()
         if ADMIN in p.parents and p.is_file():
             return self.serve_file(p)
@@ -2607,7 +2629,7 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send('Not found', 'text/plain; charset=utf-8', 404)
 
     def do_HEAD(self):
-        if self.starting():
+        if self.elsewhere() or self.starting():
             return
         path = urllib.parse.urlparse(self.path).path
         if self.docs(path):
@@ -2785,13 +2807,13 @@ class Handler(SimpleHTTPRequestHandler):
     # ---- POST
     def other_method(self):
         """PUT, PATCH, DELETE and OPTIONS: only the docs take them."""
-        if not self.docs(urllib.parse.urlparse(self.path).path):
+        if not self.elsewhere() and not self.docs(urllib.parse.urlparse(self.path).path):
             self.send_error(501)
 
     do_PUT = do_PATCH = do_DELETE = do_OPTIONS = other_method
 
     def do_POST(self):
-        if self.starting():
+        if self.elsewhere() or self.starting():
             return
         with _busy_lock:
             stopping = STOPPING.is_set()
@@ -2821,21 +2843,22 @@ class Handler(SimpleHTTPRequestHandler):
         return self.api('POST', route.split('/api/', 1)[1])
 
     def do_DELETE(self):
+        if self.elsewhere():
+            return
         path = urllib.parse.urlparse(self.path).path
         if ('DELETE', path) in features.PUBLIC and not self.starting():
             return features.PUBLIC[('DELETE', path)](self)
         self.send_error(405)
 
     # ---- API
-    OPEN = {('GET', 'panel/status'), ('GET', 'auth/options'), ('POST', 'login'), ('GET', 'auth/google'), ('GET', 'auth/google/callback'),
+    OPEN = {('GET', 'panel/status'), ('POST', 'panel/enter'), ('POST', 'panel/leave'), ('GET', 'auth/site'), ('GET', 'auth/options'), ('POST', 'login'), ('GET', 'auth/google'), ('GET', 'auth/google/callback'),
             ('GET', 'setup/status'), ('POST', 'setup/test'), ('POST', 'setup/create'), ('POST', 'setup/database'), ('POST', 'setup/admin'),
             ('GET', 'auth/reset-help'), ('POST', 'password/forgot'), ('POST', 'password/reset')}
 
     def get_panel_status(self):
         """For the Sites control panel that runs this CMS (CMS_PANEL_TOKEN): is it ready, what does it need, which domains
         are its own. Nobody else gets an answer."""
-        token = os.environ.get('CMS_PANEL_TOKEN', '')
-        if not token or not hmac.compare_digest((self.headers.get('X-CMS-Panel') or '').encode(), token.encode()):
+        if not self.from_panel():
             return self.fail('Not found', 404)
         s, log = settings(), publish_log()
         self.json({'ready': not BOOT['error'], 'error': BOOT['error'], 'problems': list(features.errors), 'code': CMS.name,
@@ -2843,6 +2866,82 @@ class Handler(SimpleHTTPRequestHandler):
                    'domain': s.get('customDomain') or '',
                    'testDomains': [e['domain'] for e in s.get('environments') or [] if e.get('domain')],
                    'published': next((e.get('time') for e in log if (e.get('env') or PROD) == PROD), None)})
+
+    def from_panel(self):
+        token = os.environ.get('CMS_PANEL_TOKEN', '')
+        return bool(token) and hmac.compare_digest((self.headers.get('X-CMS-Panel') or '').encode(), token.encode())
+
+    # ---- one sign-in for several sites: the CMS that runs this one says who comes
+    def post_panel_enter(self):
+        """An account for this person when they have none (the first one is the owner), and a ticket to come in with.
+        change: their role here is to become this one."""
+        if not self.from_panel():
+            return self.fail('Not found', 404)
+        b = self.body_json()
+        login, role, name = str(b.get('login') or '').strip().lower(), b.get('role'), str(b.get('name') or '').strip()[:80]
+        if not valid_login(login) or role not in ROLES:
+            raise ValueError('That person cannot have an account here')
+        store.set_actor(login)
+        with lock:
+            everyone = users()
+            made = login not in everyone
+            if not everyone:
+                s = load_json(DATA / 'settings.json', {})
+                s['siteName'] = str(b.get('siteName') or '').strip()[:100] or s.get('siteName') or 'My website'
+                save_json(DATA / 'settings.json', s)
+                name_starter_site(s['siteName'], s.get('language'))
+                role = 'owner'
+            elif not made and b.get('change') and role != everyone[login].get('role') and not self.other_owner(login):
+                raise ValueError(f'{login} is the only owner of this site')
+            if made or b.get('change'):
+                set_user(login, role=role, name=name or None)
+            for t in [t for t, (_, until) in _tickets.items() if until < time.time()]:
+                _tickets.pop(t, None)
+            ticket = secrets.token_urlsafe(32)
+            _tickets[ticket] = (login, time.time() + TICKET_SECONDS)
+        self.json({'ticket': ticket, 'made': made})
+
+    def other_owner(self, login):
+        """Someone else than this person owns the site."""
+        return any(u.get('role') == 'owner' for k, u in users().items() if k != login)
+
+    def post_panel_leave(self):
+        """Their account here ends. heir: who owns the site when they were the last owner."""
+        if not self.from_panel():
+            return self.fail('Not found', 404)
+        b = self.body_json()
+        login, heir = (str(b.get(k) or '').strip().lower() for k in ('login', 'heir'))
+        with lock:
+            if login in users():
+                if not self.other_owner(login):
+                    if not valid_login(heir) or heir == login:
+                        raise ValueError(f'{login} is the only owner of this site')
+                    set_user(heir, role='owner')
+                us = users()
+                us.pop(login)
+                save_users(us)
+            for t in [t for t, (who, _) in _tickets.items() if who == login]:
+                _tickets.pop(t, None)
+        sessions.end_all(login)
+        self.json({'ok': True})
+
+    def get_auth_site(self):
+        login, until = _tickets.pop(self.query().get('ticket', ''), ('', 0))
+        if until < time.time() or login not in users():
+            return self.redirect('/admin?error=' + urllib.parse.quote('That took too long. Open the site again.'))
+        self.redirect('/admin', [('Set-Cookie', self.start_session(login))])
+
+    def get_sites_menu(self, login):
+        """The sites this person can switch to. Only the CMS that runs us knows."""
+        if not PANEL_HOME:
+            return self.json({'sites': []})
+        r = urllib.request.Request(f'{PANEL_HOME}/_sites/menu?' + urllib.parse.urlencode({'who': login}),
+                                   headers={'X-CMS-Panel': os.environ.get('CMS_PANEL_TOKEN', '')})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r, timeout=5) as got:
+                self.json(json.loads(got.read()))
+        except (OSError, ValueError):
+            self.json({'sites': []})
 
     # ---- first-time setup: the database, then the first account. Only while nobody has an account.
     def setup_allowed(self, b=None):
@@ -2959,7 +3058,8 @@ class Handler(SimpleHTTPRequestHandler):
     def get_auth_options(self):
         c = config()
         self.json({'google': bool(c['google']['clientId'] and c['google']['clientSecret']),
-                   'password': bool(c['passwordLogin']), 'siteName': settings()['siteName']})
+                   'password': bool(c['passwordLogin']), 'siteName': settings()['siteName'],
+                   'panel': {'url': f'{PANEL_URL}/_sites/go?id={PANEL_SITE}', 'host': urllib.parse.urlsplit(PANEL_URL).netloc} if PANEL_URL else None})
 
     # ---- forgot your password: an emailed link, a row in the database, or the terminal
     def get_auth_reset_help(self):
@@ -3090,11 +3190,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def get_me(self, login):
         u = users().get(login, {})
+        more = {'sites': bool(PANEL_HOME)}
+        for fn in features._each('about_me'):
+            more.update(fn(login, sys.modules[__name__]))
         self.json({'user': login, 'name': u.get('name', ''), 'role': u.get('role', 'editor'),
                    'roleName': ROLE_INFO.get(u.get('role'), ('',))[0], 'perms': sorted(perms_of(login)),
                    'hasPassword': bool(u.get('hash')), 'settings': settings(), 'environments': envs(), 'database': store.backend.name, 'filesAllowed': files_allowed(),
                    'username': u.get('username', ''),
-                   'passwordLogin': config()['passwordLogin'], 'features': [m.__name__.split('.')[-1] for m in features.modules]})
+                   'passwordLogin': config()['passwordLogin'], 'features': [m.__name__.split('.')[-1] for m in features.modules], **more})
 
     # ---- overview and publish
     def get_status(self, login):
@@ -4157,6 +4260,8 @@ def main(args):
         server.serve_forever()
     except KeyboardInterrupt:
         filestore.last_copy()
+        for fn in features._each('on_stop'):
+            fn(sys.modules[__name__])
         print('\nStopped.')
 
 

@@ -11,6 +11,7 @@ import { signInScreen, resetScreen } from './signin.js';
 
 const root = document.getElementById('root');
 let me = null;
+let extra = [];      // scripts that only some people get: they add screens, and cards in Settings (me.modules)
 
 const ICON = {
   activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
@@ -51,9 +52,10 @@ function fromHash() {
 fromHash();
 
 // An AI app sent this person here to be allowed (features/mcp.py), and they have to sign in first, perhaps with Google:
-// its request is kept for this tab, and the screen opens once they are in.
+// its request is kept for this tab, and the screen opens once they are in. The same for someone on their way to another
+// site of this CMS (/admin?site=3).
 const ASKED = 'cms-mcp-request';
-const isRequest = url => url.startsWith('/admin/mcp?') && new URLSearchParams(url.split('?')[1]).has('connect');
+const isRequest = url => /^\/admin\?site=\d+$/.test(url) || url.startsWith('/admin/mcp?') && new URLSearchParams(url.split('?')[1]).has('connect');
 function keepRequest() {
   const here = location.pathname + location.search;
   if (isRequest(here)) try { sessionStorage.setItem(ASKED, JSON.stringify({ here, at: Date.now() })); } catch { /* private mode */ }
@@ -81,6 +83,9 @@ async function start() {
   }
   if (error) history.replaceState(null, '', location.pathname);
   openRequest();
+  const site = where().params.get('site');
+  if (site && me.sites) { location.replace('/_sites/go?id=' + encodeURIComponent(site)); return; }
+  extra = (await Promise.all((me.modules || []).map(u => import(u).catch(e => { console.warn(`${u} did not load`, e); return null; })))).filter(Boolean);
   if (me.database === 'files' && !me.filesAllowed) return databaseGate(root, me, () => { history.replaceState(null, '', '/admin'); start(); });
   shell();
   siteMark(me.settings);
@@ -103,7 +108,7 @@ const PLACE = {
   blog: ['Content', 10], resources: ['Content', 20], glossary: ['Content', 30], faqs: ['Content', 40], visuals: ['Content', 45],
   themes: ['Look', 10], design: ['Look', 20, 'Colours and fonts'], blocks: ['Look', 30, 'Components'],
   health: ['Grow', 5], leads: ['Grow', 10], forms: ['Grow', 20], seo: ['Grow', 30], analytics: ['Grow', 40],
-  settings: ['Manage', 10], users: ['Manage', 20], consent: ['Manage', 30], ai: ['Manage', 40], mcp: ['Manage', 45], code: ['Manage', 50], activity: ['Manage', 60],
+  sites: ['Manage', 5], settings: ['Manage', 10], users: ['Manage', 20], consent: ['Manage', 30], ai: ['Manage', 40], mcp: ['Manage', 45], code: ['Manage', 50], activity: ['Manage', 60],
   account: ['You', 10], grammar: ['You', 20],
 };
 const GROUP_ICON = {
@@ -131,7 +136,7 @@ function buildSections() {
     { id: 'account', label: 'Your account', view: main => accountPage(main, me), group: 'You', order: 10, perm: 'site.view' },
   ];
   const byId = new Map(core.map(x => [x.id, x]));
-  for (const f of FEATURE_SECTIONS) byId.set(f.id, { group: 'Content', order: 50, perm: 'site.view', ...(byId.get(f.id) || {}), ...f });
+  for (const f of [...FEATURE_SECTIONS, ...extra.flatMap(m => m.default(me))]) byId.set(f.id, { group: 'Content', order: 50, perm: 'site.view', ...(byId.get(f.id) || {}), ...f });
   for (const [id, [group, order, label]] of Object.entries(PLACE)) {
     const x = byId.get(id);
     if (x) byId.set(id, { ...x, group, order, ...(label ? { label } : {}) });
@@ -238,12 +243,34 @@ function shell() {
   });
   route();
   refreshChangeCount();
+  if (me.sites) { siteSwitcher(); addEventListener('cms:sites', siteSwitcher); }      // sent by the Sites screen when the list changes
   import('./health/bell.js').then(m => m.mountBell(root)).catch(() => {});
   // Unread leads on the nav (the Leads screen sends cms:leads with the new number as people read them)
   const leadsBadge = root.querySelector('[data-leads]');
   const showLeads = n => { if (leadsBadge) { leadsBadge.textContent = n; leadsBadge.hidden = !n; } };
   if (leadsBadge) api('leads').then(d => showLeads(d.unread)).catch(() => {});
   addEventListener('cms:leads', e => showLeads(e.detail));
+}
+
+// Someone who works on several sites of this CMS goes from one to the other here, without signing in again.
+async function siteSwitcher() {
+  const { sites, all } = await api('sites/menu').catch(() => ({ sites: [] }));
+  const line = root.querySelector('.side__siteline'), name = line.querySelector('.grow');
+  const there = line.querySelector('.side__switch');
+  if (there) {
+    there.before(line.querySelector('[data-site-mark]'), name);
+    there.remove();
+    name.querySelector('.side__site').textContent = 'Website';
+  }
+  if (sites.length < 2) return;
+  const b = h(`<button type="button" class="side__switch" aria-haspopup="menu" aria-label="Switch to another site"></button>`);
+  name.querySelector('.side__site').textContent = 'Switch site';
+  name.before(b);
+  b.append(line.querySelector('[data-site-mark]'), name,
+    h('<svg class="side__more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4"/></svg>'));
+  b.onclick = () => popMenu(b, [
+    ...sites.map(s => ({ label: s.name, kbd: s.current ? 'Open now' : '', disabled: s.current, onClick: () => { location.href = s.url; } })),
+    ...(all ? ['-', { label: 'All sites', onClick: () => { location.href = all; } }] : [])]);
 }
 
 // The nav: the first few screens, then folding groups. Closed by default, so the nav stays short.
@@ -1168,8 +1195,9 @@ async function settingsPage(main) {
     domain: async () => [await (await sitewide()).domainCard({ refresh: refreshChangeCount })],
     'sign-in': async () => [await signinCard()],
     advanced: async () => {
-      const [db, keyCards, purgeBox] = await Promise.all([databaseCard(me), integrationsCards(), purgeCard().catch(() => null)]);
-      return [envCard, pub, h('<h2 class="section-head">Keys and connections</h2>'), ...keyCards, db, ...(purgeBox ? [purgeBox] : [])];
+      const [db, keyCards, purgeBox, more] = await Promise.all([databaseCard(me), integrationsCards(), purgeCard().catch(() => null),
+        Promise.all(extra.map(m => m.settingsCards ? m.settingsCards(me).catch(() => []) : []))]);
+      return [envCard, pub, ...more.flat(), h('<h2 class="section-head">Keys and connections</h2>'), ...keyCards, db, ...(purgeBox ? [purgeBox] : [])];
     },
   };
   main.append(...await cards[tab]());

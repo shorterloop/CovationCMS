@@ -47,6 +47,24 @@ def ask(port, token, timeout=5):
         c.close()
 
 
+def tell(port, token, route, body):
+    """Something only we may ask of a site: route is panel/enter or panel/leave (server.py). Returns its answer."""
+    c = http.client.HTTPConnection('127.0.0.1', port, timeout=30)
+    try:
+        c.request('POST', '/admin/api/' + route, json.dumps(body), {'X-CMS-Panel': token, 'X-CMS': '1', 'Host': '127.0.0.1', 'Content-Type': 'application/json'})
+        r = c.getresponse()
+        data = json.loads(r.read())
+    except (OSError, ValueError, http.client.HTTPException):
+        raise Failed('The site did not answer. Try again in a moment.')
+    finally:
+        c.close()
+    if r.status == 404:
+        raise Failed('This site runs an older version. Update it first.')
+    if r.status != 200:
+        raise Failed(str(data.get('error') or 'The site did not answer'))
+    return data
+
+
 class Failed(Exception):
     """The site did not start. The message is for the Sites screen."""
 

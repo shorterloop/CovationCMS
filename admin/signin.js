@@ -94,6 +94,8 @@ export async function signInScreen(root, { error = '', onSignedIn }) {
     <h1>Welcome back</h1>
     <p class="auth__lede">Sign in to edit and publish your site.</p>
     <div class="auth__msg" role="alert">${error ? `<div class="auth__error">${ic('warn')}<span>${esc(error)}</span></div>` : ''}</div>
+    ${opts.panel ? `<a class="btn btn-google auth__google" href="${esc(opts.panel.url)}">Continue with your account at ${esc(opts.panel.host)}</a>
+      ${opts.google || opts.password ? '<div class="auth__or"><span>or with an account of this site</span></div>' : ''}` : ''}
     ${opts.google ? `<a class="btn btn-google auth__google" href="/admin/api/auth/google">${GOOGLE} Continue with Google</a>` : ''}
     ${opts.google && opts.password ? '<div class="auth__or"><span>or with your password</span></div>' : ''}
     ${opts.password ? `<form novalidate>

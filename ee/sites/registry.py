@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS sites (
 CREATE TABLE IF NOT EXISTS addresses (host TEXT PRIMARY KEY, site_id INTEGER NOT NULL REFERENCES sites(id), since REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS people (email TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, rounds INTEGER NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (fingerprint TEXT PRIMARY KEY, email TEXT NOT NULL, expires REAL NOT NULL, safe INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS access (            -- who got an account in a site from the CMS that runs it (feature.py)
+    site_id INTEGER NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL,
+    given INTEGER NOT NULL,                    -- 1: chosen on the site's page. 0: they may open every site
+    PRIMARY KEY (site_id, email));
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL NOT NULL, who TEXT NOT NULL, site_id INTEGER, what TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_site ON events (site_id, id);
 """
@@ -99,7 +103,7 @@ class Registry:
     def forget_site(self, sid):
         with self.lock:
             self.run('BEGIN')
-            for sql in ('DELETE FROM addresses WHERE site_id = ?', 'DELETE FROM sites WHERE id = ?'):
+            for sql in ('DELETE FROM addresses WHERE site_id = ?', 'DELETE FROM access WHERE site_id = ?', 'DELETE FROM sites WHERE id = ?'):
                 self.run(sql, sid)
             self.run('COMMIT')
 

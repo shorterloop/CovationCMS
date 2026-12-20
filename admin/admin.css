@@ -99,6 +99,10 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .side__brand img { height: 34px; width: auto; display: block; }
 .side__siteline { display: flex; align-items: center; gap: 9px; margin: 0 4px 10px; padding: 9px 10px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--side-line); color: var(--side-on-text); font-weight: 600; min-width: 0; }
 .side__siteline > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side__switch { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; margin: -4px; padding: 4px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.side__switch:hover { background: var(--side-hover); }
+.side__switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.side__switch .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .side__logo { width: 28px; height: 28px; border-radius: 7px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700; flex: none; }
 .side__logo--pic { background: var(--surface); box-shadow: inset 0 0 0 1px var(--border-strong); overflow: hidden; }
 .side__logo--pic img { width: 100%; height: 100%; object-fit: contain; display: block; }

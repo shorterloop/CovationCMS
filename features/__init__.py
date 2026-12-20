@@ -49,20 +49,33 @@ A module may define any of these. All are optional.
 ctx.publish(user, note, env, only=[paths]) publishes just those paths (a scheduled post and its lists) to env.
         Once at server start: start threads for scheduled work.
 
+    def on_stop(ctx): ...
+        The server is told to stop: end what the feature started. The server waits for it.
+
+    def answer_host(handler): return False
+        Before anything else, for every request: True when the feature answered it, by the address it was sent to.
+
+    def about_me(login, ctx): return {...}
+        More for the admin to know when it opens (GET me). 'modules' lists scripts that add screens to it.
+
     SETTINGS_DEFAULTS = {'analytics': {}}
         Defaults for keys in cms-data/settings.json that this feature owns.
 
     PERMS = {'blog.write': 'Write blog posts'}           extra permission names, with what they allow
     ROLE_PERMS = {'editor': {'blog.write'}}              add permissions to roles
 
+Paid features are in ee/<name>/feature.py and work the same. Without the ee folder the CMS runs as ever.
+
 ctx is the server module: ctx.SITE, ctx.DATA, ctx.settings(), ctx.read(), ctx.write_text(), ctx.save_json(), ctx.jobs, ...
 """
 import importlib
+import importlib.util
 import pathlib
 import sys
 import traceback
 
 HERE = pathlib.Path(__file__).resolve().parent
+PAID = HERE.parent / 'ee'
 modules = []
 ROUTES, PUBLIC = {}, {}
 errors = []
@@ -70,15 +83,14 @@ errors = []
 
 def load(ctx):
     modules.clear(), ROUTES.clear(), PUBLIC.clear(), errors.clear()
-    for f in sorted(HERE.glob('*.py')):
-        if f.name.startswith('_'):
-            continue
-        name = f'features.{f.stem}'
+    found = [(f.stem, f'features.{f.stem}', None) for f in sorted(HERE.glob('*.py')) if not f.name.startswith('_')]
+    found += [(f.parent.name, f'ee_{f.parent.name}', f) for f in sorted(PAID.glob('*/feature.py'))]
+    for stem, name, path in found:
         try:
-            m = importlib.import_module(name)
+            m = _paid(name, path) if path else importlib.import_module(name)
         except Exception:
-            errors.append(f'{f.stem} did not load. The details are in the server log.')
-            sys.stderr.write(f'Feature {f.name} did not load:\n{traceback.format_exc()}\n')
+            errors.append(f'{stem} did not load. The details are in the server log.')
+            sys.stderr.write(f'Feature {stem} did not load:\n{traceback.format_exc()}\n')
             continue
         modules.append(m)
         ROUTES.update(getattr(m, 'ROUTES', {}))
@@ -89,6 +101,18 @@ def load(ctx):
                 m.on_start(ctx)
             except Exception:
                 sys.stderr.write(f'Feature {m.__name__} failed to start:\n{traceback.format_exc()}\n')
+
+
+def _paid(name, path):
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, path)
+        sys.modules[name] = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(sys.modules[name])
+        except BaseException:
+            sys.modules.pop(name)
+            raise
+    return sys.modules[name]
 
 
 def _each(attr):

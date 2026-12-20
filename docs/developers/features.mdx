@@ -50,6 +50,18 @@ All of these are optional.
   Once at server start, for example to start threads for scheduled work.
 </ResponseField>
 
+<ResponseField name="on_stop(ctx)" type="function">
+  The server was told to stop. End what the feature started; the server waits for it.
+</ResponseField>
+
+<ResponseField name="answer_host(handler)" type="function">
+  Called first for every request. Return `True` when the feature answered it, going by the address it was sent to. [Several sites](/self-hosting/several-sites) uses it. Keep it quick.
+</ResponseField>
+
+<ResponseField name="about_me(login, ctx)" type="function">
+  More for the admin to know when it opens, added to the answer of `GET me`. `modules` lists scripts to load for this person: each has the screens it adds as its default export, a function of `me`, and may export `settingsCards(me)` for **Settings → Advanced**.
+</ResponseField>
+
 <ResponseField name="on_rename_user(old, new, ctx)" type="function">
   Someone changed the email they sign in with. Move whatever the feature keeps under the old one.
 </ResponseField>

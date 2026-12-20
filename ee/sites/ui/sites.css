@@ -31,6 +31,9 @@
 .sp-bar { height: 4px; border-radius: 4px; background: var(--sunken); overflow: hidden; margin-top: 12px; }
 .sp-bar i { display: block; height: 100%; width: 35%; background: var(--brand); border-radius: 4px; animation: sp-run 1.4s ease-in-out infinite; }
 .setup__card.sp-door { width: min(420px, 100%); margin: 0; padding: 28px 32px; }
+/* Inside the admin of the CMS that runs the sites: as wide as its other screens, with their heading */
+.sp-in .sp { max-width: none; padding: 0; margin: 0; }
+.sp-in .sp h1 { font-size: 24px; font-weight: 500; letter-spacing: -.015em; color: var(--brand-text); }
 @keyframes sp-run { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) { .sp-bar i { animation: none; width: 100%; opacity: .5; } }
 @media (max-width: 720px) {
