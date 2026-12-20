@@ -2617,11 +2617,10 @@ class Handler(SimpleHTTPRequestHandler):
         if sub.startswith('/edit/') or sub == '/edit':           # /admin/edit/about.html: the page editor for that page
             return self.serve_file(ADMIN / 'editor.html', 'text/html; charset=utf-8')
         if sub.startswith('/ee/'):                               # the scripts and styles of a paid feature's screen
-            name, _, rest = urllib.parse.unquote(sub[len('/ee/'):]).partition('/')
-            folder = features.PAID / name / 'ui'
-            p = (folder / rest).resolve()
-            ok = re.fullmatch(r'[a-z]+', name) and folder in p.parents and p.suffix in ('.js', '.css') and p.is_file()
-            return self.serve_file(p) if ok else self.send('Not found', 'text/plain; charset=utf-8', 404)
+            m = re.fullmatch(r'/ee/([a-z]+)/([a-z][a-z-]*\.(?:js|css))', sub)       # checked before the disk is touched
+            ui = features.PAID / m[1] / 'ui' if m else None
+            p = next((f for f in ui.iterdir() if f.name == m[2]), None) if ui and ui.is_dir() else None
+            return self.serve_file(p) if p else self.send('Not found', 'text/plain; charset=utf-8', 404)
         p = (ADMIN / urllib.parse.unquote(sub).lstrip('/')).resolve()
         if ADMIN in p.parents and p.is_file():
             return self.serve_file(p)
