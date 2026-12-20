@@ -303,7 +303,7 @@ Settings › Hosting and domain: pick the host, paste a token once, and every pu
 
 - Every environment gets its own project on the host, made for you: `<project>` for production, `<project>-<environment>` for the others. Its address and domain show in a table with the last deploy.
 - Only files the host does not hold yet are uploaded. One deploy runs at a time per environment; others wait in line. A failed deploy leaves the live version as it was and sends one notification.
-- The production domain (and each environment's own domain) is added on the host, and checked every minute until the host says it is active. The DNS records the host asks for are shown with Copy buttons. When the domain's DNS is on Cloudflare, a Cloudflare DNS token (Zone › DNS › Edit) lets the CMS add them; it never changes a record it did not make unless you confirm that record by name.
+- The production domain (and each environment's own domain) is added on the host, and checked every minute until the host says it is active. The DNS records the host asks for are shown with Copy buttons. When the domain's DNS is on Cloudflare, signing in to Cloudflare or a Cloudflare DNS token (Zone › DNS › Edit) lets the CMS add them; it never changes a record it did not make unless you confirm that record by name.
 - An environment behind sign-in stays on this server unless you tick "Make it public on <host>" for it.
 - Tokens are saved encrypted; the admin shows only their last four characters. Removing a connection deletes nothing on the host.
 - Hand-made deploys still work: "Do it by hand" downloads the published site as a zip, and `publish.command` below still runs.

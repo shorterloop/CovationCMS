@@ -25,6 +25,7 @@ import clientip  # noqa: E402
 import cmsconfig  # noqa: E402
 import jobs  # noqa: E402
 import mcptools  # noqa: E402
+from features import _cloudflare_auth as cloudflare  # noqa: E402
 import mysql  # noqa: E402
 import registry  # noqa: E402
 import router  # noqa: E402
@@ -127,6 +128,7 @@ def on_start(ctx):
     global CTX
     CTX = ctx
     mcptools.connect(sys.modules[__name__])
+    cloudflare.SHARING = lambda: bool(SITES)
     db = folder() / 'panel.db'
     if not db.is_file() or cannot():
         return
@@ -298,17 +300,30 @@ def public_go(h):
 
 
 def public_menu(h):
-    """A site asks for the switcher's list for someone signed in there. Only our sites know the secret to ask with."""
-    sites, token = SITES, (h.headers.get('X-CMS-Panel') or '').encode()
-    site = None
-    if sites and clientip.same_computer(h):
-        site = next((s for s in sites.reg.sites() if hmac.compare_digest(token, s['token'].encode())), None)
+    """A site asks for the switcher's list for someone signed in there."""
+    site = asking(h)
     if not site:
         return h.send('Not found', 'text/plain; charset=utf-8', 404)
-    h.json(menu(sites, str(h.query().get('who', '')).lower(), site['id']))
+    h.json(menu(SITES, str(h.query().get('who', '')).lower(), site['id']))
 
 
-PUBLIC = {('GET', '/_sites/go'): public_go, ('GET', '/_sites/menu'): public_menu}
+def public_cloudflare(h):
+    """A site asks for the Cloudflare connection, which it gets only when it is shared (features/_cloudflare_auth.py)."""
+    site = asking(h)
+    if not site:
+        return h.send('Not found', 'text/plain; charset=utf-8', 404)
+    h.json(cloudflare.for_site() if not site['copy'] else {'shared': False})
+
+
+def asking(h):
+    """Which of our sites this request comes from, or None. Only they know the secret to ask with."""
+    sites, token = SITES, (h.headers.get('X-CMS-Panel') or '').encode()
+    if not sites or not clientip.same_computer(h):
+        return None
+    return next((s for s in sites.reg.sites() if hmac.compare_digest(token, s['token'].encode())), None)
+
+
+PUBLIC = {('GET', '/_sites/go'): public_go, ('GET', '/_sites/menu'): public_menu, ('GET', '/_sites/cloudflare'): public_cloudflare}
 
 
 # ---------------------------------------------------------------- the admin

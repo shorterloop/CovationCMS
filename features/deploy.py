@@ -13,6 +13,8 @@ project name, and from then on:
   * the production domain (Settings customDomain) and each environment's own domain are added on the host, and their
     status is polled until the host says they are active, with the DNS records the host asks for. When the domain's DNS is
     on Cloudflare, an optional Cloudflare DNS connection adds those records itself (features/_dns_cloudflare.py);
+  * Cloudflare, for hosting and DNS both, can be connected by signing in there instead of pasting tokens
+    (features/_cloudflare_auth.py). A connection made that way has 'signIn': True and no secret of its own;
   * an environment that needs sign-in is never put on a public host unless the owner ticks "make it public" for it.
 
 Storage: the connection's secret fields are saved with store.set_secret (encrypted); the browser only sees their last four
@@ -34,6 +36,7 @@ import time
 import traceback
 import urllib.parse
 
+from features import _cloudflare_auth as cfauth
 from features import _deploy_http as http
 from features import _dns_cloudflare as cfdns
 
@@ -157,8 +160,10 @@ def conn_of(pid):
         return None
     out = dict(c.get('fields') or {})
     for f in _mods[pid].PROVIDER.get('fields', []):
-        if f.get('secret'):
+        if f.get('secret') and not c.get('signIn'):
             out[f['key']] = CTX.store.secret(secret_name(pid, f['key'])) or ''
+    if c.get('signIn'):
+        out.update(cfauth.conn())
     out['project'] = str(out.get('project') or '').strip() or project_base()     # a provider may ask for it as a field
     out['_site'] = CTX.settings().get('siteName', '')
     base = os.environ.get('CMS_DEPLOY_BASE_' + re.sub(r'[^A-Z0-9]', '_', pid.upper())) if test_mode() else None
@@ -171,6 +176,8 @@ def conn_of(pid):
 def missing_key(pid, conn):
     """A secret field the provider needs is empty: say why, instead of sending the host an empty key."""
     prov = _mods[pid].PROVIDER
+    if conn.get('_error'):
+        raise http.DeployError(conn['_error'])
     for f in prov.get('fields', []):
         if f.get('secret') and f.get('required') and not conn.get(f['key']):
             where = 'Settings › Hosting and domain'
@@ -182,12 +189,10 @@ def missing_key(pid, conn):
 
 def dns_conn():
     tok = CTX.store.secret(DNS_SECRET)
-    if not tok:
+    if not tok and (conf()['dns'].get('off') or not cfauth.ready()):
         return None
-    out = {'token': tok}
-    if test_mode() and os.environ.get('CMS_DEPLOY_BASE_CFDNS'):
-        out['_base'] = os.environ['CMS_DEPLOY_BASE_CFDNS']
-    return out
+    out = {'token': tok} if tok else cfauth.conn()
+    return dns_base(out)
 
 
 def _plain_keys():
@@ -664,7 +669,7 @@ def setup(pid, by, trigger='connect'):
 
 def on_start(ctx):
     global CTX, _poller
-    CTX = ctx
+    CTX = cfauth.CTX = ctx
     for key in ('deploy/state/', QUEUE_KEY):
         if key not in ctx.store.QUIET:
             ctx.store.QUIET = tuple(ctx.store.QUIET) + (key,)
@@ -737,7 +742,7 @@ def _job_view(env_id):
             'seconds': j['seconds'], 'queued': bool(q.get('pending')) and j['state'] == 'running'}
 
 
-def status(login, pk=None):
+def status(h, login, pk=None):
     discover()
     c = conf()
     pk = pk if pk in PICKER else pick()
@@ -747,7 +752,7 @@ def status(login, pk=None):
     for p in cands:
         x = c['connections'].get(p)
         if x:
-            conns[p] = {'account': x.get('account', ''), 'fields': {k: v for k, v in (x.get('fields') or {}).items()},
+            conns[p] = {'signIn': bool(x.get('signIn')), 'account': x.get('account', ''), 'fields': {k: v for k, v in (x.get('fields') or {}).items()},
                         'secrets': _secret_view(p), 'checked': x.get('checked', ''), 'ok': x.get('ok', True),
                         'error': x.get('error', ''), 'by': x.get('by', ''), 'since': x.get('since', '')}
     out_envs = []
@@ -777,9 +782,11 @@ def status(login, pk=None):
     if apexes and pid:
         doh = os.environ.get('CMS_DEPLOY_BASE_DOH') if test_mode() else None
         on_cf = any(cfdns.on_cloudflare(a, doh) for a in apexes)
-    return {'pick': pk, 'providers': [meta(p) for p in cands], 'active': pid, 'connections': conns,
+    cf = cfauth.view(h)
+    by_sign_in = not dns_status and cf['connected'] and not c['dns'].get('off')
+    return {'pick': pk, 'cloudflare': cf, 'providers': [meta(p) for p in cands], 'active': pid, 'connections': conns,
             'project': project_base(), 'projectSet': bool(c.get('project')), 'auto': c['auto'], 'envs': out_envs,
-            'dns': {'connected': bool(dns_status), 'last4': (dns_status or {}).get('last4', ''), 'onCloudflare': on_cf,
+            'dns': {'connected': bool(dns_status) or by_sign_in, 'signIn': by_sign_in, 'last4': (dns_status or {}).get('last4', ''), 'onCloudflare': on_cf,
                     'zones': c['dns'].get('zones', []), 'help': cfdns.HELP},
             'setup': bool(_setup_job and _setup_job.state == 'running'),
             'canManage': CTX.can(login, 'settings.manage'), 'canDeploy': CTX.can(login, 'publish'),
@@ -787,7 +794,7 @@ def status(login, pk=None):
 
 
 def get_status(h, login):
-    h.json(status(login, h.query().get('pick')))
+    h.json(status(h, login, h.query().get('pick')))
 
 
 def _clean_project(v):
@@ -807,8 +814,13 @@ def post_connect(h, login):
     c = conf()
     old = c['connections'].get(pid) or {}
     given = b.get('fields') if isinstance(b.get('fields'), dict) else {}
+    sign_in = bool(b.get('signIn')) and pid == 'cloudflare'
+    if sign_in and str(given.get('account') or '') not in [a['id'] for a in cfauth.accounts()]:
+        raise ValueError('Sign in to Cloudflare first, then choose an account')
     plain, secrets = {}, {}
     for f in _mods[pid].PROVIDER.get('fields', []):
+        if sign_in and f.get('secret'):
+            continue
         v = str(given.get(f['key']) or '').strip()
         if f.get('secret'):
             v = v or (CTX.store.secret(secret_name(pid, f['key'])) or '')
@@ -822,7 +834,7 @@ def post_connect(h, login):
         plain['project'] = c['project'] = _clean_project(plain['project'])
     elif 'project' in b:
         c['project'] = _clean_project(b['project'])
-    trial = {**plain, **secrets, 'project': c.get('project') or project_base()}
+    trial = {**plain, **secrets, 'project': c.get('project') or project_base(), **(cfauth.conn() if sign_in else {})}
     if test_mode() and os.environ.get('CMS_DEPLOY_BASE_' + re.sub(r'[^A-Z0-9]', '_', pid.upper())):
         trial['_base'] = os.environ['CMS_DEPLOY_BASE_' + re.sub(r'[^A-Z0-9]', '_', pid.upper())]
     try:
@@ -838,6 +850,9 @@ def post_connect(h, login):
             CTX.store.set_secret(secret_name(pid, k), v)
     c['connections'][pid] = {'fields': plain, 'account': scrub(res.get('account', ''), trial)[:120], 'checked': CTX.stamp(),
                              'ok': True, 'error': '', 'by': login, 'since': old.get('since') or CTX.stamp()}
+    if sign_in:
+        c['connections'][pid]['signIn'] = True
+        replace_pasted(c, trial)
     save_conf(c, f'Connected {_mods[pid].PROVIDER.get("name", pid)}')
     if pk != pick():
         s = CTX.load_json(CTX.DATA / 'settings.json', {})
@@ -845,7 +860,57 @@ def post_connect(h, login):
         CTX.save_json(CTX.DATA / 'settings.json', s)
     CTX.store.log('hosting', 'hosting:' + pid, f'Connected {_mods[pid].PROVIDER.get("name", pid)}')
     job = setup(pid, login)
-    h.json({**status(login, pk), 'job': job})
+    h.json({**status(h, login, pk), 'job': job})
+
+
+def replace_pasted(c, conn):
+    """Signed in to Cloudflare: the pasted tokens go. The one for DNS only when the sign-in reaches all of its domains."""
+    if CTX.store.secret_status().get(secret_name('cloudflare', 'token')):
+        CTX.store.set_secret(secret_name('cloudflare', 'token'), None)
+    if CTX.store.secret_status().get(DNS_SECRET):
+        have = cfdns.check(dns_base(conn))
+        if have.get('ok') and set(c['dns'].get('zones') or ['?']) <= set(have['zones']):
+            CTX.store.set_secret(DNS_SECRET, None)
+            c['dns'].pop('off', None)
+
+
+def dns_base(conn):
+    return {**conn, '_base': os.environ['CMS_DEPLOY_BASE_CFDNS']} if test_mode() and os.environ.get('CMS_DEPLOY_BASE_CFDNS') else conn
+
+
+def post_cloudflare_app(h, login):
+    cfauth.save_app(h, login)
+    h.json(status(h, login))
+
+
+def post_cloudflare_start(h, login):
+    to, cookie = cfauth.start(h, login)
+    h.json({'url': to}, headers=[('Set-Cookie', cookie)])
+
+
+def post_cloudflare_share(h, login):
+    cfauth.share(bool(h.body_json().get('on')))
+    h.json(status(h, login))
+
+
+def signed_in(login):
+    """After signing in (again): what was waiting for it goes on."""
+    c = conf()
+    x = c['connections'].get('cloudflare')
+    if x and x.get('signIn'):
+        known = (x.get('fields') or {}).get('account') in [a['id'] for a in cfauth.accounts()]
+        x.update(ok=known, checked=CTX.stamp(), error='' if known else 'This sign-in does not include the account the site is in. Sign in again and choose that account.')
+        save_conf(c)
+    pid = active()
+    if pid:
+        threading.Thread(target=lambda: [auto_dns(pid, e) for e in envs() if eligible(e)], daemon=True, name='hosting-dns').start()
+
+
+def public_callback(h):
+    return cfauth.callback(h, signed_in)
+
+
+PUBLIC = {('GET', cfauth.CALLBACK): public_callback}
 
 
 def post_check(h, login):
@@ -864,7 +929,7 @@ def post_check(h, login):
     if res.get('ok') and res.get('account'):
         x['account'] = scrub(res['account'], conn)[:120]
     save_conf(c)
-    h.json({**status(login), 'check': {'ok': x['ok'], 'error': x['error'], 'account': x.get('account', '')}})
+    h.json({**status(h, login), 'check': {'ok': x['ok'], 'error': x['error'], 'account': x.get('account', '')}})
 
 
 def post_disconnect(h, login):
@@ -872,14 +937,16 @@ def post_disconnect(h, login):
     c = conf()
     if pid not in c['connections']:
         raise ValueError('That host is not connected')
-    c['connections'].pop(pid)
+    gone = c['connections'].pop(pid)
     save_conf(c, 'Removed a host connection')
+    if gone.get('signIn'):
+        cfauth.sign_out()
     if pid in _mods:
         for f in _mods[pid].PROVIDER.get('fields', []):
             if f.get('secret'):
                 CTX.store.set_secret(secret_name(pid, f['key']), None)
     CTX.store.log('hosting', 'hosting:' + pid, f'Removed the connection to {_mods[pid].PROVIDER.get("name", pid) if pid in _mods else pid}. Nothing was deleted on the host.')
-    h.json(status(login))
+    h.json(status(h, login))
 
 
 def post_settings(h, login):
@@ -917,7 +984,7 @@ def post_settings(h, login):
         for env_id in newly_public:
             if CTX.env_dir(env_id).is_dir():
                 job = enqueue(env_id, 'public', login)
-    h.json({**status(login), 'job': job})
+    h.json({**status(h, login), 'job': job})
 
 
 def post_run(h, login):
@@ -925,7 +992,7 @@ def post_run(h, login):
     env_id = str(b.get('env') or '')
     trigger = 'retry' if b.get('retry') else 'manual'
     job = enqueue(env_id, trigger, login)
-    h.json({**status(login), 'job': job})
+    h.json({**status(h, login), 'job': job})
 
 
 def post_domain(h, login):
@@ -937,21 +1004,24 @@ def post_domain(h, login):
     if not env_state(pid, env_id).get('target'):
         ensure(pid, e)
     sync_domain(pid, e, force=True)
-    h.json(status(login))
+    h.json(status(h, login))
 
 
 def post_dns_connect(h, login):
-    tok = str(h.body_json().get('token') or '').strip()
-    if not tok:
+    b = h.body_json()
+    sign_in, tok = bool(b.get('signIn')), str(b.get('token') or '').strip()
+    if sign_in and not cfauth.ready():
+        raise ValueError('Sign in to Cloudflare first')
+    if not tok and not sign_in:
         raise ValueError('Paste the Cloudflare DNS token')
-    trial = {'token': tok}
-    if test_mode() and os.environ.get('CMS_DEPLOY_BASE_CFDNS'):
-        trial['_base'] = os.environ['CMS_DEPLOY_BASE_CFDNS']
+    trial = dns_base(cfauth.conn() if sign_in else {'token': tok})
     res = cfdns.check(trial)
     if not res.get('ok'):
         return h.fail(scrub(res.get('error') or 'Cloudflare refused the token.', trial), 400)
-    CTX.store.set_secret(DNS_SECRET, tok)
+    if not sign_in:
+        CTX.store.set_secret(DNS_SECRET, tok)
     c = conf()
+    c['dns'].pop('off', None)
     c['dns'].update(zones=res.get('zones', [])[:50], by=login, since=CTX.stamp())
     save_conf(c, 'Connected Cloudflare DNS')
     CTX.store.log('hosting', 'hosting:dns', 'Connected Cloudflare DNS')
@@ -960,16 +1030,23 @@ def post_dns_connect(h, login):
         for e in envs():
             if eligible(e):
                 auto_dns(pid, e)
-    h.json(status(login))
+    h.json(status(h, login))
 
 
 def post_dns_disconnect(h, login):
-    CTX.store.set_secret(DNS_SECRET, None)
+    pasted = bool(CTX.store.secret_status().get(DNS_SECRET))
+    if pasted:
+        CTX.store.set_secret(DNS_SECRET, None)
     c = conf()
     c['dns'] = {'made': c['dns'].get('made', {})}
+    if cfauth.ready():
+        if pasted or CTX.PANEL_HOME or (c['connections'].get('cloudflare') or {}).get('signIn'):
+            c['dns']['off'] = True                      # the sign-in stays, for hosting; DNS is left alone
+        else:
+            cfauth.sign_out()
     save_conf(c, 'Removed Cloudflare DNS')
     CTX.store.log('hosting', 'hosting:dns', 'Removed the Cloudflare DNS connection. No DNS record was deleted.')
-    h.json(status(login))
+    h.json(status(h, login))
 
 
 def post_dns_apply(h, login):
@@ -988,7 +1065,7 @@ def post_dns_apply(h, login):
     res = auto_dns(pid, e, replace)
     if replace:
         CTX.store.log('hosting', 'hosting:dns', f'Replaced {len(replace)} DNS record(s) for {env_id} after confirming')
-    out = status(login)
+    out = status(h, login)
     out['dnsResult'] = res
     h.json(out)
 
@@ -1001,6 +1078,9 @@ ROUTES = {
     ('POST', 'deploy/disconnect'): ('settings.manage', post_disconnect),
     ('POST', 'deploy/settings'): ('settings.manage', post_settings),
     ('POST', 'deploy/domain'): ('settings.manage', post_domain),
+    ('POST', 'deploy/cloudflare/app'): ('settings.manage', post_cloudflare_app),
+    ('POST', 'deploy/cloudflare/start'): ('settings.manage', post_cloudflare_start),
+    ('POST', 'deploy/cloudflare/share'): ('settings.manage', post_cloudflare_share),
     ('POST', 'deploy/dns/connect'): ('settings.manage', post_dns_connect),
     ('POST', 'deploy/dns/disconnect'): ('settings.manage', post_dns_disconnect),
     ('POST', 'deploy/dns/apply'): ('settings.manage', post_dns_apply),

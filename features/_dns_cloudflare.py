@@ -8,6 +8,7 @@ whatever the host. Used by features/deploy.py.
               DELETE /zones/{zone}/dns_records/{id}       only a record the person named and confirmed
 
 Token: My Profile › API Tokens › Create Token › "Edit zone DNS" template (Zone › DNS › Edit), Zone Resources: the domain.
+Or a sign-in (features/_cloudflare_auth.py) in place of the token.
 Records this CMS makes carry MARK in their comment and are listed in made; it never changes any other record, except one the
 person confirmed by name, which it replaces.
 """
@@ -29,6 +30,8 @@ _ns_cache = {}
 
 
 def _call(conn, method, path, body=None, **kw):
+    if conn.get('_error'):
+        raise DeployError(conn['_error'])
     r = request(method, (conn.get('_base') or API).rstrip('/') + path, {'Authorization': f'Bearer {conn.get("token", "")}'}, body, **kw)
     if isinstance(r, dict) and r.get('success') is False:
         raise DeployError(str(((r.get('errors') or [{}])[0]).get('message') or 'Cloudflare refused the request.')[:300])
@@ -55,7 +58,7 @@ def on_cloudflare(apex, doh=None):
 
 def check(conn):
     try:
-        r = _call(conn, 'GET', '/user/tokens/verify', retries=1, timeout=20) or {}
+        r = {} if conn.get('_signIn') else _call(conn, 'GET', '/user/tokens/verify', retries=1, timeout=20) or {}
         if r.get('status') not in (None, 'active'):
             return {'ok': False, 'error': 'The token is not active.'}
         zones = _call(conn, 'GET', '/zones?per_page=50', retries=1, timeout=20) or []
