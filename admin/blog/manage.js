@@ -2,6 +2,7 @@
 import { api, esc, h, toast, fail, modal, confirmBox, slugify, pageAddress } from '../common.js';
 import { pickMedia } from '../media.js';
 import { COLL, meta, waitJob, previewSrc } from './shared.js';
+import { clearToPublish } from '../guidelines.js';
 import { themeKit, colourChoice } from '../design/themekit.js';
 
 const LIST = {
@@ -270,6 +271,7 @@ export async function publishBox(coll, item, m, onDone = () => {}) {
     <div class="field"><label for="pb-env">Publish to</label><select id="pb-env" class="input">${envs.map(e => `<option value="${esc(e.id)}">${esc(e.name)}${e.id === 'production' ? ' (the live site)' : ''}</option>`).join('')}</select></div></form>`);
   modal({ title: `Publish ${item ? 'this ' + C.one : 'the ' + C.label.toLowerCase()}`, body, actions: [{ label: 'Cancel' }, { label: 'Publish', kind: 'primary', onClick: async () => {
     const env = body.querySelector('select').value;
+    if (!await clearToPublish({ env, coll, id: item ? item.id : '' })) return false;
     const r = await api('blog/publish', { method: 'POST', json: { coll, id: item ? item.id : '', env } });
     const name = (envs.find(e => e.id === env) || {}).name;
     toast(r.paths ? `${name}: ${r.paths} page${r.paths === 1 ? '' : 's'} updated` : r.message || 'Nothing to send', 'ok');

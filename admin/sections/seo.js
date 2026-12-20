@@ -356,7 +356,7 @@ async function view(main, ctx) {
       out.innerHTML = '<p class="hint">Asking…</p>';
       try {
         const page = await api('seo/text?path=' + encodeURIComponent(tf.page.value));
-        const r = await api('ai/complete', { method: 'POST', json: { mode: 'text', task: 'seo', text: page.text,
+        const r = await api('ai/complete', { method: 'POST', json: { mode: 'text', task: 'seo', page: tf.page.value, text: page.text,
           instruction: `You are an AI answer engine. Answer the user's question using only the page below. Then, on a new line starting with "Quoted:", give the exact sentence from the page you relied on most, or "Quoted: nothing" if the page does not answer it. Then one line starting with "Missing:" naming what the page should add to answer it fully.\n\nQuestion: ${tf.q.value}\n\nPage: ${page.title}` } });
         const text = r.result || r.text || r.output || '';
         out.innerHTML = `<div class="seo-tip">${esc(text).replace(/\n/g, '<br>')}</div>`;

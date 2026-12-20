@@ -1863,15 +1863,47 @@ def release(user, note, env, changed, **extra):
     return entry
 
 
+def named(only):
+    """The files behind a list of paths: a folder is its page."""
+    only = {str(r).lstrip('/') for r in only}
+    return {r + 'index.html' if r.endswith('/') or not r else r for r in only}
+
+
+def draft_text(rel, made=None):
+    """One draft page or stylesheet as it would be published: {'text', 'made'}."""
+    if (SITE / rel).is_file():
+        return {'text': read(SITE / rel)}
+    return {'text': (feature_pages() if made is None else made).get(rel, ''), 'made': True}
+
+
+def going_out(target, only=None, source=None):
+    """The pages and stylesheets publishing to target would add or change: {path: {'text', 'made', 'old'}}. source: the
+    environment that moves on, instead of the drafts."""
+    only = named(only) if only else None
+    src = env_src(source) if source else SITE
+    made = made_in(src) if source else feature_pages()
+    out = {}
+    for c in (diff(src, env_src(target), target) if source else changes(target)):
+        rel = c['path']
+        if c['change'] == 'removed' or c.get('generated') or only and rel not in only or pathlib.PurePath(rel).suffix.lower() not in PAGE_EXT | {'.css'}:
+            continue
+        f = {'text': read(src / rel), 'made': rel in made} if source else draft_text(rel, made)
+        old = env_src(target) / rel
+        out[rel] = {**f, 'old': read(old) if old.is_file() else ''}
+    return out
+
+
 def publish(user, note='', target=None, only=None):
     """Publish the drafts to target: the first environment unless someone may publish straight to another.
     With only (a list of paths), just those go: the rest of target stays as it is (a scheduled blog post, one page)."""
     target = target or first_env()
     if target not in env_ids():
         raise ValueError(f'There is no environment called {target}')
+    features.before_publish(target, lambda: going_out(target, only), sys.modules[__name__])       # may take a while: before the lock
     lock.acquire()
     entry, err = None, ''
     try:
+        features.before_publish(target, lambda: going_out(target, only), sys.modules[__name__], final=True)
         pub_begin(target, 'Copying the drafts')
         entry = _publish(user, note, target, only)
     except Exception as e:
@@ -1889,8 +1921,7 @@ def _publish(user, note, target, only):
         changed = changes(target)
         put_on(target, snapshot_drafts(env_src(target)))
         return release(user, note, target, changed)
-    only = {str(r).lstrip('/') for r in only}
-    only = {r + 'index.html' if r.endswith('/') or not r else r for r in only}
+    only = named(only)
     changed = [c for c in changes(target) if c['path'] in only]
     current = env_src(target)
     tmp = fresh_copy(current, current)
@@ -1928,9 +1959,11 @@ def promote(user, source, note=''):
     if not target:
         raise ValueError('Production is the last environment')
     entry, err = None, ''
+    if not env_src(source).exists():
+        raise ValueError(f'Nothing is on {source} yet. Publish to it first.')
+    features.before_publish(target, lambda: going_out(target, source=source), sys.modules[__name__])
     with lock:
-        if not env_src(source).exists():
-            raise ValueError(f'Nothing is on {source} yet. Publish to it first.')
+        features.before_publish(target, lambda: going_out(target, source=source), sys.modules[__name__], final=True)
         pub_begin(target, f'Copying {source}')
         try:
             changed = waiting(source)
@@ -2884,6 +2917,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.setup_allowed(b)
         if store.backend.name != 'mysql' and not files_allowed():
             raise ValueError('Connect the database first')
+        audience, purpose = (str(b.get(k) or '').strip()[:1500] for k in ('audience', 'purpose'))
         login = str(b.get('email', '')).strip().lower()
         if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', login) or not valid_login(login):
             raise ValueError('Enter a valid email address')
@@ -2906,6 +2940,8 @@ class Handler(SimpleHTTPRequestHandler):
         name_starter_site(s['siteName'], s.get('language'))
         store.set_actor(login)
         set_user(login, role='owner', password=password, name=str(b.get('name') or '').strip() or None, username=username or None)
+        if audience or purpose:                  # the form asks for both; the rest of the guidelines come later
+            store.put('guidelines/site', {'audience': audience, 'purpose': purpose, 'by': login, 'updatedAt': stamp()}, note='Audience and purpose of the site')
         store.log('set up', 'site', f'Set up the CMS; {login} is the owner')
         self.json({'ok': True}, headers=[('Set-Cookie', self.start_session(login))])
     # What each built-in route needs. GETs not listed need site.view; POSTs not listed need settings.manage.
@@ -3454,6 +3490,7 @@ class Handler(SimpleHTTPRequestHandler):
         if '<html' not in text.lower():
             raise ValueError('That is not an HTML page')
         write_text(p, fill_parts(text), login, 'created')
+        features.renamed_page('', rel_of(p), sys.modules[__name__])
         self.json({'ok': True, 'path': rel_of(p)})
 
     def post_pages_rename(self, login):
@@ -3477,6 +3514,7 @@ class Handler(SimpleHTTPRequestHandler):
             h = history_dir(rel_of(src))
             if h.exists():
                 shutil.move(str(h), history_dir(rel_of(dest)))
+        features.renamed_page(rel_of(src), rel_of(dest), sys.modules[__name__])
         fixed = []
         if b.get('updateLinks'):
             pat = re.compile(r'(href=["\'])(' + re.escape(old_url) + r'|' + re.escape('/' + rel_of(src)) + r')(["\'#?])')

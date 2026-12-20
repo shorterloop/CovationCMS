@@ -1,5 +1,6 @@
 // "Where do you want to publish?": asked every time someone publishes, from the Overview or the editor.
 import { api, moment, esc, h, toast, fail, modal, pageAddress } from './common.js';
+import { clearToPublish } from './guidelines.js';
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -69,6 +70,7 @@ export async function publishDialog(me, { note = '', paths = null, page = '' } =
       actions: [{ label: 'Cancel' }, {
         label: 'Publish', kind: 'primary', onClick: async () => {
           const env = picked, live = env === 'production';
+          if (!await clearToPublish({ env, ...(paths ? { paths } : {}) })) return false;
           const prog = progress(body, cancelBtn);
           try {
             result = await api('publish', { method: 'POST', json: { note: body.querySelector('#pub-note').value, env, ...(paths ? { paths } : {}) } });

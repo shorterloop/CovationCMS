@@ -397,6 +397,18 @@ def get_publish_status(s, a):
             'steps': [{k: x[k] for k in ('label', 'state', 'note') if x.get(k)} for x in p.get('steps') or []]}
 
 
+@tool('get_guidelines', 'The site\'s guidelines', 'Who the site is for, what it is for, and how it sounds and looks. Read this before you write or design anything. '
+      'Give path or id for a page or post that has an audience and purpose of its own.', {'path': PATH, 'collection': COLL, 'id': STR})
+def get_guidelines(s, a):
+    from features import guidelines as G
+    key = f'{a.get("collection") or "posts"}/{a["id"]}' if a.get('id') else G.key_of(CTX.rel_of(page_file(a['path']))) if a.get('path') else ''
+    g = G.site()
+    st = G.settings()
+    return {'guidelines': G.as_text(g, G.for_whom(key, g)) or 'This site has no guidelines yet.',
+            'before_publishing': {'off': 'Nothing is checked.', 'warn': 'People see what does not follow them before they publish.',
+                                  'block': 'A publish is held until every changed page follows them.'}[st['mode']]}
+
+
 # ---- drafts
 
 def save_page(s, rel, text, note):
@@ -462,6 +474,14 @@ def discard_changes(s, a):
     if not s.has('code') and (not p or p.suffix.lower() not in CTX.PAGE_EXT | CTX.MEDIA_EXT):
         raise ToolError('This connection may discard changes to pages and media only')
     return s.api('POST', 'discard', body={'path': a['path']})
+
+
+@tool('set_audience', 'Set who a page is for', 'Give one page or post an audience and a purpose of its own, instead of the site\'s. Empty ones go back to the site\'s.',
+      {'path': PATH, 'collection': COLL, 'id': STR, 'audience': STR, 'purpose': STR}, ['audience', 'purpose'], 'write')
+def set_audience(s, a):
+    where = {'coll': a.get('collection') or 'posts', 'id': a['id']} if a.get('id') else {'path': CTX.rel_of(page_file(a.get('path')))}
+    s.api('POST', 'guidelines/page', body={**where, 'audience': a['audience'], 'purpose': a['purpose']})
+    return {'saved': True}
 
 
 @tool('set_page_seo', 'Set how a page shows in search', 'The title and description search engines show for a page, and what AI answer engines are told about it. Only the fields you give change; an empty one is cleared.',

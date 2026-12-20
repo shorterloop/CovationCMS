@@ -1,0 +1,60 @@
+---
+title: "Site guidelines"
+description: "Say who your site is for and how it sounds and looks. Claude follows it, and you can have every page checked before it is published."
+icon: "list-check"
+---
+
+**Guidelines** in the admin holds the rules of your site in one place. They do three things:
+
+- Claude follows them in everything it writes and designs in the CMS.
+- [AI apps](/settings/ai-apps) you connect are told to read them first.
+- When you switch the check on, every changed page is checked before it is published, whoever wrote it.
+
+Owners and admins change them. Everyone else can read them.
+
+## What to write down
+
+**Audience and purpose** are asked during setup and always needed. One or two plain sentences each.
+
+**Principles** are free text: voice, content, design, layout and disclosures. Short, concrete rules work best, one on each line. "Never use exclamation marks" can be checked; "be engaging" can't.
+
+**Exact rules** are checked word for word, without AI:
+
+- **Words to avoid**, with what to write instead. Whole words only, upper or lower case.
+- **Text a page must have**, for every page, for pages under an address such as `/blog`, or for pages that mention certain words. Use it for disclosures that have to be there word for word.
+
+**Draft from my pages** lets Claude read your pages and fill in the fields that are still empty. Nothing is saved until you save it.
+
+## A page with its own audience
+
+A page or post can have its own audience and purpose, when it speaks to other people than the rest of the site. Choose **Audience and purpose** in the page's menu under Pages, in the page editor or in the blog editor, or fill it in when you make the page. What you leave empty is the site's. It stays with the page when its address changes.
+
+## Check before publishing
+
+| Setting | What happens |
+|---|---|
+| **Off** (the default) | Nothing is checked. |
+| **Show what it finds** | You see the findings before you publish, and decide yourself. |
+| **Hold until it passes** | Nothing goes out until every changed page follows the guidelines. |
+
+With test environments you choose whether the check is only for the live site or for every environment.
+
+Only pages and stylesheets that changed are checked, and a page that was checked isn't sent again until it, its audience or the guidelines change. A header, menu or footer is checked once for all pages.
+
+Each finding says what is wrong, where, and how to fix it. **Has to change** holds the publish. **Suggestion** never does.
+
+An owner or admin can **accept** a finding with a reason. It then stays accepted on that page for as long as those words are there, and it is kept in the activity log. You can switch this off.
+
+### With and without Claude
+
+The exact rules need no key. For the principles, audience and purpose Claude reads each changed page, on [your key](/settings/ai).
+
+If Claude can't be reached or gives no clear answer, the page counts as not checked, and with **Hold until it passes** the publish waits. To publish in the meantime, switch off **Claude judges the principles, audience and purpose**.
+
+### Good to know
+
+- The check applies to publishing from the admin, from the blog, from website health fixes, from AI apps and on a schedule. A scheduled post that doesn't pass goes back to review, with the reason.
+- Going back to the version before, and taking a page off the site, never wait for the check.
+- It reads words, layout, classes and styles. It doesn't look at pictures or at the finished page as a visitor sees it.
+- Text the CMS adds while it builds the site, such as the cookie notice, isn't checked.
+- Claude can be wrong, in both directions. For wording that has to be there by law, use **Text a page must have**.

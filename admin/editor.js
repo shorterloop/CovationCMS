@@ -6,6 +6,7 @@ import { historyBox } from './history.js';
 import { revealHidden, SHOWN } from './reveal.js';
 import { PLUGINS } from './editor-plugins/index.js';
 import { publishDialog, publishWidget } from './publish.js';
+import { audienceBox, checkPage } from './guidelines.js';
 import { setupLayers, nameFor } from './editor-layers.js';
 
 const $ = id => document.getElementById(id);
@@ -1780,6 +1781,8 @@ $('moreBtn').onclick = () => {
     { label: 'HTML of this page', onClick: editPageHTML },
     { label: 'History of this page', onClick: openHistory },
     { label: 'Media library', onClick: openMedia },
+    ...(viewOnly() ? [] : [{ label: 'Audience and purpose', onClick: () => audienceBox({ path: pagePath }, pageAddress(pagePath)) }]),
+    ...((me.perms || []).includes('ai.use') ? [{ label: 'Check against the guidelines', onClick: async () => { if (dirty || saving) await save(); checkPage(pagePath); } }] : []),
     '-',
     ...(narrow() ? [
       ...Object.entries(DEVICE_NAMES).map(([k, l]) => ({ label: `${k === device ? '✓ ' : ''}${l} width`, onClick: () => document.querySelector(`[data-device="${k}"]`).click() })),

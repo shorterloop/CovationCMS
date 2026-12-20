@@ -2,7 +2,7 @@
 //   import { askAI, aiStatus, aiDialog } from '/admin/ai.js';
 //   const text = await askAI({ instruction: 'Shorten this', text: '…', mode: 'text' });
 //   aiDialog({ title, mode: 'text'|'html'|'json', text, html, presets: [{label, instruction}], previewHead, onAccept(result) })
-import { api, esc, h, modal, toast } from './common.js';
+import { aboutHere, api, esc, h, modal, toast } from './common.js';
 
 let statusPromise = null;
 export function aiStatus(refresh = false) {
@@ -12,7 +12,7 @@ export function aiStatus(refresh = false) {
 
 // task picks the Claude skills the server adds: 'design', 'seo', 'schema', 'blog', 'write' (rewrites: the seo skill), 'ping' (no skills).
 export async function askAI({ instruction, text = '', html = '', mode = 'text', context = '', effort, task } = {}) {
-  const res = await api('ai/complete', { method: 'POST', json: { instruction, text, html, mode, context, effort, task } });
+  const res = await api('ai/complete', { method: 'POST', json: { ...aboutHere(), instruction, text, html, mode, context, effort, task } });
   return res.result;
 }
 
@@ -82,7 +82,7 @@ export function aiDialog({ title = 'Ask Claude', mode = 'text', text = '', html 
       lastInstruction = instruction;
       busy.hidden = false; genBtn.disabled = againBtn.disabled = okBtn.disabled = true;
       try {
-        const res = await api('ai/complete', { method: 'POST', json: {
+        const res = await api('ai/complete', { method: 'POST', json: { ...aboutHere(),
           instruction: again ? instruction + '\n\n(Give a different version from before.)' : instruction, text, html, mode, context, effort, task } });
         result = res.result;
         body.querySelector('.ai-model').textContent = res.model || '';

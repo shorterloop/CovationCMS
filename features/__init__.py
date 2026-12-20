@@ -36,6 +36,16 @@ A module may define any of these. All are optional.
         (a file in site/ with the same path wins), shown at /preview/, listed as changes and in the sitemap
         when they are HTML. Every page still goes through transform_html.
 
+    def before_publish(env, files, ctx, final): ...
+        Before anything goes to env. Raise ValueError, with what to do about it, to stop the publish; any other error stops it
+        too. files() gives the pages and stylesheets that would be added or changed: {path: {'text', 'made', 'old'}}. Called
+        twice: first with time to spare, then (final) once nothing can change any more, when it has to be quick. Going back to
+        the version before is not asked about.
+
+    def on_rename_page(old, new, ctx): ...
+        A page of the drafts moved to another address (file names; old is empty for a new page). Move whatever the feature
+        keeps under the old one.
+
     def after_publish(env, entry, ctx): ...
         After a publish or promote to env has been built, deployed and uploaded (IndexNow, cache purges, webhooks).
         entry is the publishing log entry. Runs inside the delivery job when there is one: keep it quick.
@@ -135,6 +145,22 @@ def pages(ctx):
             errors.append('A feature could not list its pages. The details are in the server log.')
             sys.stderr.write(f'pages() failed:\n{traceback.format_exc()}\n')
     return out
+
+
+def before_publish(env, files, ctx, final=False):
+    """Unlike the other hooks, an error here is not passed over: a publish that could not be checked does not go out."""
+    if not any(m.__name__ == 'features.guidelines' for m in modules) and (ctx.store.get('guidelines/settings', {}) or {}).get('mode') == 'block':
+        raise ValueError('Nothing was published: the check of the site guidelines did not load. The details are in the server log.')
+    for fn in _each('before_publish'):
+        fn(env, files, ctx, final)
+
+
+def renamed_page(old, new, ctx):
+    for fn in _each('on_rename_page'):
+        try:
+            fn(old, new, ctx)
+        except Exception:
+            sys.stderr.write(f'on_rename_page failed:\n{traceback.format_exc()}\n')
 
 
 def after_publish(env, entry, ctx):

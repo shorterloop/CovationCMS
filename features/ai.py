@@ -16,6 +16,8 @@ from html.parser import HTMLParser
 
 import envfile
 
+from . import guidelines
+
 API_VERSION = '2026-10-21'
 DEFAULT_MODEL = 'claude-opus-5-5'
 # Models that take the server-side refusal fallback; others are sent without it.
@@ -286,6 +288,12 @@ def prompt_of(b):
     return mode, '\n\n'.join(parts)
 
 
+def writing_for(b):
+    """The page or post a request from the browser is about: its own audience and purpose count (features/guidelines.py)."""
+    page, item = str(b.get('page') or ''), str(b.get('item') or '')
+    return guidelines.writing_for(guidelines.rel_of(page) if page else '', item)
+
+
 def complete(handler, login):
     b = handler.body_json()
     try:
@@ -299,7 +307,8 @@ def complete(handler, login):
         # the browser names the kind of request; without it: HTML is a design, JSON is search text, plain text a rewrite
         task = b.get('task') if b.get('task') in TASKS else 'design' if mode == 'html' else 'seo' if mode == 'json' else 'write'
         meta = {}
-        text = unfence(call(prompt, effort=effort, meta=meta, task=task), mode)
+        with writing_for(b):
+            text = unfence(call(prompt, effort=effort, meta=meta, task=task), mode)
         if mode == 'html':
             text = sanitise(text)
             if not re.search(r'<[a-z]', text):
@@ -410,7 +419,8 @@ def variations(handler, login):
         if limited:
             raise AIError(limited, 429)
         meta = {}
-        text = call(prompt, effort='medium', max_tokens=32000, meta=meta, task='design')
+        with writing_for(b):
+            text = call(prompt, effort='medium', max_tokens=32000, meta=meta, task='design')
         text = re.sub(r'^\s*```[\w-]*\s*\n|\n?```\s*$', '', text.strip())
         marks = list(VARIATION_MARK.finditer(text))
         chunks = []

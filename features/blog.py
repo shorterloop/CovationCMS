@@ -34,6 +34,7 @@ from features import _themekit as tk
 from features import _categories as cats
 from features import _collection_pages as cp
 from features import _gate as gate
+from features import guidelines
 from features import _theme_posts as tp
 from features import _theme_lists as tl
 
@@ -1794,6 +1795,28 @@ def bring_in():
     return made
 
 
+def publish_due(due, note, env, paths, entry):
+    """Publish scheduled items. Those the site guidelines hold go back to review, with the reason; the others still go out."""
+    try:
+        ctx.publish('scheduler', note, env, only=paths)
+        return due
+    except guidelines.Held as e:
+        held = [(c, it) for c, it in due if guidelines.page_of(c, it) in e.pages] or due
+        entry['error'] = str(e)[:600]
+        with both():
+            for c, it in held:
+                it = {**it, 'status': 'review', 'reviewNote': str(e)[:600]}
+                write_item(c, it, 'Held by the site guidelines')
+                add_revision(c, it, 'scheduler', 'Held by the site guidelines')
+                ctx.store.log('held', f'blog:{it["id"]}', f'{COLLS[c]["one"].title()} "{it["title"]}" was not published on schedule: {e}'[:400])
+        from . import health
+        health.notify('guidelines_held', 'A scheduled post was not published', ', '.join(it['title'] for _, it in held)[:150] + ': it does not follow the site guidelines yet.',
+                      link='/admin/blog', email=True)
+        rest = [x for x in due if x not in held]
+        paths = paths_for([c for c, _ in rest], env) if rest else []
+        return publish_due(rest, note, env, paths, entry) if paths else rest
+
+
 def tick():
     due = []
     if not any(it['status'] == 'scheduled' for coll in COLLS for it in items(coll)):
@@ -1818,8 +1841,8 @@ def tick():
         paths = paths_for([c for c, _ in due], env)
         try:
             if paths:
-                ctx.publish('scheduler', f'Scheduled: {names}', env, only=paths)
-            entry.update(published=True, env=env, paths=len(paths))
+                due = publish_due(due, f'Scheduled: {names}', env, paths, entry)
+            entry.update(published=bool(due), env=env, paths=len(paths))
         except Exception as e:
             entry['error'] = str(e)
     _sched['log'].insert(0, entry)
@@ -2405,6 +2428,16 @@ def api_preview(handler, login):
     handler.send(render_one(coll, it, st), 'text/html; charset=utf-8', headers=[('X-Robots-Tag', 'noindex')])
 
 
+def page_text(coll, it):
+    """The page of an item as publishing it would write it."""
+    st = settings()
+    it = {**it, 'status': 'published', 'publishAt': it.get('publishAt') or iso()}
+    if it.get('page') and tp.page_text(it):
+        return tp.write(tp.page_text(it), it, coll)
+    sh = shell()
+    return post_page(sh, it, st, sorted_live('posts')) if coll == 'posts' else resource_page(sh, it, st) if coll == 'resources' else term_page(sh, it, st, sorted_live('glossary'))
+
+
 def render_one(coll, it, st, draft=True):
     sh = shell()
     it = {**it, 'slug': it.get('slug') or 'draft', 'title': it.get('title') or 'Untitled'}
@@ -2483,16 +2516,23 @@ def api_publish(handler, login):
         raise ValueError('Unknown environment')
     if env != ctx.first_env() and not can(login, 'publish.any'):
         raise PermissionError(f'Your role publishes to {ctx.first_env()} only')
+    was = ''
     if b.get('id'):
         it = get_item(coll, b['id'])
         if it['status'] not in ('published',):
+            was = it['status']
             save_item(coll, {'id': it['id'], 'status': 'published'}, login)
     paths = paths_for([coll], env)
     if not paths:
         name = next((e['name'] for e in ctx.envs() if e['id'] == env), env)
         return handler.json({'ok': True, 'paths': 0, 'message': f'{name} already has it'})
     it = _items[coll].get(b.get('id') or '')
-    entry = ctx.publish(login, f'{COLLS[coll]["label"]}: {it["title"] if it else "update"}'[:200], env, only=paths)
+    try:
+        entry = ctx.publish(login, f'{COLLS[coll]["label"]}: {it["title"] if it else "update"}'[:200], env, only=paths)
+    except guidelines.Held:
+        if was:                                     # nothing went out: it is not published
+            save_item(coll, {'id': it['id'], 'status': was}, login, note='Held by the site guidelines')
+        raise
     handler.json({'ok': True, 'paths': len(paths), 'entry': entry})
 
 

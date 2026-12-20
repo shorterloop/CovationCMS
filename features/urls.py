@@ -238,6 +238,7 @@ def change(r, to, login, update_links=True, note=''):
                                  'live': old in (r.get('liveKeys') or []), 'how': note or 'address changed'})
             from features import seo                      # its Search & AI record goes along
             seo.record_moved(r['file'], p['dest'])
+            CTX.features.renamed_page(r['file'], p['dest'], CTX)
             theme_posts.moved(r['file'], p['dest'])           # and the post it is the page of
             r.update(file=p['dest'], key=new, path=p['toPath'], since=t, changed=t)
             core.save(core.REG, reg)
@@ -455,7 +456,11 @@ def api_unpublish(h, login):
     if only is None:
         from features import blog
         only = blog.paths_for([r['coll']], CTX.PROD) or [r['file']]
-    entry = CTX.publish(login, f'Unpublished {r["key"]}', CTX.PROD, only=only)
+    from features import guidelines                     # taking a page down never waits: what may not go out yet stays behind
+    stays = CTX.going_out(CTX.PROD, only)
+    only = sorted(set(only) - (set(stays) - guidelines.without_held(CTX.PROD, stays))) or [r['file']]
+    with guidelines.taking_down():
+        entry = CTX.publish(login, f'Unpublished {r["key"]}', CTX.PROD, only=only)
     m = core.add_migration({'kind': 'unpublish', 'user': login, 'page': r['id'], 'title': r.get('title', ''), 'from': r['key'],
                             'to': replacement, 'summary': f'Unpublished {r.get("title") or r["key"]} ({r["key"]})'
                             + (f', redirected to {replacement}' if replacement else ', answers 410 Gone')})
@@ -465,6 +470,9 @@ def api_unpublish(h, login):
 
 
 def republish(r, login):
+    from features import guidelines
+    if r['kind'] == 'file':
+        guidelines.before_publish(CTX.PROD, lambda: {r['file']: {**CTX.draft_text(r['file']), 'back': True}}, CTX, False)     # before anything says it is back
     with core.lock:
         reg = core.registry()
         r = find(reg, r['id'])
@@ -483,7 +491,17 @@ def republish(r, login):
     if only is None:
         from features import blog
         only = blog.paths_for([r['coll']], CTX.PROD)
-    CTX.publish(login, f'Published {r["key"]} again', CTX.PROD, only=only)
+    try:
+        CTX.publish(login, f'Published {r["key"]} again', CTX.PROD, only=only)
+    except guidelines.Held:
+        with core.lock:                                  # nothing went out: it stays off the site
+            if r['kind'] == 'file':
+                reg = core.registry()
+                find(reg, r['id'])['unpublished'] = True
+                core.save(core.REG, reg)
+            else:
+                blog.save_item(r['coll'], {'id': r['item'], 'status': 'draft'}, login, note='Held by the site guidelines')
+        raise
     m = core.add_migration({'kind': 'republish', 'user': login, 'page': r['id'], 'title': r.get('title', ''), 'from': '', 'to': r['key'],
                             'summary': f'Published {r.get("title") or r["key"]} again at {r["key"]}'})
     core.log('published', 'urls:' + r['id'], m['summary'])

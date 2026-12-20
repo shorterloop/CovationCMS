@@ -115,7 +115,18 @@ export function toast(message, kind = '') {
   box.append(t);
   setTimeout(() => t.remove(), kind === 'error' ? 7000 : 3500);
 }
-export const fail = err => toast(err.message || String(err), 'error');
+export const fail = err => {
+  const t = err.message || String(err);
+  if (!t.startsWith('Nothing was published, because of the site guidelines')) return toast(t, 'error');
+  modal({ title: 'This can\'t be published yet', body: h(`<p>${esc(t)}</p>`), actions: [{ label: 'Close', kind: 'primary' }] });      // too long for a toast
+};
+// The page or post the editor has open, for requests to Claude: its own audience and purpose count (features/guidelines.py).
+export const aboutHere = () => {
+  const [, kind, id] = location.pathname.match(/\/(blog|resources|glossary)\/edit\/([0-9a-f]+)\/?$/) || [];
+  if (id) return { item: `${kind === 'blog' ? 'posts' : kind}/${id}` };
+  const page = location.pathname.match(/\/edit(\/.*|)$/);
+  return page ? { page: decodeURIComponent(page[1]) || '/' } : {};
+};
 
 // ---- modal dialogs
 // actions: [{ label, kind: 'primary'|'danger'|'', onClick(close) -> false keeps it open }]
@@ -139,7 +150,7 @@ export function modal({ title, body, actions = [], size: width = '', keep = fals
     if (previous && previous.focus) previous.focus();
     api_.onClose && api_.onClose();
   };
-  const onKey = e => { if (e.key === 'Escape' && !keep) { e.stopPropagation(); close(); } };
+  const onKey = e => { if (e.key === 'Escape' && !keep && [...document.querySelectorAll('.modal-back')].pop() === back) { e.stopPropagation(); close(); } };
   document.addEventListener('keydown', onKey, true);
   back.addEventListener('mousedown', e => { if (e.target === back && !keep) close(); });
   back.querySelector('.modal__close').onclick = close;
