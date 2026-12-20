@@ -558,6 +558,7 @@ Keys can also come from the server's environment (for Docker or systemd); a key 
 - **Sign-in.** The CMS is its own OAuth 2.1 server: PKCE (S256), client ID metadata documents, and dynamic registration that stores nothing (the `client_id` is the signed registration). Access keys last an hour, refresh keys rotate and last 60 days from the last use. Only SHA-256 hashes are kept, in `mcp/connections/`. For programs without a browser, the screen makes access tokens for 30, 90 or 365 days.
 - **Access.** Read, edit drafts, edit code and publish, chosen per connection and never more than the person's role allows. People, settings, keys and form messages have no tools. Without code access a page edit that adds a script, an `on…` attribute or the like is refused. Without publish access, a change to a live post waits as an unsaved version in the editor.
 - **Tools** call the admin's own API as the person, so history, permissions and Activity (which names the app) work as they do in the browser. To add one, write a function with `@tool(…)` in `features/_mcp_tools.py`.
+- **Several sites.** A connection allowed **Other sites** gets `list_sites` and `create_site`, and a `site` on every other tool. The call is handed to that site's own process (`panel/tool`), which checks the person's role there. Code: `ee/sites/mcptools.py`.
 - Code: `features/mcp.py` (addresses, protocol, screen API), `features/_mcp_auth.py` (connections and keys), `features/_mcp_tools.py` (tools), `admin/sections/mcp.js`. Tests: `python3 -m unittest discover tests`.
 
 ## Activity and undo

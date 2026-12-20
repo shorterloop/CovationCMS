@@ -139,6 +139,22 @@ class Base:
     def create(self, name):
         return self.me.do('sites/sites/create', {'name': name, 'audience': 'Sailors', 'purpose': 'To sell berths'})['id']
 
+    def app(self, person, *scopes):
+        """An AI app (features/mcp.py), connected by this person with an access token. Its calls come in at the first site."""
+        key = person.api('mcp/token', {'name': 'Claude', 'scopes': ['read', *scopes], 'days': 30})['token']
+
+        def rpc(method, params, **kw):
+            s, raw = self.cms.ask('POST', '/_mcp', {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}, Authorization='Bearer ' + key, **kw)
+            self.assertEqual(s, 200, raw)
+            return json.loads(raw)['result']
+
+        def use(name, fails=False, /, **args):
+            r = rpc('tools/call', {'name': name, 'arguments': args})
+            self.assertEqual(r['isError'], fails, r)
+            return r['content'][0]['text'] if fails else json.loads(r['content'][0]['text'])
+        use.rpc, use.tools = rpc, lambda: {t['name']: t['inputSchema']['properties'] for t in rpc('tools/list', {})['tools']}
+        return use
+
     def person(self, login=ANN, role='editor'):
         self.me.api('users', {'login': login, 'password': PASSWORD, 'role': role})
         return self.cms.sign_in('login', {'username': login, 'password': PASSWORD})
@@ -288,6 +304,68 @@ class WithFiles(Base, unittest.TestCase):
         me.do('sites/site/start', {'id': sid})
         self.assertEqual(ann.open(sid), 403)
 
+    def test_an_ai_app_makes_a_site_and_works_on_it(self):
+        cms, me = self.cms, self.me
+        me.api('mcp/switch', {'on': True})
+        self.assertNotIn('sites', [s['id'] for s in me.api('mcp')['scopes']])                  # nothing new while there is one site
+        self.on()
+        self.assertIn('sites', [s['id'] for s in me.api('mcp')['scopes']])
+        plain = self.app(me, 'write', 'publish')                                                # an app that was not given the other sites
+        self.assertFalse({'list_sites', 'create_site'} & set(plain.tools()))
+        self.assertNotIn('site', plain.tools()['edit_page'])
+        self.assertIn('may not do this', plain('create_site', True, name='Basin', audience='a', purpose='b'))
+        use = self.app(me, 'write', 'publish', 'sites')
+        self.assertIn('site', use.tools()['edit_page'])
+        self.assertIn('several sites', use.rpc('initialize', {'protocolVersion': '2025-11-25'})['instructions'])
+        self.assertIn('purpose is missing', use('create_site', True, name='Basin', audience='Sailors'))
+        made = use('create_site', name='Basin', audience='Sailors', purpose='To sell berths')
+        self.assertIn('already a site', use('create_site', True, name='basin ', audience='Sailors', purpose='To sell berths'))
+        self.assertIn('already a site', use('create_site', True, name='Harbor', audience='Sailors', purpose='To sell berths'))
+        self.assertEqual([(s['id'], s['name']) for s in use('list_sites')['sites']], [('0', 'Harbor'), (made['id'], 'Basin')])
+        self.assertIn('Sailors', use('get_guidelines', site=made['id'])['guidelines'])
+        # what it does goes to the site it names, and nowhere else
+        ours = (cms.home / 'site' / 'index.html').read_text(encoding='utf-8')
+        got = use('create_page', site='Basin', path='berths', title='Berths', html='<!doctype html><html><head><title>x</title></head><body><h1>Berths for sale</h1></body></html>')
+        self.assertEqual(got['on_site'], 'Basin')
+        self.assertIn('basin.localhost', json.dumps(got))
+        self.assertTrue((cms.sites / 'sites' / 'basin' / 'site' / 'berths.html').is_file() or (cms.sites / 'sites' / 'basin' / 'site' / 'berths' / 'index.html').is_file())
+        self.assertNotIn('berths', json.dumps(use('list_pages')))
+        self.assertEqual((use('get_site')['on_site'], use('get_site', site='0')['on_site'], use('get_site', site='Basin')['on_site']), ('Harbor', 'Harbor', 'Basin'))
+        use('publish', site=made['id'])
+        self.assertIn(b'Berths for sale', cms.ask('GET', '/berths/', host='basin.localhost')[1])
+        self.assertEqual(ours, (cms.home / 'site' / 'index.html').read_text(encoding='utf-8'))
+        host = me.open(int(made['id']))
+        self.assertIn('Claude', json.dumps(me.api('activity', host=host)))                      # under the person's name, with the app beside it
+        self.assertIn('may not edit code', use('create_page', True, site='Basin', path='x', title='X', html='<html><head></head><body><script>1</script></body></html>'))
+        self.assertIn('no site called', use('get_site', True, site='Cove'))
+        me.do('sites/site/pause', {'id': int(made['id'])})
+        self.assertIn('paused', use('get_site', True, site='Basin'))
+        me.do('sites/off', {})
+        self.assertNotIn('list_sites', use.tools())
+        self.assertNotIn('on_site', use('get_site'))
+
+    def test_an_ai_app_reaches_only_the_sites_its_person_may_open(self):
+        cms, me = self.cms, self.me
+        me.api('mcp/switch', {'on': True})
+        self.on()
+        basin = self.create('Basin')
+        self.create('Cove')
+        ann = self.person()
+        self.assertNotIn('sites', [s['id'] for s in ann.api('mcp')['scopes']])
+        me.api('sites/site/access', {'id': basin, 'login': ANN, 'role': 'reviewer'})
+        use = self.app(ann, 'write', 'sites')
+        self.assertEqual([s['name'] for s in use('list_sites')['sites']], ['Harbor', 'Basin'])
+        self.assertNotIn('create_site', use.tools())
+        self.assertIn('role', use('create_site', True, name='New', audience='a', purpose='b'))
+        self.assertIn('no site called', use('get_site', True, site='Cove'))
+        self.assertIn('role', use('create_page', True, site='Basin', path='x', title='X', copy_from='/'))      # an editor here, a reviewer there
+        me.api('sites/site/access', {'id': basin, 'login': ANN, 'role': ''})
+        use('get_site')
+        self.assertNotIn('list_sites', use.tools())
+        self.assertTrue(use('get_site', True, site='Basin'))
+        for host in ('localhost', 'basin.localhost'):                                           # nobody else may ask a site this way
+            self.assertEqual(cms.ask('POST', '/admin/api/panel/tool', {'login': ME, 'tool': 'get_site', 'arguments': {}, 'scopes': ['read']}, host=host)[0], 404)
+
     def test_a_site_cannot_take_the_first_ones_domain(self):
         cms, me = self.cms, self.me
         me.api('settings', {'customDomain': 'harbor.example.com'})
@@ -353,6 +431,10 @@ class WithMySQL(Base, unittest.TestCase):
         sid = self.create('Basin')
         self.assertTrue(me.inside(me.open(sid)))
         self.assertNotIn(MYSQL.split(',')[2].encode(), (self.cms.sites / 'panel.db').read_bytes())
+        me.api('mcp/switch', {'on': True})
+        use = self.app(me, 'write', 'sites')
+        made = use('create_site', name='Cove', audience='Sailors', purpose='To sell berths')
+        self.assertEqual(use('get_site', site=made['id'])['on_site'], 'Cove')
         me.do('sites/site/delete', {'id': sid, 'name': 'Basin'})
         me.do('sites/site/purge', {'id': sid, 'name': 'Basin'})
 
