@@ -1,5 +1,5 @@
 """Several sites inside one CMS (ee/sites/feature.py), from the outside: off it changes nothing; on, the first site stays as it
-was, the others answer at their own addresses, and one sign-in opens what a person may open and no more. With files always;
+was, the others answer below its address or at their own, and one sign-in opens what a person may open and no more. With files always;
 with MySQL too when CMS_TEST_MYSQL is host:port,user,password of a server it may use.
 """
 import http.client
@@ -133,8 +133,12 @@ class Base:
         self.cms.stop()
         time.sleep(.5)
 
+    apart = True                # each site at an address of its own; OneAddress below is the other way, and what a new install gets
+
     def on(self):
         self.me.api('sites/on', {'base': f'http://localhost:{self.cms.port}'})
+        if self.apart:
+            self.me.do('sites/settings/apart', {'apart': True})
 
     def create(self, name):
         return self.me.do('sites/sites/create', {'name': name, 'audience': 'Sailors', 'purpose': 'To sell berths'})['id']
@@ -378,6 +382,193 @@ class WithFiles(Base, unittest.TestCase):
         me.api('settings', {'customDomain': 'basin.example.com'}, host=host)
         cms.until(lambda: b'Harbor' not in cms.ask('GET', '/', host='basin.example.com')[1] and me.api(f'sites/site?id={sid}')['domain'] == 'basin.example.com',
                   'the domain does not lead to the site', 40)
+
+
+class Browser:
+    """One person's browser at the CMS's address: every cookie goes to every site there, as in life."""
+
+    def __init__(self, cms, cookie):
+        self.cms, self.jar = cms, dict([cookie.split('=', 1)])
+
+    def ask(self, method, path, body=None, **kw):
+        got = self.cms.ask(method, path, body, cookie='; '.join(f'{k}={v}' for k, v in self.jar.items()), **kw)
+        for line in self.cms.headers.get_all('Set-Cookie') or []:
+            name, value = line.split(';')[0].split('=', 1)
+            self.jar[name] = value
+        return got
+
+    def open(self, sid):
+        """Through the switcher. Returns the path of the site's admin."""
+        s, _ = self.ask('GET', f'/_sites/go?id={sid}')
+        assert s == 302, s
+        to = self.cms.headers['Location'].split(str(self.cms.port), 1)[1]
+        s, _ = self.ask('GET', to)
+        assert s == 302, s
+        return self.cms.headers['Location']
+
+    def api(self, at, route, body=None, ok=200):
+        s, raw = self.ask('GET' if body is None else 'POST', f'{at}/api/{route}', body)
+        assert s == ok, (at, route, s, raw[:400])
+        return json.loads(raw)
+
+
+class OneAddress(Base, unittest.TestCase):
+    """Every site is managed at the address of the CMS, and no visitor sees a website there."""
+    admin, env, apart = '/cms', {'CMS_ALLOW_FILES': '1'}, False
+
+    def setUp(self):
+        super().setUp()
+        self.web = Browser(self.cms, self.me.jar['localhost'])
+
+    def page(self, slug, name, body):
+        (self.cms.sites / 'sites' / slug / 'site' / name).write_text(
+            f'<!doctype html><html><head><title>{slug}</title></head><body>{body}</body></html>', encoding='utf-8')
+
+    def test_the_sites_open_below_the_address(self):
+        cms, web = self.cms, self.web
+        self.on()
+        basin, cove = self.create('Basin'), self.create('Cove')
+        self.assertEqual((web.open(basin), web.open(cove)), ('/basin', '/cove'))
+        self.assertEqual([web.api(at, 'me')['settings']['siteName'] for at in ('/cms', '/basin', '/cove')], ['Harbor', 'Basin', 'Cove'])
+        self.assertEqual(web.ask('GET', '/basin')[0], 200)
+        self.assertIn(b'/basin/app.js', web.ask('GET', '/basin/pages')[1])
+        self.assertEqual(web.api('/basin', 'sites/menu')['sites'][0]['url'], f'http://localhost:{cms.port}/cms')
+        self.assertEqual(web.api('/basin', 'me')['settings']['viewUrl'], '/basin/env/production/')
+        row = next(s for s in web.api('/cms', 'sites/state')['sites'] if s['id'] == basin)
+        self.assertEqual((row['live'], row['admin']), ('', f'http://localhost:{cms.port}/basin'))
+        # signing out of one leaves the others signed in
+        web.api('/cove', 'logout', {})
+        self.assertEqual([web.ask('GET', at + '/api/me')[0] for at in ('/cms', '/basin', '/cove')], [200, 200, 401])
+
+    def test_visitors_see_no_website_there(self):
+        cms, web = self.cms, self.web
+        self.on()
+        at = web.open(self.create('Basin'))
+        self.page('basin', 'index.html', '<h1>Basin home</h1>')
+        web.api(at, 'publish', {'note': 'test'})
+        for path in ('/basin', '/basin/', '/basin/index.html', '/basin/preview/', '/basin/env/production/', '/basin/env/production/index.html'):
+            s, raw = cms.ask('GET', path)
+            self.assertNotIn(b'Basin home', raw, path)
+            if s == 200:
+                self.assertIn('noindex', cms.headers['X-Robots-Tag'])
+        self.assertIn(b'Basin home', web.ask('GET', '/basin/env/production/')[1])          # who signed in can look at what is published
+        self.assertNotIn(b'Basin home', web.ask('GET', '/')[1])
+        # at its own domain it is the website, without the admin
+        web.api(at, 'settings', {'customDomain': 'basin.example.com'})
+        cms.until(lambda: b'Basin home' in cms.ask('GET', '/', host='basin.example.com')[1], 'the domain does not lead to the site', 40)
+        self.assertEqual(cms.ask('GET', '/basin', host='basin.example.com')[0], 404)
+        self.assertEqual(web.api(at, 'me')['settings']['siteName'], 'Basin')
+
+    def test_the_address_of_the_cms_as_domain_locks_nobody_out(self):
+        self.on()
+        at = self.web.open(self.create('Basin'))
+        self.web.ask('POST', at + '/api/settings', {'customDomain': 'localhost'})
+        self.assertEqual(self.web.ask('GET', at + '/api/me')[0], 200)
+
+    def test_sign_ins_are_kept_apart(self):
+        cms, web = self.cms, self.web
+        self.on()
+        basin, cove = self.create('Basin'), self.create('Cove')
+        web.open(basin), web.open(cove)
+        first, b, c = web.jar['cms_session'], web.jar[f'cms_session-s{basin}'], web.jar[f'cms_session-s{cove}']
+        self.assertEqual(len({first, b, c}), 3)
+        me = lambda at, cookie: cms.ask('GET', at + '/api/me', cookie=cookie)[0]
+        self.assertEqual(me('/basin', f'cms_session-s{basin}={b}'), 200)
+        for at, cookie in (('/basin', f'cms_session={first}'), ('/basin', f'cms_session={b}'), ('/basin', f'cms_session-s{cove}={c}'),
+                           ('/basin', f'cms_session-s{basin}={c}'), ('/cms', f'cms_session-s{basin}={b}'), ('/cms', f'cms_session={b}')):
+            self.assertEqual(me(at, cookie), 401, (at, cookie.split('=')[0]))
+        # over https, with the name browsers protect
+        cms.ask('GET', f'/_sites/go?id={basin}', cookie=f'cms_session={first}')
+        to = cms.headers['Location'].split(str(cms.port), 1)[1]
+        cms.ask('GET', to, X_Forwarded_Proto='https')
+        self.assertRegex(cms.headers['Set-Cookie'], rf'^__Host-cms_session-s{basin}=[^;]+; Path=/; .*Secure$')
+        # nobody outside can do what only the CMS may ask of a site
+        for route in ('panel/enter', 'panel/leave', 'panel/tool'):
+            self.assertEqual(cms.ask('POST', '/basin/api/' + route, {'login': 'x@example.com', 'role': 'owner'}, X_CMS_Panel='x')[0], 404)
+
+    def test_google_comes_back_to_the_site_that_asked(self):
+        cms, web = self.cms, self.web
+        self.on()
+        basin = self.create('Basin')
+        web.open(basin)
+        web.jar[f'cms_state-s{basin}'] = 'abc'
+        # the answer of the site itself: it knows the state, and has no client to trade the code with
+        web.ask('GET', '/api/auth/google/callback?state=abc&error=denied')
+        self.assertIn('/basin?error=', cms.headers['Location'])
+        web.ask('GET', '/api/auth/google/callback?state=other&error=denied')
+        self.assertIn('/cms?error=', cms.headers['Location'])
+
+    def test_drafts_find_their_own_files(self):
+        cms, web = self.cms, self.web
+        self.on()
+        web.open(self.create('Basin'))
+        self.page('basin', 'index.html', '<form action="/_forms/submit"></form><img src="/media/a.txt">')
+        media = cms.sites / 'sites' / 'basin' / 'site' / 'media'
+        media.mkdir(exist_ok=True)
+        (media / 'a.txt').write_text('of basin', encoding='utf-8')
+        at = f'http://localhost:{cms.port}'
+        self.assertIn(b'src="/basin/preview/media/a.txt"', web.ask('GET', '/basin/preview/')[1])
+        s, _ = web.ask('GET', '/media/a.txt?v=1', Referer=at + '/basin/preview/')               # as a script or srcset asks
+        self.assertEqual((s, cms.headers['Location']), (302, '/basin/preview/media/a.txt?v=1'))
+        self.assertEqual(web.ask('GET', '/basin/preview/media/a.txt')[1], b'of basin')
+        web.ask('GET', '/media/a.txt', Referer=at + '/basin/env/staging/about/')
+        self.assertEqual(cms.headers['Location'], '/basin/env/staging/media/a.txt')
+        for kw in ({}, {'Referer': at + '/cms/preview/'}, {'Referer': 'http://else.example/basin/preview/'}, {'Referer': at + '/basin/', 'Sec_Fetch_Mode': 'navigate'}):
+            self.assertNotEqual(web.ask('GET', '/media/a.txt', **kw)[0], 302, kw)
+
+    def test_what_answers_without_a_sign_in(self):
+        """Forms, the visit counter, invitations, AI apps: at the CMS's address, below the site's name."""
+        cms, web = self.cms, self.web
+        self.on()
+        at = web.open(self.create('Basin'))
+        base = f'http://localhost:{cms.port}'
+        s, raw = cms.ask('GET', '/basin/_team/invite?token=x')
+        self.assertIn('error', json.loads(raw))
+        self.assertIn('application/json', cms.headers['Content-Type'])
+        self.assertIn(b"'/basin/_team/invite?", cms.ask('GET', '/basin/invite.js')[1])
+        self.assertIn('application/json', (cms.ask('GET', '/cms/_team/invite?token=x'), cms.headers['Content-Type'])[1])
+        web.api(at, 'stats/settings', {'endpoint': base})
+        self.assertEqual(web.api(at, 'stats/settings')['endpoint'], base + '/basin/_cms/e')
+        self.assertNotIn(cms.ask('POST', '/basin/_cms/e', {})[0], (404, 405))
+        self.assertNotIn(cms.ask('POST', '/basin/_forms/submit', {})[0], (404, 405))
+        # from a draft, the way to other sites still leads to the CMS itself
+        self.assertNotEqual(web.ask('GET', '/_sites/go?id=99', Referer=base + '/basin/preview/')[0], 404)
+        # an AI app finds its way to this site, and not to the first one
+        self.assertEqual(cms.ask('POST', '/basin/_mcp', {})[0], 404)
+        web.api(at, 'mcp/switch', {'on': True})
+        self.assertEqual(cms.ask('POST', '/_mcp', {})[0], 404)
+        self.assertEqual(cms.ask('POST', '/basin/_mcp', {})[0], 401)
+        self.assertIn(f'"{base}/.well-known/oauth-protected-resource/basin/_mcp"', cms.headers['WWW-Authenticate'])
+        r = json.loads(cms.ask('GET', '/.well-known/oauth-protected-resource/basin/_mcp')[1])
+        self.assertEqual((r['resource'], r['authorization_servers']), (base + '/basin/_mcp', [base + '/basin']))
+        for path in ('/.well-known/oauth-authorization-server/basin', '/basin/.well-known/oauth-authorization-server'):
+            r = json.loads(cms.ask('GET', path)[1])
+            self.assertEqual((r['issuer'], r['token_endpoint']), (base + '/basin', base + '/basin/_mcp/token'))
+        key = web.api(at, 'mcp/token', {'name': 'Claude', 'scopes': ['read'], 'days': 30})['token']
+        s, raw = cms.ask('POST', '/basin/_mcp', {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'get_site', 'arguments': {}}},
+                         Authorization='Bearer ' + key)
+        self.assertIn('Basin', json.loads(raw)['result']['content'][0]['text'])
+
+    def test_a_name_that_is_taken(self):
+        (self.cms.home / 'site' / 'guides').mkdir()
+        (self.cms.home / 'site' / 'pricing.html').write_text('x', encoding='utf-8')
+        self.on()
+        paths = [self.web.open(self.create(name)) for name in ('Guides', 'Pricing', 'cms', 'Media')]
+        self.assertEqual(paths, ['/guides-2', '/pricing-2', '/cms-2', '/media-2'])
+
+    def test_to_an_address_of_its_own_and_back(self):
+        me, web = self.me, self.web
+        self.on()
+        sid = self.create('Basin')
+        self.assertEqual(web.open(sid), '/basin')
+        me.do('sites/settings/apart', {'apart': True})
+        self.assertTrue(me.api('sites/settings')['apart'])
+        host = me.open(sid)
+        self.assertEqual(host, 'basin.localhost')
+        self.assertTrue(me.inside(host))
+        self.assertEqual(self.cms.ask('GET', '/basin/api/me')[0], 404)
+        me.do('sites/settings/apart', {'apart': False})
+        self.assertEqual(web.open(sid), '/basin')
 
 
 class Moved(Base, unittest.TestCase):

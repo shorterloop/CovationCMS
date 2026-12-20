@@ -79,12 +79,12 @@ class Registry:
             raise ValueError('There is no such site')
         return row
 
-    def free_slug(self, wanted):
+    def free_slug(self, wanted, taken=None):
         base = re.sub(r'[^a-z0-9]+', '-', wanted.lower()).strip('-')[:40].strip('-') or 'site'
         if base in RESERVED:
             base += '-site'
         slug, n = base, 2
-        while self.one('SELECT id FROM sites WHERE slug = ?', slug):
+        while self.one('SELECT id FROM sites WHERE slug = ?', slug) or taken and taken(slug):
             slug, n = f'{base}-{n}', n + 1
         return slug
 

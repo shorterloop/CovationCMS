@@ -1,8 +1,10 @@
 """Several sites in one CMS: the CMS you run already is the first site, in place, and runs the others next to it.
 
 Off until someone who manages settings turns it on (Settings > Advanced). Nothing about the first site changes then: same
-process, address, database, people. Each further site is a process of its own (sites.py) at <its name>.<the CMS's address>,
-and a request for such an address is handed to it (router.py). Turned off again, the other sites stop and the CMS is as before.
+process, address, database, people. Each further site is a process of its own (sites.py). Its admin is at the CMS's address,
+below its own name (/harbor), or at <its name>.<the CMS's address> when that is chosen, and such a request is handed to it
+(router.py). Below a path the website itself is never shown to visitors, only to people who signed in. Turned off again, the
+other sites stop and the CMS is as before.
 
 People sign in once, here. Whoever may manage settings here may open every site; others the sites chosen for them on a
 site's page. The CMS tells the site who comes (panel/enter in server.py, with the secret only the two of them know) and gets
@@ -11,6 +13,7 @@ a ticket that works once, within a minute; the browser takes it to the site's ad
 import hmac
 import os
 import pathlib
+import re
 import sys
 import threading
 import traceback
@@ -44,8 +47,19 @@ LOOK_SECONDS = 10                   # how often the sites are told who may no lo
 class Main:
     """The CMS's own site, for the sites next to it."""
 
+    admin = apppath.APP
+
     def name(self):
         return CTX.settings()['siteName']
+
+    def reserved(self, slug):
+        """This CMS answers something else at /<slug>, so no site can be there."""
+        return '/' + slug in {apppath.APP, apppath.BUILTIN, '/docs', *apppath.RESERVED}
+
+    def taken(self, slug):
+        """Also a page or folder of our own website: a new site does not go in front of it."""
+        own = (CTX.SITE, CTX.PUBLISHED, CTX.FRONT)
+        return self.reserved(slug) or any(d and ((d / slug).exists() or (d / f'{slug}.html').exists()) for d in own)
 
     def domains(self):
         s = CTX.settings()
@@ -63,8 +77,9 @@ class Main:
 
     def tell_site(self, sites, site):
         """What a site needs to know of us: where the list of sites is, and where its people sign in."""
-        return {'CMS_ADMIN_PATH': apppath.APP, 'CMS_PANEL_HOME': f'http://127.0.0.1:{sites.port}', 'CMS_PANEL_URL': sites.base(),
-                'CMS_PANEL_SITE': str(site['id'])}
+        below = sites.below(site)
+        return {'CMS_ADMIN_PATH': below or apppath.APP, 'CMS_SHARED_ADDRESS': '1' if below else '', 'CMS_PANEL_APP': apppath.APP,
+                'CMS_PANEL_HOME': f'http://127.0.0.1:{sites.port}', 'CMS_PANEL_URL': sites.base(), 'CMS_PANEL_SITE': str(site['id'])}
 
 
 # ---------------------------------------------------------------- on and off
@@ -257,9 +272,17 @@ def answer_host(h):
     if not sites:
         return False
     host, base = h.request_host(), sites.base_host()
-    site, below = sites.at(host), host.endswith('.' + base) and host != 'www.' + base
-    if not (site or below) or h.customer_host():                        # ours: the CMS's address, or its site's own domain
+    site, below, sid = sites.at(host), host.endswith('.' + base) and host != 'www.' + base, 0
+    if h.customer_host():                                               # our own site's domain
         return False
+    if not (site or below):
+        site, to = at_our_address(sites, h)
+        if not site:
+            return False
+        if to:
+            h.redirect(to, [('Cache-Control', 'no-store')])
+            return True
+        sid = site['id']
     h.passed_on = True
     try:
         if not site:
@@ -268,10 +291,44 @@ def answer_host(h):
             router.paused(h)
         else:
             at = sites.run.port(site['id'])
-            router.forward(h, at) if at else router.starting(h)
+            router.forward(h, at, sid) if at else router.starting(h)
     except (ConnectionError, TimeoutError):
         h.close_connection = True
     return True
+
+
+GOOGLE = '/api/auth/google/callback'                # the one address Google knows, for every site here
+FOUND = re.compile(r'/\.well-known/[a-z-]+(/.+)')    # what an AI app asks about /harbor/_mcp before it connects
+FILES = re.compile(r'/(?:preview|env/[^/]+|theme-preview/[^/]+)(?=/)')
+
+
+def at_our_address(sites, h):
+    """(site, '') when this request to the CMS's own address is for a site below it, (site, address) when its browser has to ask
+    there instead, or (None, '')."""
+    u = urllib.parse.urlsplit(h.path)
+    found = FOUND.fullmatch(u.path)
+    site = sites.at_path(found[1] if found else u.path)
+    if site:
+        return site, ''
+    if u.path == GOOGLE:
+        state = h.query().get('state', '')
+        for s in sites.reg.sites() if state else ():
+            if any(hmac.compare_digest((h.cookie(f'{name}-s{s["id"]}') or '').encode(), state.encode()) for name in ('cms_state', 'cms_wm_state')):
+                return sites.at_path('/' + s['slug']), ''
+        return None, ''
+    # A draft shown at /harbor/preview/ asks for /media/a.jpg where its own code writes that address (a script, srcset): it means
+    # the draft's, not a file of the first site. Its forms and counter mean the site's own.
+    ref = urllib.parse.urlsplit(h.headers.get('Referer') or '')
+    site = sites.at_path(ref.path) if ref.netloc.lower() == (h.headers.get('Host') or '').lower() else None
+    if not site or apppath.is_app(u.path) or u.path.startswith(('/_sites/', '/_connect/', '/_mcp', '/.well-known/')):
+        return None, ''
+    if any(p == u.path for _, p in CTX.features.PUBLIC):
+        return site, ''
+    if h.command not in ('GET', 'HEAD') or h.headers.get('Sec-Fetch-Mode') == 'navigate':
+        return None, ''
+    top = '/' + site['slug']
+    shown = FILES.match(ref.path[len(top):])
+    return site, top + (shown[0] if shown else '/preview') + u.path + ('?' + u.query if u.query else '')
 
 
 def public_go(h):
@@ -296,7 +353,7 @@ def public_go(h):
         ticket = enter(sites, sid, login)
     except runner.Failed as e:
         return router.page(h, 503, 'The site could not be opened', str(e))
-    h.redirect(f'{sites.admin_url(site)}{apppath.APP}/api/auth/site?' + urllib.parse.urlencode({'ticket': ticket}))
+    h.redirect(f'{sites.admin_url(site)}/api/auth/site?' + urllib.parse.urlencode({'ticket': ticket}))
 
 
 def public_menu(h):
@@ -474,5 +531,5 @@ ROUTES = {(m, 'sites/' + r): ('sites.manage', _route(m, r)) for m, r in (
     ('POST', 'sites/create'), ('POST', 'sites/bring-in'), ('POST', 'sites/update'), ('POST', 'site/restore'), ('POST', 'site/backup'),
     ('POST', 'site/pause'), ('POST', 'site/start'), ('POST', 'site/restart'), ('POST', 'site/main'), ('POST', 'site/undelete'),
     ('POST', 'site/update'), ('POST', 'site/rename'), ('POST', 'site/delete'), ('POST', 'site/purge'), ('POST', 'site/access'),
-    ('POST', 'backup/delete'), ('POST', 'settings/address'), ('POST', 'settings/database'))}
+    ('POST', 'backup/delete'), ('POST', 'settings/address'), ('POST', 'settings/apart'), ('POST', 'settings/database'))}
 ROUTES[('GET', 'sites/menu')] = ('site.view', _menu)

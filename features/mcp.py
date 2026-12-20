@@ -41,7 +41,7 @@ def is_on():
 
 
 def endpoint(h):
-    return h.base_url() + ENDPOINT
+    return h.public_url() + ENDPOINT
 
 
 # ---------------------------------------------------------------- public addresses
@@ -75,13 +75,13 @@ def plain(h, data, status=200, headers=()):
 
 
 def resource_metadata(h):
-    plain(h, {'resource': endpoint(h), 'authorization_servers': [h.base_url()], 'scopes_supported': list(auth.SCOPES),
+    plain(h, {'resource': endpoint(h), 'authorization_servers': [h.public_url()], 'scopes_supported': list(auth.SCOPES),
               'bearer_methods_supported': ['header'], 'resource_name': CTX.settings()['siteName']})
 
 
 def server_metadata(h):
     at = endpoint(h)
-    plain(h, {'issuer': h.base_url(), 'authorization_endpoint': at + '/authorize', 'token_endpoint': at + '/token',
+    plain(h, {'issuer': h.public_url(), 'authorization_endpoint': at + '/authorize', 'token_endpoint': at + '/token',
               'registration_endpoint': at + '/register', 'revocation_endpoint': at + '/revoke', 'scopes_supported': list(auth.SCOPES),
               'response_types_supported': ['code'], 'response_modes_supported': ['query'], 'grant_types_supported': ['authorization_code', 'refresh_token'],
               'token_endpoint_auth_methods_supported': ['none'], 'revocation_endpoint_auth_methods_supported': ['none'],
@@ -170,7 +170,7 @@ def post(h):
         sent = h.headers.get('Authorization')
         return plain(h, {'error': 'invalid_token' if sent else 'unauthorized', 'error_description': 'Connect this app to the site first'}, 401,
                      [('WWW-Authenticate', ('Bearer error="invalid_token", ' if sent else 'Bearer ')
-                       + f'resource_metadata="{h.base_url()}/.well-known/oauth-protected-resource{ENDPOINT}"')])
+                       + f'resource_metadata="{h.base_url()}/.well-known/oauth-protected-resource{CTX.apppath.MOUNT}{ENDPOINT}"')])
     CTX.store.set_actor(conn['user'])
     try:
         msg = json.loads(raw)
@@ -358,7 +358,7 @@ def post_answer(h, login):
     b = sent(h)
     q = b.get('request') if isinstance(b.get('request'), dict) else {}
     r = auth.check_request(q, endpoint(h))
-    more = {'state': str(q.get('state') or '')[:4000], 'iss': h.base_url()}
+    more = {'state': str(q.get('state') or '')[:4000], 'iss': h.public_url()}
     if not b.get('allow'):
         return h.json({'redirect': auth.answer(r['redirect'], error='access_denied', **more)})
     code = auth.allow(q, r, login, auth.clean_scopes(b.get('scopes'), login))

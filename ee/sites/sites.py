@@ -96,9 +96,28 @@ class Sites:
     def base_host(self):
         return urllib.parse.urlsplit(self.base()).hostname or 'localhost'
 
-    def admin_url(self, site):
+    def apart(self):
+        """Each site at an address of its own (harbor.cms.example.com) instead of below the CMS's (cms.example.com/harbor).
+        The control panel has no site of its own at its address, and always does it that way."""
+        return not self.main or bool(self.reg.get('apart'))
+
+    def below(self, site):
+        """'/harbor' when the site is at the CMS's own address, else ''."""
+        return '' if self.apart() or self.main.reserved(site['slug']) else '/' + site['slug']
+
+    def address(self, site):
+        """Where the site runs: the address its links start with. Its admin's path comes behind it."""
         u = urllib.parse.urlsplit(self.base())
-        return f'{u.scheme}://{site["slug"]}.{u.netloc}'
+        return self.base() if self.below(site) else f'{u.scheme}://{site["slug"]}.{u.netloc}'
+
+    def admin_url(self, site):
+        path = self.below(site) or (self.main.admin if self.main else json.loads(site['seen']).get('adminPath') or '/admin')
+        return self.address(site) + path
+
+    def at_path(self, path):
+        """The site a path of the CMS's own address is for, or None."""
+        site = self.reg.one('SELECT * FROM sites WHERE slug = ?', path.split('/', 2)[1]) if path.startswith('/') else None
+        return site if site and site['state'] in ('running', 'paused') and self.below(site) else None
 
     def set_base(self, url):
         url = str(url or '').strip().rstrip('/')
@@ -281,7 +300,7 @@ class Sites:
         folder = self.folder(site)
         env = runner.environment(
             CMS_HOME=str(folder), CMS_CONFIG_FILE=str(folder / cmsconfig.FILE_NAME), CMS_PANEL_TOKEN=site['token'],
-            CMS_SETUP_CODE=site['setup_code'], CMS_PUBLIC_URL=self.admin_url(site), CMS_TRUST_PROXY='1', CMS_FILES_IN_DB='0',
+            CMS_SETUP_CODE=site['setup_code'], CMS_PUBLIC_URL=self.address(site), CMS_TRUST_PROXY='1', CMS_FILES_IN_DB='0',
             CMS_STOP_WITH_PARENT='1', CMS_STOP_WAIT=str(runner.STOP_SECONDS - 5), CMS_DELIVERY='off' if site['copy'] else 'on',
             **(self.main.tell_site(self, site) if self.main else {}))
         args = ['--template', site['template']] if site['template'] else []
@@ -309,7 +328,8 @@ class Sites:
         name = ' '.join(str(name or '').split())[:80]
         if not name:
             raise ValueError('Enter a name for the site')
-        site = self.reg.add_site(name, self.reg.free_slug(name), version=self.keep_code(), **more)
+        slug = self.reg.free_slug(name, self.main.taken if self.main else None)
+        site = self.reg.add_site(name, slug, version=self.keep_code(), **more)
         sid, folder = site['id'], self.folder(site)
         try:
             if folder.exists():
@@ -632,11 +652,12 @@ class Sites:
                 self._heard(s['id'], st)
                 s = self.reg.site(s['id'])
         seen, info = json.loads(s['seen']), self.run.state(s['id'])
-        admin = self.admin_url(s) + (seen.get('adminPath') or '/admin')
+        admin, shared = self.admin_url(s), bool(self.below(s))
         d = seen.get('domain') or ''
         own = bool(d) and self.reg.site_at(d) == s['id']
         out = {'id': s['id'], 'name': s['name'], 'state': s['state'], 'running': info['state'], 'error': info['error'], 'copy': bool(s['copy']),
-               'address': self.admin_url(s), 'admin': admin, 'domain': d, 'live': f'https://{d}' if own else self.admin_url(s),
+               'address': admin if shared else self.address(s), 'admin': admin, 'domain': d,
+               'live': f'https://{d}' if own else '' if shared else self.address(s),        # '': visitors have no way to it yet
                'taken': seen.get('taken') or {}, 'published': seen.get('published'), 'problems': seen.get('problems') or [],
                'backupProblem': self.reg.get(f'backup-problem:{s["id"]}') or '', 'outdated': s['version'] != self.version,
                'setupNeeded': bool(seen.get('setupNeeded')), 'deleted': s['deleted'],

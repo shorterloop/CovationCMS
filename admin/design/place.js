@@ -6,7 +6,7 @@ import { api, esc, h, toast, fail, modal, confirmBox, formBox } from '../common.
 export const cleanPath = path => '/' + String(path || '').replace(/^\/+/, '').replace(/(^|\/)index\.html?$/i, '').replace(/\.html?$/i, '').replace(/\/$/, '');
 // The editor for a page: /admin/edit/ for the home page, /admin/edit/about for about.html (never '.html').
 export const editorHref = path => '/admin/edit/' + cleanPath(path).slice(1).split('/').map(encodeURIComponent).join('/');
-const HANDOFF = 'cms-lib-add:';
+const HANDOFF = 'cms-lib-add:/admin/';        // /admin: another site at this address has its own
 
 // Small pieces (buttons, fields, menus, text boxes) go on a page inside a plain section.
 export const forPage = (block, html) => (block.size === 'small'

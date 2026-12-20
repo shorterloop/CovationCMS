@@ -63,8 +63,8 @@ export async function settingsCards(me) {
     ${s.cannot ? `<p>${esc(s.cannot)}</p>` : '<button class="btn">Switch on</button>'}</div></section>`);
   const b = el.querySelector('button');
   if (b) b.onclick = async () => {
-    const v = await formBox('Switch several sites on', [{ name: 'base', label: 'Address of this CMS', value: s.base, hint: 'Each new site gets a name in front of it.' }], {
-      ok: 'Switch on', intro: `A site called Harbor gets the address <span class="mono">${esc(s.base.replace('://', '://harbor.'))}</span>. ${/\/\/localhost/.test(s.base) ? 'On this computer that works right away.' : `For that, <span class="mono">*.${esc(s.base.replace(/^https?:\/\//, ''))}</span> has to lead to this server, at your DNS provider and at your host.`}`,
+    const v = await formBox('Switch several sites on', [{ name: 'base', label: 'Address of this CMS', value: s.base, hint: 'Every site is managed here.' }], {
+      ok: 'Switch on', intro: `You manage a site called Harbor at <span class="mono">${esc(s.base)}/harbor</span>, signed in. Visitors never see the website there: each site is published to its own domain.`,
       onSave: x => api('sites/on', { method: 'POST', json: x }) });
     if (v) location.href = HOME;
   };

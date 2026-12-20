@@ -20,7 +20,7 @@ What they share is the server, the CMS code, and the sign-in of the CMS that run
 </Info>
 
 <Warning>
-  The sites run as the same user on the same computer. That is right for sites you run yourself. It is not a wall between strangers: if someone ever broke into the server through one site, they could reach the folders of the others.
+  The sites run as the same user on the same computer. That is right for sites you run yourself. It is not a wall between strangers: if someone ever broke into the server through one site, they could reach the folders of the others. Sites managed at one address are also open in the same browser address, so code someone puts in one site could act on another site for a person who is signed in to both. When you do not fully trust the people who work on a site, give each site [an address of its own](#addresses).
 </Warning>
 
 ## Switch it on
@@ -31,9 +31,8 @@ The site you have stays exactly as it is: same address, content, people and data
 
 Before you switch it on:
 
-1. **DNS.** Each new site gets a name in front of the CMS's address. With the CMS at `cms.example.com`, a site called Harbor is at `https://harbor.cms.example.com`. Point `*.cms.example.com` at the server, and add it as a domain at your host so it gets a certificate. On your own computer `harbor.localhost` works right away.
-2. **Database.** Each site gets a database and a database user of its own. The CMS makes them with its own connection when that may create both. When it may not, the Sites screen asks for a user that may.
-3. **Disk.** The other sites are kept in `cms-sites`, on your host's volume or else next to this site's folders. `CMS_SITES_HOME` chooses another folder. On a host that empties its disk on every deploy you need a volume.
+1. **Database.** Each site gets a database and a database user of its own. The CMS makes them with its own connection when that may create both. When it may not, the Sites screen asks for a user that may.
+2. **Disk.** The other sites are kept in `cms-sites`, on your host's volume or else next to this site's folders. `CMS_SITES_HOME` chooses another folder. On a host that empties its disk on every deploy you need a volume.
 
 To go back to one site, open **Sites → Settings** and choose **Switch off**. The other sites go offline, nothing is deleted, and switching it on again brings them back.
 
@@ -43,7 +42,7 @@ You sign in once, to the first site. The site's name at the top of the menu swit
 
 - **Owners and admins** of the first site can open every site, with the same role.
 - **Anyone else** opens the sites you choose for them: open the site under **Sites**, and give them a role under **Who can open it**. They can be a designer on one site and an editor on another.
-- **Someone who should only work on one site** can get an account in that site itself, under its **People**. They sign in at that site's address and see nothing of the others.
+- **Someone who should only work on one site** can get an account in that site itself, under its **People**. They sign in where that site is managed, such as `cms.example.com/harbor`, and see nothing of the others.
 
 When someone is removed from the first site, or is no longer an admin there, the other sites end their access within about ten seconds, and sign them out. People who change their own email have to be given their sites again, because nobody has checked that the new address is theirs.
 
@@ -52,6 +51,12 @@ When someone is removed from the first site, or is no longer an admin there, the
 When the CMS itself is updated, the other sites follow by themselves, one after another. Each is backed up first, and goes back to the version it had if the new one does not start or a feature no longer loads. The Sites screen then says so, and offers the update again. **More → Go back** returns a site to the version before; it stays there until you press **Update**.
 
 ## Addresses
+
+Every site is managed at the address of the CMS, behind its name: with the CMS at `cms.example.com`, a site called Harbor is at `https://cms.example.com/harbor`. There is no DNS to set up for it. That address is for the people who work on the site. They sign in there, and visitors and search engines never see the website at it. Its forms, visit counter, [AI apps](/settings/ai-apps) and shared report links do answer there without a sign-in, below the same name.
+
+The website itself goes wherever you publish it: to [another host](/publish/hosting), or to its own domain on this server.
+
+In **Sites → Settings → Each site** you can give every site an address of its own instead, such as `https://harbor.cms.example.com`. That keeps the sites further apart in the browser. First point `*.cms.example.com` at the server, and add it as a domain at your host so it gets a certificate. On your own computer `harbor.localhost` works right away. Changing this restarts the other sites, and people sign in to them again through the switcher. If a site's pages send forms or visits to the CMS, publish that site again afterwards, so they use the new address.
 
 A site's own domain is set in that site, under its **Settings → Domain**, as [for any site](/publish/custom-domain). The CMS learns it from there within about ten seconds. A domain belongs to one site: if a second site asks for it, the Sites screen says so and the domain stays where it was.
 

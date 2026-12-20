@@ -218,7 +218,7 @@ def view(h=None):
     if CTX.PANEL_HOME:
         got = from_main()
         return {'mode': 'shared', 'connected': bool(got.get('shared')), 'accounts': got.get('accounts') or [], 'error': got.get('error', ''),
-                'from': got.get('name', ''), 'main': CTX.PANEL_URL}
+                'from': got.get('name', ''), 'main': f'{CTX.PANEL_URL}{CTX.PANEL_APP}/settings/domain'}
     c = saved()
     out = {k: c.get(k) for k in ('clientId', 'redirect', 'by', 'since')}
     out.update(mode='own', app=bool(c.get('clientId')) and bool(CTX.store.secret(APP_SECRET)), connected=bool(c.get('connected')),

@@ -26,6 +26,28 @@ def _chosen():
 
 APP = _chosen()
 MOVED = APP != BUILTIN
+# '/harbor' when other sites answer at the same address (ee/sites), else ''. Then nothing outside APP is ours: the public
+# endpoints are handed out below it (/harbor/_forms/submit), and the website itself is never shown at that address.
+MOUNT = APP if os.environ.get('CMS_SHARED_ADDRESS') == '1' else ''
+_FOUND = '/.well-known/'
+
+
+def below(address, ours):
+    """The address that answers our public endpoints: with MOUNT behind it when it is the one we share (ours: the CMS's own)."""
+    host = lambda u: re.sub(r'^https?://', '', (u or '').strip().lower()).rstrip('/')
+    return address + MOUNT if MOUNT and address and host(address) == host(ours) else address
+
+
+def public_path(path):
+    """/harbor/_forms/submit -> /_forms/submit, as the features know it. Also /.well-known/<name>/harbor…, where apps look for
+    what a server at /harbor says about itself. Anything else is returned as it is."""
+    if path.startswith((APP + '/_', APP + _FOUND)):
+        return path[len(APP):]
+    if MOUNT and path.startswith(_FOUND):
+        name, _, rest = path[len(_FOUND):].partition('/')
+        if ('/' + rest + '/').startswith(MOUNT + '/'):
+            return _FOUND + name + ('/' + rest)[len(MOUNT):]
+    return path
 
 # /admin as a path in the admin's own files: in strings, URLs and regular expressions (\/admin\/). Not after a
 # letter, digit, dot or dash, so words such as "example.com/admin" in help text and "sysadmin/" are left alone.

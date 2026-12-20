@@ -67,7 +67,7 @@ export function list() {
       <tr><td><div class="title">${esc(own.name)}</div><div class="sub">${esc(own.live.replace(/^https?:\/\//, ''))}</div></td>
       <td><span class="badge badge-ok">Running</span> <span class="badge">This site</span></td><td class="sp-wide sub">${own.published ? esc(ago(own.published)) : 'Not yet'}</td>
       <td class="actions"></td></tr>` : ''}${sites.map(s => `
-      <tr><td><div class="title"><a href="${place.home}/site/${s.id}">${esc(s.name)}</a></div><div class="sub">${esc(s.live.replace(/^https?:\/\//, ''))}</div></td>
+      <tr><td><div class="title"><a href="${place.home}/site/${s.id}">${esc(s.name)}</a></div><div class="sub">${s.live ? esc(s.live.replace(/^https?:\/\//, '')) : 'No domain yet'}</div></td>
       <td>${badges(s)}</td><td class="sp-wide sub">${s.published ? esc(ago(s.published)) : 'Not yet'}</td>
       <td class="actions">${s.state === 'running' && canOpen(s) ? `<a class="btn btn-sm" ${way(s)}>Open admin</a>` : `<a class="btn btn-sm" href="${place.home}/site/${s.id}">Details</a>`}</td></tr>`).join('')}</tbody></table>`;
   }
@@ -160,7 +160,7 @@ export async function site(id) {
   const live = s.state === 'running' && s.running === 'running', gone = s.state === 'trash';
   const el = h(`<div class="sp"><a class="sp-back" href="${place.home}">All sites</a>
     <div class="sp-head"><div><h1>${esc(s.name)}</h1><div style="margin-top:6px">${gone ? '<span class="badge">In the trash</span>' : badges(s)}</div></div>
-      ${live ? `<a class="btn" href="${esc(s.live)}" target="_blank" rel="noopener">View site</a>` : ''}
+      ${live && s.live ? `<a class="btn" href="${esc(s.live)}" target="_blank" rel="noopener">View site</a>` : ''}
       ${live && canOpen(s) ? `<a class="btn btn-primary" ${way(s)}>Open admin</a>` : ''}
       ${s.state === 'paused' ? '<button class="btn btn-primary do-start">Start</button>' : ''}
       ${gone ? '' : '<button class="btn do-more" aria-haspopup="menu">More</button>'}</div>
@@ -173,8 +173,8 @@ export async function site(id) {
     ${s.outdated && !gone ? note(`Version ${esc(place.state.version)} is ready for this site.`, '', '<button class="btn btn-sm do-update">Update</button>') : ''}
     <div class="sp-gap">
     <section class="card"><div class="card__body"><dl class="sp-facts">
-      <dt>Address</dt><dd><a href="${esc(s.address)}" target="_blank" rel="noopener">${esc(s.address)}</a></dd>
-      <dt>Domain</dt><dd>${s.domain ? esc(s.domain) : '<span class="sub">None yet. Set it in the site’s own settings, then point its DNS at this server.</span>'}</dd>
+      <dt>${place.inside ? 'Managed at' : 'Address'}</dt><dd><a ${place.inside && canOpen(s) && live ? way(s) : `href="${esc(s.address)}" target="_blank" rel="noopener"`}>${esc(place.inside ? s.admin : s.address)}</a></dd>
+      <dt>Domain</dt><dd>${s.domain ? esc(s.domain) : '<span class="sub">None yet. Set it in the site’s own settings, under Domain.</span>'}</dd>
       <dt>Published</dt><dd>${s.published ? esc(ago(s.published)) : 'Not yet'}</dd>
       <dt>Version</dt><dd>${esc(s.version)}</dd>
       <dt>Created</dt><dd>${past(s.created)}</dd>
@@ -233,13 +233,21 @@ export const connect = () => formBox('Connect the database server', [
 export function factsCard(s) {
   const el = h(`<section class="card"><div class="card__body"><dl class="sp-facts">
       <dt>Address</dt><dd>${esc(s.base)} <button class="btn-link do-addr">Change</button></dd>
+      ${place.inside ? `<dt>Each site</dt><dd>${s.apart ? 'At an address of its own' : `At this address, such as ${esc(s.base)}/harbor`} <button class="btn-link do-apart">Change</button></dd>` : ''}
       <dt>Database server</dt><dd>${!s.mysql ? 'Not connected' : s.mysql.own ? 'The one this CMS uses' : `${esc(s.mysql.host)}, as ${esc(s.mysql.user)}`} <button class="btn-link do-db">${s.mysql ? 'Change' : 'Connect'}</button></dd>
       <dt>Version</dt><dd>${esc(place.state.version)}</dd><dt>Folder</dt><dd class="mono">${esc(s.home)}</dd></dl></div></section>`);
   el.querySelector('.do-db').onclick = connect;
   el.querySelector('.do-addr').onclick = async () => {
     const v = await formBox(place.inside ? 'Address of the sites' : 'Address of this control panel', [{ name: 'base', label: 'Address', value: s.base }], {
-      ok: 'Change', intro: 'Each site’s admin gets an address in front of it: with https://sites.example.com, Harbor becomes https://harbor.sites.example.com. Point both the address and *.sites.example.com at this server first. Every site restarts.' });
+      ok: 'Change', intro: place.inside && !s.apart ? 'The address people open this CMS at. It has to lead to this server already. Every other site restarts.' : 'Each site’s admin gets an address in front of it: with https://sites.example.com, Harbor becomes https://harbor.sites.example.com. Point both the address and *.sites.example.com at this server first. Every site restarts.' });
     if (v) act('settings/address', v, 'The address is changed');
+  };
+  const apart = el.querySelector('.do-apart');
+  if (apart) apart.onclick = async () => {
+    const v = await formBox('Where each site is managed', [{ name: 'apart', label: 'Address', type: 'select', value: s.apart ? '1' : '', options: [
+      ['', `At this address: ${s.base}/harbor`], ['1', `At an address of its own: ${s.base.replace('://', '://harbor.')}`]] }], {
+      ok: 'Change', intro: `At this address nothing needs to be set up for a new site. An address of its own keeps the sites further apart, which is better when people you do not fully trust work on one. For that, <span class="mono">*.${esc(s.base.replace(/^https?:\/\//, ''))}</span> has to lead to this server first, at your DNS provider and at your host. Every other site restarts.` });
+    if (v) act('settings/apart', { apart: v.apart === '1' }, 'The addresses are changed');
   };
   return el;
 }

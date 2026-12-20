@@ -66,7 +66,7 @@ def find(login, wanted):
 
 def described(site):
     d = F.SITES.show(site)
-    return {'id': str(d['id']), 'name': d['name'], 'state': 'paused' if d['state'] == 'paused' else d['running'], 'address': d['live'], 'admin': d['admin'],
+    return {'id': str(d['id']), 'name': d['name'], 'state': 'paused' if d['state'] == 'paused' else d['running'], 'address': d['live'] or 'None yet. Its domain is set in its own settings.', 'admin': d['admin'],
             'last_published': d['published'] or ''}
 
 
@@ -110,8 +110,8 @@ def create_site(s, a):
             return {'running': True, 'note': 'Still being made. list_sites shows it when it is ready. Do not create it again.'}
         time.sleep(.3)
     site = described(F.SITES.reg.site(j['result']['id']))
-    return {'created': True, **site, 'note': f'Work on it with site: "{site["id"]}". That works right away. Its address and preview links work once its DNS and domain are set up '
-            '(guide: Several sites). Visitors see it once it is published.'}
+    later = ' Its address and preview links work once the DNS of its address is set up (guide: Several sites).' if F.SITES.apart() else ''
+    return {'created': True, **site, 'note': f'Work on it with site: "{site["id"]}". That works right away.{later} Visitors see it once it is published and has a domain or a host.'}
 
 
 def connect(feature):
