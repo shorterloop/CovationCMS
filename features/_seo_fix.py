@@ -16,6 +16,7 @@ import re
 import time
 
 from . import _health_fix as F
+from . import guidelines
 
 TITLE = ('title-missing', 'title-short', 'title-long', 'title-dup')
 DESC = ('desc-missing', 'desc-short', 'desc-long', 'desc-dup')
@@ -170,7 +171,8 @@ def ask_words(rel, text, need, avoid, taken, login, meta, wait=False):
         allow(login, wait)
         prompt = (f'{OPT.RULES}\n\n<page_data>\n{OPT.page_data(p, md, seo.page_url(rel), site)[:7000]}\n</page_data>\n\n'
                   'Write for this one page, as one JSON object with exactly these keys:\n' + '\n'.join(want) + wrong)
-        raw = ai.unfence(ai.call(prompt, effort='low', max_tokens=1200, meta=meta, task='optimize', schema=schema), 'json')
+        with guidelines.writing_for(rel):
+            raw = ai.unfence(ai.call(prompt, effort='low', max_tokens=1200, meta=meta, task='optimize', schema=schema), 'json')
         try:
             data = json.loads(raw)
         except ValueError:

@@ -1,5 +1,5 @@
 // Shared state and helpers for the blog, resources and glossary screens.
-import { api, esc } from '../common.js';
+import { aboutHere, api, esc } from '../common.js';
 
 export const COLL = {
   posts: { label: 'Blog', one: 'post', One: 'Post', many: 'posts', section: 'blog' },
@@ -64,7 +64,7 @@ export async function askAI(instruction, { text, html, mode = 'text' } = {}) {
   const state = await aiReady();
   if (state === 'nokey') throw new Error('AI is not set up: add ANTHROPIC_API_KEY to the .env file on the server, then restart the CMS.');
   try {
-    const r = await api('ai/complete', { method: 'POST', json: { instruction, text, html, mode, task: 'blog' } });
+    const r = await api('ai/complete', { method: 'POST', json: { ...aboutHere(), instruction, text, html, mode, task: 'blog' } });
     return r.result ?? r.text ?? '';
   } catch (err) {
     if (err.status === 404) throw new Error('AI is not available in this version of the CMS yet.');

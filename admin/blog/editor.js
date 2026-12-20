@@ -2,6 +2,7 @@
 import { api, esc, h, toast, fail, modal, confirmBox, formBox, popMenu, copyText, slugify, ago, when, go, editUrl } from '../common.js';
 import { pickMedia } from '../media.js';
 import { COLL, STATUS, statusBadge, meta, toLocalInput, fromLocalInput, previewSrc, askAI, aiReady } from './shared.js';
+import { audienceBox, clearToPublish } from '../guidelines.js';
 import { richEditor } from './rich.js';
 import { writingEditor } from './koenig.js';
 import { publishBox } from './manage.js';
@@ -410,6 +411,7 @@ export async function openEditor(coll, id, onClose = () => {}) {
       title: `${C.One} published`, body: `<p>It is in the ${esc(C.label.toLowerCase())} now and goes to the site with the next publish.</p>
         <p class="hint" style="margin-top:8px">Or send just the ${esc(C.label.toLowerCase())} to <strong>${esc(first.name)}</strong> now. Other unpublished changes stay where they are.</p>`,
       actions: [{ label: 'Later' }, { label: `Publish to ${first.name}`, kind: 'primary', onClick: async () => {
+        if (!await clearToPublish({ env: first.id || 'production', coll, id: item.id })) return false;
         const r = await api('blog/publish', { method: 'POST', json: { coll, id: item.id } });
         toast(r.paths ? `On ${first.name}: ${r.paths} page${r.paths === 1 ? '' : 's'} updated` : (r.message || 'Already there'), 'ok');
       } }],
@@ -489,6 +491,7 @@ export async function openEditor(coll, id, onClose = () => {}) {
     { label: 'Preview', onClick: () => $('[data-preview]').click() },
     { label: el.classList.contains('be--focus') ? 'Leave focus mode' : 'Focus on the writing', kbd: '⇧⌘F', onClick: () => setFocus(!el.classList.contains('be--focus')) },
     { label: 'View on the site', disabled: item.status !== 'published' || !url, onClick: () => open('/admin/preview' + url, '_blank') },
+    ...(canEdit ? [{ label: 'Audience and purpose', disabled: !item.id, onClick: () => audienceBox({ coll, id: item.id }, item.title || `this ${C.one}`) }] : []),
     { label: 'Copy the address', disabled: !url, onClick: () => copyText(location.origin + url).then(() => toast('Copied')) },
     ...(P['blog.publish'] && P.publish ? [{ label: 'Publish to the site now…', disabled: !item.id, onClick: () => publishBox(coll, item, m) }] : []),
     '-',

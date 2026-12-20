@@ -38,6 +38,14 @@ All of these are optional.
   Pages and files this feature makes from its own data, by path: `{'blog/index.html': '<!doctype html>...'}`. They're published like files of `site/` (a file in `site/` with the same path wins), shown in the preview, listed as changes, and added to the sitemap when they're HTML. Every page still goes through `transform_html`.
 </ResponseField>
 
+<ResponseField name="before_publish(env, files, ctx, final)" type="function">
+  Before anything goes to `env`. Raise `ValueError`, saying what to do, to stop the publish; any other error stops it too. `files()` gives the pages and stylesheets that would be added or changed, as `{path: {'text', 'made', 'old'}}`. It is called twice: first with time to spare, then with `final` true once nothing can change any more, when it has to be quick. Going back to the version before doesn't call it.
+</ResponseField>
+
+<ResponseField name="on_rename_page(old, new, ctx)" type="function">
+  A page of the drafts moved to another address, as file names. `old` is empty for a new page. Move whatever you keep under the old name.
+</ResponseField>
+
 <ResponseField name="after_publish(env, entry, ctx)" type="function">
   After a publish or promotion to `env` has been built and uploaded (R2 and the publishing command), before a host deploy: for cache purges or webhooks. `entry` is the publishing log entry. Keep it quick.
 </ResponseField>

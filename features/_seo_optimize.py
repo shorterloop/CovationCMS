@@ -108,7 +108,9 @@ and generative AI that quotes and cites sources (GEO). Answer with one JSON obje
 - suggestions: up to 5 changes to the page's own text that would help most, each with kind SEO, AEO or GEO, a short title
   and one or two sentences on what to change and why (for example a missing direct answer under a question heading, a vague
   heading, a claim with no figure or source, a missing comparison table).'''
-    raw = ai.unfence(ai.call(prompt, effort='low', max_tokens=4000, meta=meta, task='optimize', schema=PAGE_SCHEMA), 'json')
+    from . import guidelines
+    with guidelines.writing_for(rel):
+        raw = ai.unfence(ai.call(prompt, effort='low', max_tokens=4000, meta=meta, task='optimize', schema=PAGE_SCHEMA), 'json')
     try:
         data = json.loads(raw)
     except ValueError:

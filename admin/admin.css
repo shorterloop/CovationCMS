@@ -856,3 +856,28 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .stg-fields .stg-wide { grid-column: 1 / -1; }
 .stg-result { margin-top: 12px; }
 .stg-result.notice-ok { background: var(--ok-tint); color: var(--ok); }
+
+/* ---- site guidelines */
+.gl .field textarea { width: 100%; }
+.gl-rows { display: grid; gap: 8px; justify-items: start; }
+.gl-row { display: flex; gap: 8px; width: 100%; align-items: center; }
+.gl-row .input { min-width: 0; width: auto; }
+.gl-save { display: flex; gap: 12px; align-items: center; margin: 16px 0 24px; }
+.gl-modes { display: grid; gap: 8px; margin-bottom: 16px; }
+.gl-mode { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.gl-mode input { margin-top: 4px; }
+.gl-mode .hint { display: block; }
+.gl-under { margin: 2px 0 12px 24px; }
+.gl-found { display: grid; gap: 16px; }
+.gl-page { border: 1px solid var(--border); border-radius: var(--radius); }
+.gl-page__head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.gl-page__name { font-weight: 500; overflow-wrap: anywhere; }
+.gl-item { padding: 12px 14px; }
+.gl-item + .gl-item { border-top: 1px solid var(--border); }
+.gl-item__top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.gl-item__quote { color: var(--muted); overflow-wrap: anywhere; }
+.gl-item .btn { margin: 6px 0 0 -8px; }
+@media (max-width: 640px) {
+  .gl-row { flex-wrap: wrap; padding-bottom: 8px; }
+  .gl-row .input { flex: 1 1 100% !important; }
+}

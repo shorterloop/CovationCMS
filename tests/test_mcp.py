@@ -290,6 +290,15 @@ class C_Protocol(unittest.TestCase):
         self.assertEqual(r['resultType'], 'complete')
         self.assertIsInstance(r['ttlMs'], int)
 
+    def test_guidelines(self):
+        owner.post('guidelines', {'audience': 'Bakers', 'purpose': 'To sell ovens', 'voice': '- Never shout', 'words': [{'avoid': 'synergy'}]})
+        app = connect(owner, ['read', 'write'])
+        got = app.ok('get_guidelines')
+        self.assertIn('Never shout', json.dumps(got))
+        app.ok('set_audience', path='index.html', audience='Journalists', purpose='')
+        self.assertIn('Journalists', json.dumps(app.ok('get_guidelines', path='/')))
+        self.assertIn('call get_guidelines', json.dumps(self.app.rpc('server/discover')[1]))
+
     def test_modern_headers_must_match(self):
         for h in ({'Mcp-Method': None}, {'Mcp-Method': 'tools/call'}, {'MCP-Protocol-Version': None}, {'MCP-Protocol-Version': '2025-11-25'}):
             s, out = self.app.rpc('tools/list', headers=h)

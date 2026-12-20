@@ -3,6 +3,7 @@
 // then 2 or 3 variations as live previews in the page's own theme (desktop or phone), each with Replace, Insert above,
 // Insert below, Refine (a short thread) and Compare with the original. Runs of this session stay in a history.
 // The server (features/ai.py, POST ai/variations) sanitises every variation and drops outside pictures and inline colours.
+import { aboutHere } from '../common.js';
 import { aiStatus } from '../ai.js';
 
 const SVG = {
@@ -459,7 +460,7 @@ export async function openRedesign(api, el, { scope: firstScope = 'part', guide 
       const theme = await themeInfo();
       const context = `${pageContext()}${$('[data-voice]').checked ? '\n\n' + voice() : ''}`;
       const res = await fetch('/admin/api/ai/variations', { method: 'POST', signal: ctrl.signal, credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'X-CMS': '1' }, body: JSON.stringify({ instruction: instr, html, count: n, keep: keepList(), theme, context }) });
+        headers: { 'content-type': 'application/json', 'X-CMS': '1' }, body: JSON.stringify({ ...aboutHere(), instruction: instr, html, count: n, keep: keepList(), theme, context }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { if (data.setup) showSetup(); throw new Error(data.error || `Claude could not answer (${res.status})`); }
       drawCost(data);

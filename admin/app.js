@@ -6,6 +6,7 @@ import { historyBox } from './history.js';
 import { SECTIONS as FEATURE_SECTIONS } from './sections/index.js';
 import { integrationsCards, signinCard, databaseCard, activityPage, setupWizard, databaseGate, purgeCard, LANGUAGES } from './core-screens.js';
 import { publishDialog, publishWidget, watchPublish } from './publish.js';
+import { clearToPublish, audienceBox, checkPage } from './guidelines.js';
 import { accountPage } from './account.js';
 import { signInScreen, resetScreen } from './signin.js';
 
@@ -106,7 +107,7 @@ const GROUPS = ['', 'Content', 'Look', 'Grow', 'Manage', 'You'];
 const PLACE = {
   overview: ['', 10], pages: ['', 20], media: ['', 30], publish: ['', 40, 'Publish'],
   blog: ['Content', 10], resources: ['Content', 20], glossary: ['Content', 30], faqs: ['Content', 40], visuals: ['Content', 45],
-  themes: ['Look', 10], design: ['Look', 20, 'Colours and fonts'], blocks: ['Look', 30, 'Components'],
+  themes: ['Look', 10], guidelines: ['Look', 15], design: ['Look', 20, 'Colours and fonts'], blocks: ['Look', 30, 'Components'],
   health: ['Grow', 5], leads: ['Grow', 10], forms: ['Grow', 20], seo: ['Grow', 30], analytics: ['Grow', 40],
   sites: ['Manage', 5], settings: ['Manage', 10], users: ['Manage', 20], consent: ['Manage', 30], ai: ['Manage', 40], mcp: ['Manage', 45], code: ['Manage', 50], activity: ['Manage', 60],
   account: ['You', 10], grammar: ['You', 20],
@@ -361,6 +362,9 @@ async function overview(main) {
       <div class="card stat"><div class="stat__num" style="font-size:16px;padding-top:8px">${last ? ago(last.time) : 'Never'}</div><div class="stat__label">Live site last changed${last ? ' by ' + esc(last.user) : ''}</div></div>
     </div>`;
   const reload = () => { main.innerHTML = ''; overview(main); };
+  if (can('guidelines.manage')) api('guidelines').then(g => {
+    if (!g.ready) body.prepend(h('<div class="notice" style="margin-bottom:16px">Say who the site is for and what it is for, so everything written here fits. <a href="/admin/guidelines">Open Guidelines</a></div>'));
+  }).catch(() => {});
   body.append(pipelineCard(s), publishCard(s, reload));
   import('./health/card.js').then(m => m.overviewCard(body, featureCtx())).catch(() => {});
   if (can('analytics.view')) import('./sections/stats.js').then(m => m.overviewCard(body, featureCtx())).catch(() => {});
@@ -466,7 +470,9 @@ function promoteCards(s, reload) {
     const b = card.querySelector('[data-promote]');
     if (b) b.onclick = async () => {
       if (!await confirmBox(live ? `Put ${e.name} live?` : `Move ${e.name} to ${to}?`, `${esc(to)} becomes exactly what is on ${esc(e.name)}: ${plural(n, 'change')}.${live ? ' The live version before is kept, so you can go back.' : ''}`, { ok: live ? 'Put live' : 'Move' })) return;
-      b.disabled = true; b.textContent = live ? 'Putting live…' : 'Moving…';
+      b.disabled = true;
+      if (!await clearToPublish({ env: e.next, from: e.id }).catch(fail)) { b.disabled = false; return; }
+      b.textContent = live ? 'Putting live…' : 'Moving…';
       watchPublish();
       try { await api('publish/promote', { method: 'POST', json: { from: e.id, note: card.querySelector('input').value } }); toast(live ? `${e.name} is live.` : `${to} now matches ${e.name}.`, 'ok'); reload(); }
       catch (err) { fail(err); b.disabled = false; }
@@ -536,6 +542,8 @@ async function pagesView(main) {
         { label: 'View live page', disabled: p.status === 'new', onClick: () => open(p.url, '_blank') },
         ...(can('pages.manage') || can('pages.edit') ? ['-'] : []),
         ...(can('pages.manage') ? [{ label: 'Duplicate', onClick: () => duplicatePage(p) }, { label: 'Change address', onClick: () => renamePage(p) }] : []),
+        ...(can('pages.edit') ? [{ label: 'Audience and purpose', onClick: () => audienceBox({ path: p.path }, p.title || pageAddress(p.path)) }] : []),
+        ...(can('ai.use') ? [{ label: 'Check against the guidelines', onClick: () => checkPage(p.path) }] : []),
         ...(can('pages.edit') ? [{ label: 'History', onClick: () => historyBox(p.path, () => reload()) }] : []),
         ...(can('pages.manage') ? ['-', { label: 'Delete', onClick: () => deletePage(p) }] : []),
       ]);
@@ -554,12 +562,15 @@ async function newPage() {
     <div class="field"><label for="np-title">Page title</label><input id="np-title" type="text" required placeholder="About us"></div>
     <div class="field"><label for="np-path">Address</label><div class="row"><span class="mono hint">/</span><input id="np-path" type="text" class="grow" placeholder="about-us" required></div>
       <span class="hint">Use folders with a slash, like <code>blog/first-post</code>. The live page opens at <code>/about-us</code>.</span></div>
+    <div class="field"><label for="np-audience">Who it is for <span class="hint">empty: the site's audience</span></label><textarea id="np-audience" rows="2" data-site="audience"></textarea></div>
+    <div class="field"><label for="np-purpose">What it should do <span class="hint">empty: the site's purpose</span></label><textarea id="np-purpose" rows="2" data-site="purpose"></textarea></div>
     <div class="label" style="margin-bottom:8px">Start from</div>
     <div class="thumbs starts"></div>
     <div class="field" style="margin-top:14px"><label class="check" style="font-weight:500"><input type="radio" name="from" value="copy"> A copy of an existing page</label>
       <select class="input" name="copyOf" disabled>${pages.map(p => `<option value="${esc(p.path)}">${esc(p.title || pageAddress(p.path))} (${esc(pageAddress(p.path))})</option>`).join('')}</select></div>
   </form>`);
   const title = body.querySelector('#np-title'), path = body.querySelector('#np-path');
+  api('guidelines').then(g => body.querySelectorAll('[data-site]').forEach(t => { t.placeholder = g.site[t.dataset.site]; })).catch(() => {});
   let pathEdited = false;
   title.addEventListener('input', () => { if (!pathEdited) path.value = slugify(title.value); });
   path.addEventListener('input', () => { pathEdited = true; });
@@ -594,6 +605,8 @@ async function newPage() {
           html = tpl.layouts[+chosen.split(':')[1]].html.replaceAll('{{title}}', esc_(title.value)).replaceAll('{{description}}', '');
         }
         const res = await api('pages/new', { method: 'POST', json: { path: path.value, html } });
+        const [audience, purpose] = ['audience', 'purpose'].map(k => body.querySelector('#np-' + k).value.trim());
+        if (audience || purpose) await api('guidelines/page', { method: 'POST', json: { path: res.path, audience, purpose } });
         location.href = editorUrl(res.path);
       },
     }],
