@@ -1,29 +1,95 @@
 ---
-title: "Several sites on one server"
-description: "Create, launch, back up and update several separate sites from one screen."
+title: "Several sites"
+description: "Run more websites from the CMS you have, and sign in once for all of them."
 icon: "layer-group"
 ---
 
-The Sites control panel runs several sites on one server. Every site is a complete CMS of its own:
+One Covation CMS can run several sites. Every site is a complete CMS of its own:
 
 | Each site has its own | So |
 | --- | --- |
 | Pages, themes, pictures and settings | Changing one site never changes another. |
 | Database, with its own database user | One site's connection cannot read another site's data. |
-| People and passwords | An account in one site means nothing in the next. |
+| People | You choose who may open which site. |
 | Process | A site that breaks or restarts does not take the others with it. |
 
-What they share is the server and the CMS code. If you have one site, you don't need this: `python3 server.py` is all it takes.
+What they share is the server, the CMS code, and the sign-in of the CMS that runs them.
 
 <Info>
-  The control panel is a paid feature: its code is in `ee/` and is under the Covation CMS Commercial License.
+  Running several sites is a paid feature: its code is in `ee/` and is under the Covation CMS Commercial License.
 </Info>
 
 <Warning>
   The sites run as the same user on the same computer. That is right for sites you run yourself. It is not a wall between strangers: if someone ever broke into the server through one site, they could reach the folders of the others.
 </Warning>
 
-## Start it
+## Switch it on
+
+Open **Settings → Advanced → Several sites** in the CMS you have and choose **Switch on**. You need to be an owner or admin.
+
+The site you have stays exactly as it is: same address, content, people and database. It is the first site. **Sites** appears under Manage, and **New site** there makes the next one.
+
+Before you switch it on:
+
+1. **DNS.** Each new site gets a name in front of the CMS's address. With the CMS at `cms.example.com`, a site called Harbor is at `https://harbor.cms.example.com`. Point `*.cms.example.com` at the server, and add it as a domain at your host so it gets a certificate. On your own computer `harbor.localhost` works right away.
+2. **Database.** Each site gets a database and a database user of its own. The CMS makes them with its own connection when that may create both. When it may not, the Sites screen asks for a user that may.
+3. **Disk.** The other sites are kept in `cms-sites`, on your host's volume or else next to this site's folders. `CMS_SITES_HOME` chooses another folder. On a host that empties its disk on every deploy you need a volume.
+
+To go back to one site, open **Sites → Settings** and choose **Switch off**. The other sites go offline, nothing is deleted, and switching it on again brings them back.
+
+## Who can open which site
+
+You sign in once, to the first site. The site's name at the top of the menu switches to another site, without signing in again.
+
+- **Owners and admins** of the first site can open every site, with the same role.
+- **Anyone else** opens the sites you choose for them: open the site under **Sites**, and give them a role under **Who can open it**. They can be a designer on one site and an editor on another.
+- **Someone who should only work on one site** can get an account in that site itself, under its **People**. They sign in at that site's address and see nothing of the others.
+
+When someone is removed from the first site, or is no longer an admin there, the other sites end their access within about ten seconds, and sign them out. People who change their own email have to be given their sites again, because nobody has checked that the new address is theirs.
+
+## Updates
+
+When the CMS itself is updated, the other sites follow by themselves, one after another. Each is backed up first, and goes back to the version it had if the new one does not start or a feature no longer loads. The Sites screen then says so, and offers the update again. **More → Go back** returns a site to the version before; it stays there until you press **Update**.
+
+## Addresses
+
+A site's own domain is set in that site, under its **Settings → Domain**, as [for any site](/publish/custom-domain). The CMS learns it from there within about ten seconds. A domain belongs to one site: if a second site asks for it, the Sites screen says so and the domain stays where it was.
+
+## Create a site, or bring one in
+
+**New site** makes the folder and the database, and starts the site. You own it and can open it right away.
+
+**Bring in a site** copies a site you already run, from its folder on this server or from its database. The original is only read.
+
+A site that is brought in or restored starts as a **copy**. It publishes only on this server, sends no form or report emails, runs no scheduled audits, and does not use its domain. It holds the same keys as the original, so without this its first publish could replace the original's live site. When it looks right, switch the original off and choose **Make it the main site**.
+
+## Backups
+
+Every site except the first is backed up once a night and before every update, and whenever you press **Back up now**. Nightly backups are kept for 14 days and the ones made before an update for 30. Yours stay until you delete them. Back up the first site [as before](/self-hosting/backups).
+
+A backup is one `.zip` with the site's folder, its database and the key that opens its saved keys. Restoring one always makes a new site next to the old one, so you can look before you switch.
+
+<Warning>
+  Backups are in the `backups/` folder of `cms-sites`, on the same server. Copy that folder somewhere else as well, and treat it like a password: it holds the sites' saved keys and the fingerprints of their passwords.
+</Warning>
+
+## Pause and delete
+
+A paused site shows visitors a short notice, and nobody can sign in to it. A deleted site goes to the trash with its backups and can be brought back for 30 days. After that its folder, database and backups are removed for good.
+
+## The folder
+
+| In `cms-sites` | What it is |
+| --- | --- |
+| `sites/<name>/` | One site: the same folder as a site that runs on its own, with its `cms-config.py`. To move a site out, copy its folder and database, and start `server.py` with `CMS_HOME` set to it. |
+| `backups/<name>/` | Its backups. |
+| `code/` | The versions of the CMS that sites run on. |
+| `logs/` | What each site prints. |
+| `panel.db`, `panel-key` | What the CMS knows about its sites, and the key that encrypts the database password in it. |
+
+## A control panel on its own
+
+On a server for many separate sites you may not want one of them to be in charge. The control panel does the same without a first site: it has its own accounts, the sites know nothing of each other, and each has its own sign-in. A new site comes with a setup link for the person who will own it, and sites are updated when you press **Update**.
 
 You need Python 3.9 or newer, and MySQL or MariaDB with a user that may create databases and users.
 
@@ -41,11 +107,9 @@ Open `http://localhost:8700` and create the first account. From another computer
 
 Forgot your password? Run `python3 ee/sites/panel.py --home /srv/cms-sites adduser you@example.com` on the server and type a new one.
 
-## Addresses
+### Its addresses
 
 Choose one address for the control panel, such as `sites.example.com`, and point both it and `*.sites.example.com` at the server. Enter it under **Settings → Address**. Each site's admin then gets an address in front of it: a site called Harbor is at `https://harbor.sites.example.com/admin`.
-
-A site's own domain is set in that site, under its **Settings → Domain**, as [for any site](/publish/custom-domain). The control panel learns it from there within about ten seconds. A domain belongs to one site: if a second site asks for it, the Sites screen says so and the domain stays where it was.
 
 Caddy gives every address a certificate by itself. It asks the control panel first, so it only gets them for addresses you use:
 
@@ -64,7 +128,7 @@ https:// {
 }
 ```
 
-## Keep it running
+### Keep it running
 
 ```ini /etc/systemd/system/cms-sites.service
 [Unit]
@@ -84,25 +148,7 @@ WantedBy=multi-user.target
 
 Stopping the control panel stops its sites, after what they are publishing has finished. A site that dies starts again by itself. If it keeps failing, the Sites screen shows why.
 
-## Create a site, or bring one in
-
-**New site** makes the folder and the database, starts the site, and gives you a setup link. Send the link to the person who will own the site: they create the first account with it, and it stops working after that.
-
-**Bring in a site** copies a site you already run, from its folder on this server or from its database. The original is only read.
-
-A site that is brought in or restored starts as a **copy**. It publishes only on this server, sends no form or report emails, runs no scheduled audits, and does not use its domain. It holds the same keys as the original, so without this its first publish could replace the original's live site. When it looks right, switch the original off and choose **Make it the main site**.
-
-## Backups
-
-Every site is backed up once a night and before every update, and whenever you press **Back up now**. Nightly backups are kept for 14 days and the ones made before an update for 30. Yours stay until you delete them.
-
-A backup is one `.zip` with the site's folder, its database and the key that opens its saved keys. Restoring one always makes a new site next to the old one, so you can look before you switch.
-
-<Warning>
-  Backups are in the `backups/` folder of `--home`, on the same server. Copy that folder somewhere else as well, and treat it like a password: it holds the sites' saved keys and the fingerprints of their passwords.
-</Warning>
-
-## Updates
+### Update its sites
 
 Each site runs on its own copy of the CMS code, so new code on the server changes nothing by itself:
 
@@ -110,18 +156,4 @@ Each site runs on its own copy of the CMS code, so new code on the server change
 cd /srv/cms && git pull && sudo systemctl restart cms-sites
 ```
 
-The Sites screen then offers the new version. **Update** backs the site up, starts it on the new version, and goes back to the version it had if it does not start or a feature no longer loads. **Update all** does one site after another and stops at the first one that fails. Afterwards, **More → Go back** returns a site to the version before. Its content stays as it is now; to get the content back too, restore the backup that was made before the update.
-
-## Pause and delete
-
-A paused site shows visitors a short notice, and nobody can sign in to it. A deleted site goes to the trash with its backups and can be brought back for 30 days. After that its folder, database and backups are removed for good.
-
-## The folder
-
-| In `--home` | What it is |
-| --- | --- |
-| `sites/<name>/` | One site: the same folder as a site that runs on its own, with its `cms-config.py`. To move a site out, copy its folder and database, and start `server.py` with `CMS_HOME` set to it. |
-| `backups/<name>/` | Its backups. |
-| `code/` | The versions of the CMS that sites run on. |
-| `logs/` | What each site prints. |
-| `panel.db`, `panel-key` | What the control panel knows, and the key that encrypts the database password in it. |
+The Sites screen then offers the new version. **Update all** does one site after another and stops at the first one that fails.

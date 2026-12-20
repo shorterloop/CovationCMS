@@ -47,8 +47,28 @@ def _rmtree(folder):
     raise ValueError(f'{folder} could not be removed completely')
 
 
+def lock_home(home):
+    """Held while the sites in this folder run, or None when another process has it: two would start every site twice."""
+    f = open(home / 'panel.lock', 'a+')
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
 class Sites:
-    def __init__(self, home, port):
+    """main: the CMS that runs these sites, when that is not the control panel but a site itself (feature.py, Main)."""
+
+    def __init__(self, home, port, main=None):
+        self.main = main
         self.home = pathlib.Path(home).resolve()
         for d in ('sites', 'backups', 'code', 'logs'):
             (self.home / d).mkdir(parents=True, exist_ok=True)
@@ -108,7 +128,8 @@ class Sites:
             hosts += [str(x).lower() for x in st.get('testDomains') or []]
             base = self.base_host()
             hosts = [h for h in dict.fromkeys(hosts) if DOMAIN.fullmatch(h) and h != base and not h.endswith('.' + base)]
-        taken = self.reg.claim(sid, hosts)
+        own = self.main.domains() if self.main else set()
+        taken = {**self.reg.claim(sid, [h for h in hosts if h not in own]), **{h: self.main.name() for h in hosts if h in own}}
         seen = {k: st.get(k) for k in ('siteName', 'setupNeeded', 'adminPath', 'domain', 'published', 'problems')}
         seen['taken'] = taken
         if seen != json.loads(site['seen']):
@@ -117,10 +138,12 @@ class Sites:
     # ---------------------------------------------------------------- the code
 
     def _code_files(self):
+        apart = {str(p) for p in self.main.folders()} if self.main else set()       # the CMS's own site, should it be in here
         for d, dirs, files in os.walk(CMS):
             rel = pathlib.Path(d).relative_to(CMS).as_posix()
             at = '' if rel == '.' else rel + '/'
-            dirs[:] = sorted(x for x in dirs if at + x not in NOT_CODE and x not in ('__pycache__', 'node_modules'))
+            dirs[:] = sorted(x for x in dirs if at + x not in NOT_CODE and x not in ('__pycache__', 'node_modules')
+                             and os.path.join(d, x) not in apart)
             for f in sorted(files):
                 if f not in ('cms-config.py', '.DS_Store') and not f.endswith('.pyc') and not f.startswith('.env'):
                     yield at + f
@@ -129,7 +152,7 @@ class Sites:
         h = hashlib.sha256()
         for rel in self._code_files():
             h.update(rel.encode() + b'\0' + hashlib.sha256((CMS / rel).read_bytes()).digest())
-        info = {'date': '', 'commit': ''}
+        info = {'date': '', 'commit': (os.environ.get('RAILWAY_GIT_COMMIT_SHA') or '')[:7]}     # a host without git
         try:
             out = subprocess.run(['git', '-C', str(CMS), 'log', '-1', '--format=%h %cs'], capture_output=True, text=True, timeout=10)
             if out.returncode == 0:
@@ -171,20 +194,46 @@ class Sites:
 
     def mysql_settings(self):
         m = self.reg.get('mysql')
+        if m and m.get('own'):                               # the CMS's own connection, as it is now
+            return self.main.database()
         return {**m, 'password': store.decrypt(m['password'], self.key)} if m else None
 
     def set_mysql(self, cfg):
         """An account that may create databases and users. Tried out for real before it is kept."""
+        self.try_mysql(admin := self._admin(cfg))
+        self.reg.put('mysql', {**admin, 'password': store.encrypt(admin['password'], self.key)})
+
+    def use_own_mysql(self):
+        """The CMS's own connection, when its user may create databases and users too. True when it does."""
+        admin = self.main.database()
+        try:
+            if not admin:
+                return False
+            self.try_mysql(admin)
+        except (ValueError, mysql.Error):
+            return False
+        self.reg.put('mysql', {'own': True})
+        return True
+
+    def _admin(self, cfg):
         host, port, socket = cmsconfig.split_host(cfg.get('host') or 'localhost')
-        admin = {'host': host, 'port': port or '3306', 'socket': socket, 'user': str(cfg.get('user') or '').strip(),
-                 'password': str(cfg.get('password') or ''), 'tls': 'preferred'}
+        return {'host': host, 'port': port or '3306', 'socket': socket, 'user': str(cfg.get('user') or '').strip(),
+                'password': str(cfg.get('password') or ''), 'tls': 'preferred'}
+
+    def try_mysql(self, admin):
         trial = 'cms0check' + secrets.token_hex(5)
-        made = dbsetup.create_with_admin({**admin, 'name': trial, 'user': trial, 'password': secrets.token_urlsafe(24), 'prefix': 'cms_'},
-                                         admin['user'], admin['password'])
+        try:
+            made = dbsetup.create_with_admin({**admin, 'name': trial, 'user': trial, 'password': secrets.token_urlsafe(24), 'prefix': 'cms_'},
+                                             admin['user'], admin['password'])
+        except ValueError:
+            try:
+                self._drop(admin, trial)                     # it may create databases but not users: leave nothing behind
+            except mysql.Error:
+                pass
+            raise
         self._drop(admin, trial)
         if not made['ok']:
             raise ValueError(made['message'])
-        self.reg.put('mysql', {**admin, 'password': store.encrypt(admin['password'], self.key)})
 
     def needs_mysql(self):
         return not self.files_mode and not self.reg.get('mysql')
@@ -233,7 +282,8 @@ class Sites:
         env = runner.environment(
             CMS_HOME=str(folder), CMS_CONFIG_FILE=str(folder / cmsconfig.FILE_NAME), CMS_PANEL_TOKEN=site['token'],
             CMS_SETUP_CODE=site['setup_code'], CMS_PUBLIC_URL=self.admin_url(site), CMS_TRUST_PROXY='1', CMS_FILES_IN_DB='0',
-            CMS_STOP_WITH_PARENT='1', CMS_STOP_WAIT=str(runner.STOP_SECONDS - 5), CMS_DELIVERY='off' if site['copy'] else 'on')
+            CMS_STOP_WITH_PARENT='1', CMS_STOP_WAIT=str(runner.STOP_SECONDS - 5), CMS_DELIVERY='off' if site['copy'] else 'on',
+            **(self.main.tell_site(self, site) if self.main else {}))
         args = ['--template', site['template']] if site['template'] else []
         return self.home / 'code' / (code or site['version']), folder, env, self.home / 'logs' / (site['slug'] + '.log'), args
 
@@ -547,6 +597,7 @@ class Sites:
                 self.run.start(sid)
                 raise runner.Failed(f'{site["name"]} went back to the version it had. The update failed: {e}')
             self.reg.update(sid, version=new, previous=old)
+            self.reg.put(f'stay:{sid}', old if back else '')         # someone went back from it: not updated to it by itself
             self.reg.log(who, sid, f'{"Went back" if back else "Updated"} to {self.describe_version(new)}')
 
     def update_all(self, job, who):

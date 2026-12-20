@@ -30,12 +30,12 @@ CMS = HERE.parent.parent
 sys.path[:0] = [str(HERE), str(CMS)]
 
 import clientip  # noqa: E402
-import jobs  # noqa: E402
 import mysql  # noqa: E402
 import registry  # noqa: E402
 import router  # noqa: E402
 import runner  # noqa: E402
-from sites import Sites  # noqa: E402
+from actions import Actions, Denied  # noqa: E402
+from sites import Sites, lock_home  # noqa: E402
 
 ROUNDS = 600_000
 SESSION_HOURS = 12
@@ -49,12 +49,6 @@ SITES = None                                         # the one Sites of this pro
 SETUP_CODE = secrets.token_hex(4).upper()            # printed; the first account needs it from another computer
 tries, tries_lock = {}, threading.Lock()             # who typed a wrong password: {address or email: (count, until)}
 setup_lock = threading.Lock()
-
-
-class Denied(Exception):
-    def __init__(self, message, status):
-        super().__init__(message)
-        self.status = status
 
 
 # ---------------------------------------------------------------- people
@@ -100,7 +94,7 @@ def wrong_try(*keys):
 
 # ---------------------------------------------------------------- the server
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(Actions, BaseHTTPRequestHandler):
     server_version, sys_version = 'CovationSites', ''
     timeout = 120                                    # a connection that says nothing for this long is closed
 
@@ -229,14 +223,19 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             self.json({'error': f'Something went wrong: {e}'}, 500)
 
-    def text(self, name):
-        return str(self.body.get(name) or '')
+    def file(self, path, name):
+        with open(path, 'rb') as f:
+            self.send_response_only(200)
+            for k, v in (('Content-Type', 'application/zip'), ('Content-Length', str(os.fstat(f.fileno()).st_size)), ('Cache-Control', 'no-store'),
+                         ('Content-Disposition', f'attachment; filename="{name}"'), ('Connection', 'close'), *SECURITY):
+                self.send_header(k, v)
+            self.end_headers()
+            shutil.copyfileobj(f, self.wfile, 1 << 18)
+        self.close_connection = True
 
-    def sid(self):
-        return SITES.reg.site(int(self.body.get('id') or self.query.get('id') or 0))['id']
-
-    def job(self, title, fn):
-        self.json({'job': jobs.start(title, fn, self.who).id})
+    @property
+    def sites(self):
+        return SITES
 
     def get_state(self):
         reg = SITES.reg
@@ -244,10 +243,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({'setup': True, 'codeNeeded': not clientip.same_computer(self)})
         if not self.who:
             return self.json({'signIn': True})
-        rows = [SITES.show(s) for s in reg.sites() if s['state'] != 'making']
-        self.json({'me': self.who, 'sites': [r for r in rows if r['state'] != 'trash'], 'trash': [r for r in rows if r['state'] == 'trash'],
-                   'needsDatabase': SITES.needs_mysql(), 'templates': SITES.templates(), 'version': SITES.describe_version(SITES.version),
-                   'base': SITES.base()})
+        self.json(self.overview())
 
     def post_setup(self):
         ip = 'setup:' + clientip.visitor(self)
@@ -280,128 +276,10 @@ class Handler(BaseHTTPRequestHandler):
         SITES.reg.run('DELETE FROM sessions WHERE fingerprint = ?', fingerprint(self.token()))
         self.json({}, headers=[('Set-Cookie', self.cookie('', 0))])
 
-    # ---- sites
-    def get_site(self):
-        self.json(SITES.show(SITES.reg.site(self.sid()), full=True))
-
-    def get_job(self):
-        j = jobs.get(self.query.get('id', ''))
-        if not j:
-            raise Denied('The control panel was restarted. Look at the site to see how far it came.', 404)
-        self.json({k: v for k, v in j.public().items() if k != 'log'})
-
-    def post_sites_create(self):
-        who, name, template = self.who, self.text('name'), self.text('template')
-        self.job('Creating the site', lambda job: SITES.create(job, who, name, template))
-
-    def post_sites_bring_in(self):
-        who, name, folder = self.who, self.text('name'), self.text('folder').strip()
-        db = None if folder else {'name': self.text('database'), **{k: self.text(k) for k in ('host', 'user', 'password', 'prefix')}}
-        self.job('Bringing the site in', lambda job: SITES.bring_in(job, who, name, folder, db))
-
-    def post_site_restore(self):
-        who, sid, backup, name = self.who, self.sid(), self.text('backup'), self.text('name')
-        SITES.backup_path(sid, backup)
-        self.job('Restoring the backup', lambda job: SITES.copy_backup(job, who, sid, backup, name))
-
-    def post_site_backup(self):
-        who, sid = self.who, self.sid()
-
-        def run(job):
-            job.step('Making a backup')
-            SITES.backup(sid, 'manual')
-            SITES.reg.log(who, sid, 'Made a backup')
-        self.job('Backing up', run)
-
-    def _simple(self, title, fn):
-        who, sid = self.who, self.sid()
-
-        def run(job):
-            job.step('This takes a few seconds')
-            fn(who, sid)
-        self.job(title, run)
-
-    def post_site_pause(self):
-        self._simple('Pausing the site', SITES.pause)
-
-    def post_site_start(self):
-        self._simple('Starting the site', SITES.resume)
-
-    def post_site_restart(self):
-        self._simple('Restarting the site', SITES.restart)
-
-    def post_site_main(self):
-        self._simple('Making it the main site', SITES.make_main)
-
-    def post_site_undelete(self):
-        self._simple('Bringing the site back', SITES.undelete)
-
-    def post_site_update(self):
-        who, sid, back = self.who, self.sid(), bool(self.body.get('back'))
-        self.job('Going back' if back else 'Updating the site', lambda job: SITES.update(job, who, sid, back))
-
-    def post_sites_update(self):
-        who = self.who
-        self.job('Updating all sites', lambda job: SITES.update_all(job, who))
-
-    def post_site_rename(self):
-        SITES.rename(self.who, self.sid(), self.text('name'))
-        self.json({})
-
-    def typed(self):
-        sid = self.sid()
-        if self.text('name').strip() != SITES.reg.site(sid)['name']:
-            raise ValueError('Type the name of the site exactly')
-        return sid
-
-    def post_site_delete(self):
-        who, sid = self.who, self.typed()
-        self.job('Deleting the site', lambda job: SITES.delete(job, who, sid))
-
-    def post_site_purge(self):
-        self.typed()
-        self._simple('Removing the site for good', SITES.purge)
-
-    def post_backup_delete(self):
-        SITES.delete_backup(self.who, self.sid(), self.text('backup'))
-        self.json({})
-
-    def get_backup_download(self):
-        sid, name = self.sid(), self.query.get('backup', '')
-        path = SITES.backup_path(sid, name)
-        SITES.reg.log(self.who, sid, f'Downloaded the backup {name}')
-        with open(path, 'rb') as f:
-            self.send_response_only(200)
-            for k, v in (('Content-Type', 'application/zip'), ('Content-Length', str(os.fstat(f.fileno()).st_size)), ('Cache-Control', 'no-store'),
-                         ('Content-Disposition', f'attachment; filename="{SITES.reg.site(sid)["slug"]}-{name}"'), ('Connection', 'close'), *SECURITY):
-                self.send_header(k, v)
-            self.end_headers()
-            shutil.copyfileobj(f, self.wfile, 1 << 18)
-        self.close_connection = True
-
-    # ---- settings
+    # ---- people
     def get_settings(self):
-        m = SITES.reg.get('mysql')
-        db = {'host': m.get('socket') or f'{m["host"]}:{m["port"]}', 'user': m['user']} if m else None
-        self.json({'base': SITES.base(), 'mysql': db, 'home': str(SITES.home), 'me': self.who, 'events': SITES.reg.events(limit=100),
+        self.json({**self.settings_shown(),
                    'people': SITES.reg.all('SELECT email, created FROM people ORDER BY email')})
-
-    def post_settings_address(self):
-        SITES.set_base(self.text('base'))
-        who = self.who
-        SITES.reg.log(who, None, f'Changed the address to {SITES.base()}')
-
-        def run(job):                                       # each site knows its own public address
-            for s in SITES.reg.sites():
-                if s['state'] == 'running':
-                    job.step(f'Restarting {s["name"]}')
-                    SITES.restart(who, s['id'])
-        self.job('Changing the address', run)
-
-    def post_settings_database(self):
-        SITES.set_mysql({k: self.text(k) for k in ('host', 'user', 'password')})
-        SITES.reg.log(self.who, None, 'Connected the database server')
-        self.json({})
 
     def post_people_add(self):
         if SITES.reg.one('SELECT email FROM people WHERE email = ?', self.text('email').strip().lower()):
@@ -441,18 +319,7 @@ class Server(ThreadingHTTPServer):
 
 def only_one(home):
     """Two panels on one folder would start every site twice."""
-    f = open(home / 'panel.lock', 'a+')
-    try:
-        if os.name == 'nt':
-            import msvcrt
-            f.seek(0)
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        sys.exit(f'A control panel already runs on {home}')
-    return f
+    return lock_home(home) or sys.exit(f'A control panel already runs on {home}')
 
 
 def main():
