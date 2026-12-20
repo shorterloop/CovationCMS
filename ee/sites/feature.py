@@ -184,15 +184,16 @@ def may_open(sites, sid, login):
     return login in CTX.users() and (manages(login) or bool(row and row['given']))
 
 
-def enter(sites, sid, login, change=False):
-    """The site makes an account for this person when they have none there, and a ticket to come in with."""
+def enter(sites, sid, login, change=False, **first):
+    """The site makes an account for this person when they have none there, and a ticket to come in with.
+    first: the audience and purpose of a new site, kept with its first account."""
     site, at = sites.reg.site(sid), sites.run.port(sid)
     if not at:
         raise runner.Failed(f'{site["name"]} is not running')
     row = access(sites, sid, login)
     role = CTX.role_of(login) if manages(login) else row['role']
     got = runner.tell(at, site['token'], 'panel/enter', {'login': login, 'name': CTX.users()[login].get('name', ''), 'role': role,
-                                                         'siteName': site['name'], 'change': change})
+                                                         'siteName': site['name'], 'change': change, **first})
     if got.get('made') and not row:
         sites.reg.run('INSERT OR REPLACE INTO access VALUES (?, ?, ?, 0)', sid, login, role)
     return got['ticket']
@@ -391,10 +392,13 @@ class Call(Actions):
     # ---- a new site belongs to who makes it: no setup link to send
     def post_sites_create(self):
         sites, who, name, template = self.sites, self.who, self.text('name'), self.text('template')
+        about = {k: self.text(k).strip()[:1500] for k in ('audience', 'purpose')}
+        if not all(about.values()):
+            raise ValueError('Say who the site is for and what it is for')
 
         def run(job):
             made = sites.create(job, who, name, template)
-            enter(sites, made['id'], who)
+            enter(sites, made['id'], who, **about)
             return made
         self.job('Creating the site', run)
 

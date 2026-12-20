@@ -1,6 +1,7 @@
 // Guidelines (features/guidelines.py): who the site is for, how it sounds and looks, and the check before publishing. /admin/guidelines
 import { api, esc, h, toast, fail, modal, ago } from '../common.js';
 import { showCheck, audienceBox } from '../guidelines.js';
+import { forgetLimits } from '../limits.js';
 
 const ICON = '<path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h3"/><path d="M13.5 16.5l1.5 1.5 3-3"/>';
 const TEXTS = [
@@ -34,8 +35,57 @@ function lines(list, fields, add, ro) {
   return el;
 }
 
+// Length limits: the theme's starting values, what the site changed, and limits of its own.
+function limitsCard(d, onEdit) {
+  const ro = !d.canManage, dis = ro ? 'disabled' : '', num = v => (v ? String(v) : '');
+  const card = h(`<form class="card"><div class="card__head"><h2>Length limits</h2></div><div class="card__body">
+    <label class="check"><input type="checkbox" name="on" ${dis}> Use length limits</label>
+    <p class="hint gl-under">Claude writes within them, and the editors count along. ${d.theme ? `The starting values come from the theme, ${esc(d.theme)}.` : 'Your theme gives none, so these start from common values.'}</p>
+    <div data-limits>
+      <div class="gl-limit gl-limit--head" aria-hidden="true"><span>Part</span><span>At least</span><span>At most</span><span>Strict</span></div>
+      <div data-parts></div>
+      <p class="hint" style="margin-top:12px">In words; leave a field empty for no limit. Outside a limit is a suggestion before publishing. <strong style="font-weight:500">Strict</strong> holds the publish, when the check below is set to hold.</p>
+    </div></div>
+    ${ro ? '' : '<div class="card__foot"><button class="btn btn-primary">Save limits</button><button type="button" class="btn" data-add>Add a limit</button><button type="button" class="btn btn-ghost" data-reset>Back to the starting values</button></div>'}</form>`);
+  const list = card.querySelector('[data-parts]');
+  const nums = (p, n) => `<input type="number" class="input" min="0" max="500" data-k="min" aria-label="${esc(n)}: at least, in words" value="${num(p.min)}" ${dis}>
+    <input type="number" class="input" min="0" max="500" data-k="max" aria-label="${esc(n)}: at most, in words" value="${num(p.max)}" ${dis}>
+    <input type="checkbox" data-k="strict" aria-label="${esc(n)}: strict" ${p.strict ? 'checked' : ''} ${dis}>`;
+  const row = p => {
+    const r = p.own
+      ? h(`<div class="gl-limit" data-own><span class="gl-limit__own"><input type="text" class="input" data-k="name" placeholder="Name, like Quote" aria-label="Name" value="${esc(p.name || '')}" ${dis}>
+          <input type="text" class="input" data-k="classes" placeholder="Class, like .quote" aria-label="Class on the page" value="${esc((p.classes || []).map(c => '.' + c).join(', '))}" ${dis}>
+          ${ro ? '' : '<button type="button" class="btn btn-sm btn-ghost">Remove</button>'}</span>${nums(p, p.name || 'New limit')}</div>`)
+      : h(`<div class="gl-limit" data-id="${esc(p.id)}"><label class="check"><input type="checkbox" data-k="on" ${p.on ? 'checked' : ''} ${dis}> <span>${esc(p.name)}<span class="hint">${esc(p.hint || '')}</span></span></label>${nums(p, p.name)}</div>`);
+    const b = r.querySelector('button');
+    if (b) b.onclick = () => { r.remove(); onEdit(true); };
+    return r;
+  };
+  const fill = parts => list.replaceChildren(...parts.map(row));
+  const see = () => { card.querySelector('[data-limits]').hidden = !card.elements.on.checked; };
+  card.elements.on.checked = d.on;
+  fill(d.parts);
+  see();
+  if (ro) return card;
+  card.addEventListener('input', () => { onEdit(true); see(); });
+  card.querySelector('[data-add]').onclick = () => { card.elements.on.checked = true; see(); const r = row({ own: true }); list.append(r); r.querySelector('input').focus(); onEdit(true); };
+  card.querySelector('[data-reset]').onclick = () => {              // limits somebody added themselves stay
+    for (const p of d.parts.filter(x => !x.own)) list.querySelector(`[data-id="${CSS.escape(p.id)}"]`).replaceWith(row({ ...p, ...p.start }));
+    onEdit(true);
+  };
+  card.onsubmit = async e => {
+    e.preventDefault();
+    const read = r => Object.fromEntries([...r.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.type === 'checkbox' ? i.checked : i.value.trim()]));
+    try {
+      await api('guidelines/limits', { method: 'POST', json: { on: card.elements.on.checked, parts: [...list.querySelectorAll('[data-id]')].map(r => ({ id: r.dataset.id, ...read(r) })), own: [...list.querySelectorAll('[data-own]')].map(read) } });
+      forgetLimits(); onEdit(false); toast('Saved', 'ok');
+    } catch (err) { fail(err); }
+  };
+  return card;
+}
+
 async function view(main, ctx) {
-  const d = await api('guidelines').catch(fail);
+  const [d, lim] = await Promise.all([api('guidelines'), api('guidelines/limits')]).catch(err => { fail(err); return []; });
   if (!d) return;
   const ro = !d.canManage, dis = ro ? 'disabled' : '';
   ctx.header(main, 'Guidelines', 'Who the site is for, and how it sounds and looks. Claude follows this in everything it writes and designs here.',
@@ -60,9 +110,9 @@ async function view(main, ctx) {
   form.querySelector('[data-required]').append(required);
   main.append(form);
 
-  let dirty = false;
+  let dirty = false, limitsDirty = false;
   form.addEventListener('input', () => { dirty = true; const s = form.querySelector('[data-state]'); if (s) s.textContent = 'Not saved yet'; });
-  ctx.leaveGuard(() => !dirty || confirm('Leave without saving the guidelines?'));
+  ctx.leaveGuard(() => !(dirty || limitsDirty) || confirm('Leave without saving the guidelines?'));
   form.onsubmit = async e => {
     e.preventDefault();
     const b = form.querySelector('.gl-save .btn');
@@ -74,13 +124,15 @@ async function view(main, ctx) {
     b.disabled = false;
   };
 
+  main.append(limitsCard(lim, v => { limitsDirty = v; }));
+
   const s = d.settings;
   const gate = h(`<form class="card"><div class="card__head"><h2>Check before publishing</h2></div><div class="card__body">
     <div class="gl-modes" role="radiogroup" aria-label="Check before publishing">${MODES.map(([v, label, hint]) => `<label class="gl-mode"><input type="radio" name="mode" value="${v}" ${s.mode === v ? 'checked' : ''} ${dis}><span>${label}<span class="hint">${hint}</span></span></label>`).join('')}</div>
     <div data-more ${s.mode === 'off' ? 'hidden' : ''}>
       ${d.environments > 1 ? `<div class="field"><label for="gl-where">Where</label><select id="gl-where" name="where" ${dis}><option value="production">Only for the live site</option><option value="all" ${s.where === 'all' ? 'selected' : ''}>For test environments too</option></select></div>` : ''}
       <label class="check"><input type="checkbox" name="ai" ${s.ai ? 'checked' : ''} ${dis}> Claude judges the principles, audience and purpose</label>
-      <p class="hint gl-under">${d.claude ? 'Every changed page is sent to Claude, on your key. Without this only the exact rules are checked.' : 'Needs a Claude key: <a href="/admin/settings/advanced">add it in Settings</a>. Without this only the exact rules are checked.'}</p>
+      <p class="hint gl-under">${d.claude ? 'Every changed page is sent to Claude, on your key. Without this only the exact rules and length limits are checked.' : 'Needs a Claude key: <a href="/admin/settings/advanced">add it in Settings</a>. Without this only the exact rules and length limits are checked.'}</p>
       <label class="check"><input type="checkbox" name="accept" ${s.accept ? 'checked' : ''} ${dis}> Owners and admins may accept a finding, with a reason</label>
       <p class="hint gl-under">It is kept in the activity log.</p></div>
     <p class="hint">It reads words, layout and styles. It does not look at pictures.</p></div>
@@ -102,7 +154,7 @@ async function view(main, ctx) {
     for (const [key, p] of own) {
       const row = h(`<div class="list-row"><div class="grow"><div>${esc(p.title)}</div><div class="hint">${esc([p.audience, p.purpose].filter(Boolean).join(' · '))}</div></div><button class="btn btn-sm" type="button">Change</button></div>`);
       const [coll, id] = key.split('/');
-      row.querySelector('button').onclick = async () => { await audienceBox(p.path ? { path: p.path } : { coll, id }, p.title); if (!dirty) ctx.route(); };
+      row.querySelector('button').onclick = async () => { await audienceBox(p.path ? { path: p.path } : { coll, id }, p.title); if (!dirty && !limitsDirty) ctx.route(); };
       card.querySelector('.list').append(row);
     }
     main.append(card);

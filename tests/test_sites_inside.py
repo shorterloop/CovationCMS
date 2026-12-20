@@ -137,7 +137,7 @@ class Base:
         self.me.api('sites/on', {'base': f'http://localhost:{self.cms.port}'})
 
     def create(self, name):
-        return self.me.do('sites/sites/create', {'name': name})['id']
+        return self.me.do('sites/sites/create', {'name': name, 'audience': 'Sailors', 'purpose': 'To sell berths'})['id']
 
     def person(self, login=ANN, role='editor'):
         self.me.api('users', {'login': login, 'password': PASSWORD, 'role': role})
@@ -172,6 +172,9 @@ class WithFiles(Base, unittest.TestCase):
         self.assertEqual(host, 'basin.localhost')
         self.assertEqual(me.api('me', host=host)['settings']['siteName'], 'Basin')
         self.assertEqual(me.api('me', host=host)['role'], 'owner')
+        about = me.api('guidelines', host=host)['site']
+        self.assertEqual((about['audience'], about['purpose']), ('Sailors', 'To sell berths'))
+        me.api('sites/sites/create', {'name': 'Cove', 'audience': 'Sailors', 'purpose': ' '}, ok=400)
         # a page of one is not in the other, and the answer of a site comes through as the site gave it
         page = cms.sites / 'sites' / 'basin' / 'site' / 'index.html'
         page.write_text('<!doctype html><html><head><title>Basin home</title></head><body><h1>Basin home</h1></body></html>', encoding='utf-8')

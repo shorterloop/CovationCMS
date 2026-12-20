@@ -99,7 +99,13 @@ async function create() {
   if (place.state.needsDatabase && !await connect()) return;
   const fields = [{ ...nameField, hint: 'Its address is made from it. You can change the name later.' }];
   if (place.state.templates.length > 1) fields.push({ name: 'template', label: 'Start from', type: 'select', options: place.state.templates.map(t => [t.id, t.name]) });
-  const v = await formBox('New site', fields, { ok: 'Create' });
+  // From inside the CMS there is no setup screen to ask who the site is for, so it is asked here.
+  if (place.inside) fields.push({ name: 'audience', label: 'Who it is for', type: 'textarea', placeholder: 'Owners of small cafés who roast their own beans' },
+    { name: 'purpose', label: 'What it is for', type: 'textarea', placeholder: 'To get them to order a tasting box', hint: 'Claude writes with this in mind. You can change it in Guidelines.' });
+  const v = await formBox('New site', fields, { ok: 'Create', onSave: x => {
+    const missing = !x.name.trim() ? 'Give the site a name' : place.inside && !x.audience.trim() ? 'Say who the site is for' : place.inside && !x.purpose.trim() ? 'Say what the site is for' : '';
+    if (missing) throw new Error(missing);
+  } });
   if (v) follow(act('sites/create', v));
 }
 const ASIDE = 'Everything is copied. The site you bring in stays as it is, and the copy only publishes on this server until you make it the main site.';

@@ -27,5 +27,25 @@
       "file": "legal.html",
       "description": "Privacy, terms and other long text."
     }
-  ]
+  ],
+  "limits": {
+    "headline": {
+      "max": 12
+    },
+    "title": {
+      "max": 16
+    },
+    "heading": {
+      "max": 10
+    },
+    "intro": {
+      "max": 30
+    },
+    "button": {
+      "max": 4
+    },
+    "card": {
+      "max": 30
+    }
+  }
 }

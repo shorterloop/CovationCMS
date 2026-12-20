@@ -7,6 +7,7 @@ import { revealHidden, SHOWN } from './reveal.js';
 import { PLUGINS } from './editor-plugins/index.js';
 import { publishDialog, publishWidget } from './publish.js';
 import { audienceBox, checkPage } from './guidelines.js';
+import { limits, partOf as limitOf, lengthOf } from './limits.js';
 import { setupLayers, nameFor } from './editor-layers.js';
 
 const $ = id => document.getElementById(id);
@@ -552,6 +553,8 @@ function mountOverlay() {
       .plus:hover span, .plus:focus-visible span { opacity: 1; }
       .ins { position: fixed; display: none; height: 0; border-top: 3px solid #B4597F; pointer-events: none; box-shadow: 0 0 0 4px rgba(180, 89, 127, .16); border-radius: 2px; }
       .ins span { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); background: #B4597F; color: #fff; font: 600 12px/1 "Libre Franklin", system-ui, sans-serif; padding: 6px 11px; border-radius: 13px; white-space: nowrap; box-shadow: 0 4px 12px rgba(42, 45, 58, .25); }
+      .len { position: fixed; display: none; pointer-events: none; background: #fff; color: #5E6272; border: 1px solid #E5E5EC; font: 500 12px/1.3 "Libre Franklin", system-ui, sans-serif; padding: 3px 8px; border-radius: 6px; white-space: nowrap; box-shadow: 0 2px 8px rgba(42, 45, 58, .15); }
+      .len.off { background: #FBF2E3; color: #8A5B14; border-color: #EBD9B4; }
       .fmt b, .fmt i { font-family: Georgia, serif; font-size: 14px; }
     </style>
     <div class="box hover"><span class="tag"></span></div>
@@ -560,6 +563,7 @@ function mountOverlay() {
     <div class="ins" role="presentation"><span>New content goes here</span></div>
     <button class="plus" data-act="add" aria-label="Add below this"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg><span>Add below</span></button>
     <div class="note"></div>
+    <div class="len"></div>
     <div class="bar tools" role="toolbar" aria-label="Selected part">
       <button class="grab" title="Drag to move" aria-label="Drag to move"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r=".9"/><circle cx="15" cy="6" r=".9"/><circle cx="9" cy="12" r=".9"/><circle cx="15" cy="12" r=".9"/><circle cx="9" cy="18" r=".9"/><circle cx="15" cy="18" r=".9"/></svg></button>
       <button class="name" data-act="parents" title="Select what it sits in"></button>
@@ -586,7 +590,7 @@ function mountOverlay() {
     host, hover: root.querySelector('.hover'), hoverTag: root.querySelector('.hover .tag'), sel: root.querySelector('.sel'),
     tools: root.querySelector('.tools'), name: root.querySelector('.name'), drop: root.querySelector('.drop'), note: root.querySelector('.note'),
     grab: root.querySelector('.grab'), fmt: root.querySelector('.fmt'), btn: a => root.querySelector(`.tools [data-act="${a}"]`),
-    plus: root.querySelector('.plus'), ins: root.querySelector('.ins'), selTag: null,
+    len: root.querySelector('.len'), plus: root.querySelector('.plus'), ins: root.querySelector('.ins'), selTag: null,
   };
   ui.note.hidden = true;
   for (const bar of [ui.tools, ui.fmt, ui.plus]) bar.addEventListener('mousedown', e => e.preventDefault());   // keep the caret
@@ -618,8 +622,23 @@ function boxTo(box, el) {
   Object.assign(box.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
   return r;
 }
+// The words of the text being typed in, when its part has a length limit (Guidelines › Length limits).
+let lengthLimits = [];
+limits().then(l => { lengthLimits = l; placeLength(); });
+function placeLength() {
+  if (!ui) return;
+  const typing = doc.activeElement && doc.activeElement.isContentEditable ? limitOf(doc.activeElement, lengthLimits) : null;
+  ui.len.style.display = typing ? 'block' : 'none';
+  if (!typing) return;
+  const { text, off } = lengthOf(typing.el.innerText, typing.part), r = typing.el.getBoundingClientRect();
+  ui.len.textContent = text;
+  ui.len.classList.toggle('off', off);
+  const w = ui.len.offsetWidth, vh = doc.defaultView.innerHeight;
+  Object.assign(ui.len.style, { left: Math.max(4, Math.min(r.right, doc.documentElement.clientWidth - 4) - w) + 'px', top: Math.min(Math.max(r.bottom + 5, 4), vh - 28) + 'px' });
+}
 function place() {
   if (!ui) return;
+  placeLength();
   ui.sel.classList.toggle('part', !!(sel && partOf(sel)));
   placeInsert();
   const r = boxTo(ui.sel, sel);
@@ -814,7 +833,8 @@ function bindPage() {
     if (s) s.innerHTML = cleanInner(el);
     markDirty(); place();
   });
-  doc.addEventListener('focusout', () => { typingIn = null; });
+  doc.addEventListener('focusin', placeLength);
+  doc.addEventListener('focusout', () => { typingIn = null; ui.len.style.display = 'none'; });
   doc.addEventListener('paste', e => {
     if (!e.target.closest || !e.target.closest('[contenteditable]')) return;
     e.preventDefault();
@@ -965,7 +985,9 @@ function editVideo(video) {
 async function editButtonText(el) {
   const node = [...el.childNodes].find(c => c.nodeType === 3 && c.textContent.trim());
   if (!node) return;
-  const v = await formBox('Button text', [{ name: 'text', label: 'Text', value: node.textContent.trim() }], { ok: 'Save' });
+  const limit = limitOf(el, lengthLimits);
+  const v = await formBox('Button text', [{ name: 'text', label: 'Text', value: node.textContent.trim(), hint: limit ? lengthOf(node.textContent, limit.part).text : '' }],
+    { ok: 'Save', onInput: limit ? (e, form, x) => { form.querySelector('.hint').textContent = lengthOf(x.text, limit.part).text; } : null });
   if (!v) return;
   snapshot();
   node.textContent = node.textContent.replace(node.textContent.trim(), v.text);
