@@ -14,11 +14,33 @@ Built-in hosts: **Cloudflare Pages, Netlify, Vercel, Firebase Hosting, AWS S3 + 
 - Only files the host doesn't hold yet are uploaded. One deploy runs at a time per environment; others wait in line.
 - A failed deploy leaves the live version as it was and sends one notification.
 - The production domain (and each environment's own domain) is added on the host and checked every minute until the host says it's active. The DNS records the host asks for are shown with Copy buttons.
-- When the domain's DNS is on Cloudflare, a Cloudflare DNS token (Zone → DNS → Edit) lets the CMS add the records. It never changes a record it didn't make unless you confirm that record by name.
+- When the domain's DNS is on Cloudflare, [signing in to Cloudflare](#sign-in-to-cloudflare) or a Cloudflare DNS token (Zone → DNS → Edit) lets the CMS add the records. It never changes a record it didn't make unless you confirm that record by name.
 - An environment behind sign-in stays on the CMS's server unless you tick **Make it public on the host** for it.
 - Tokens are saved encrypted; the admin shows only their last four characters. Removing a connection deletes nothing on the host.
 
 **Do it by hand** downloads the published site as a zip.
+
+## Sign in to Cloudflare
+
+One sign-in covers Cloudflare Pages and Cloudflare DNS, so there are no tokens to make or paste. Pasting a token still works.
+
+<Steps>
+  <Step title="Register the CMS once">
+    In **Settings → Hosting and domain**, pick Cloudflare Pages and choose **Sign in with Cloudflare**. The screen lists what to enter in Cloudflare, under **Manage Account → OAuth clients**, with the redirect URL to copy. Leave the app private, then save its client ID and secret in the CMS. You need to be an administrator of the Cloudflare account.
+  </Step>
+  <Step title="Sign in">
+    Choose **Sign in with Cloudflare** again. Pick the account your domain is in and choose **Authorize**.
+  </Step>
+  <Step title="Connect">
+    Check the project name and choose **Connect and deploy**. DNS records are added through the same sign-in.
+  </Step>
+</Steps>
+
+- A private app can only be used by members of the Cloudflare account it was made in.
+- If you had pasted tokens, choose **Sign in or replace token**, sign in, then **Use the sign-in**. The CMS then removes its saved Pages token, and the DNS token when the sign-in reaches the same domains. Delete them in Cloudflare too.
+- The sign-in is renewed by itself. If Cloudflare ends it, deploys stop and the screen asks you to sign in again. The live site stays up.
+- **Remove** signs the CMS out of Cloudflare. Nothing is deleted there.
+- With [several sites](/self-hosting/several-sites), tick **Other sites in this CMS may use this Cloudflare connection** to let them deploy and add DNS records with it. It is off at first, because whoever manages settings in another site can then change DNS records in your Cloudflare account. Another site can't take over a project that already exists.
 
 ## Host details
 

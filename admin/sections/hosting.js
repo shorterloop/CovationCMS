@@ -2,6 +2,7 @@
 // Settings › Hosting and domain (sections/sitewide.js), under "Put the site on <host>". Today's manual way (download the zip,
 // run the host's tool) stays below, folded, as "Do it by hand".
 import { api, esc, h, toast, fail, confirmBox, ago, when } from '../common.js';
+import { signIn, accountField, shareBox } from './cloudflare.js';
 
 const COPY = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 const copyBtn = v => `<button type="button" class="btn btn-xs sw-copy" data-copy="${esc(v)}" aria-label="Copy ${esc(v)}">${COPY}<span>Copy</span></button>`;
@@ -32,7 +33,19 @@ export async function mountHosting(dep, p) {
     const typed = card.querySelector('[name=customDomain]');
     card.hostingRecords(p, typed ? typed.value.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].replace(/\.$/, '') : '');
   }
+  // back from signing in to Cloudflare: go on where the person left
+  const back = new URLSearchParams(location.search).has('cloudflare');
+  if (back) {
+    history.replaceState(history.state, '', location.pathname);
+    const c = s.active === 'cloudflare' && s.connections.cloudflare;
+    if (c && !c.signIn) ui.replacing = true;
+  }
   draw(ui);
+  if (back) {
+    const e = s.cloudflare.error;
+    toast(e || 'Signed in to Cloudflare', e ? 'error' : 'ok');
+    root.scrollIntoView({ block: 'center' });
+  }
   return ui;
 }
 
@@ -87,13 +100,19 @@ function redrawStep3(ui) {
   if (!step3(ui)) ui.step3.card.querySelector('form').dispatchEvent(new Event('input'));
 }
 
+// a token half typed, or the steps to register with Cloudflare open
+const filling = el => !!el.querySelector('.hs-app') || [...el.querySelectorAll('input')].some(i => i.value || i === document.activeElement);
+
 async function refresh(ui) {
   try { ui.s = await api('deploy/status?pick=' + encodeURIComponent(ui.pickId)); } catch (e) { return; }
   const conn = ui.s.active && ui.s.connections[ui.s.active];
   if (conn && ui.root.querySelector('[data-envs]')) {
     ui.root.querySelector('[data-envs]').replaceWith(envTable(ui));
     const dns = ui.root.querySelector('[data-dns]');
-    if (dns) dns.replaceWith(dnsBlock(ui));
+    if (dns && !filling(dns)) dns.replaceWith(dnsBlock(ui));
+    redrawStep3(ui);
+    schedule(ui);
+  } else if (ui.replacing && conn) {                 // someone is filling in the connection: leave the form alone
     redrawStep3(ui);
     schedule(ui);
   } else draw(ui);
@@ -131,7 +150,9 @@ function connectForm(ui) {
       <div data-msg></div>
     </div>`);
   const fields = box.querySelector('[data-fields]');
-  for (const f of prov.fields) {
+  const cf = pid === 'cloudflare' && s.cloudflare, use = x => { ui.s = x; draw(ui); };
+  const connectText = cf && cf.connected && saved && !saved.signIn ? 'Use the sign-in' : 'Connect and deploy';
+  for (const f of cf && cf.connected ? [] : prov.fields) {
     const id = `hs-f-${f.key}`;
     const sec = saved && saved.secrets[f.key];
     const val = f.secret ? '' : ((saved && saved.fields[f.key]) || (f.key === 'project' ? s.project : ''));
@@ -139,6 +160,18 @@ function connectForm(ui) {
       ? `<textarea id="${id}" data-field="${esc(f.key)}" rows="4" spellcheck="false" placeholder="${esc(sec && sec.set ? 'Saved. Leave empty to keep it.' : f.placeholder || '')}"></textarea>`
       : `<input id="${id}" data-field="${esc(f.key)}" type="${f.secret ? 'password' : 'text'}" autocomplete="${f.secret ? 'new-password' : 'off'}" spellcheck="false" value="${esc(val)}" placeholder="${esc(sec && sec.unreadable ? 'Saved with an old encryption key: paste it again' : sec && sec.set ? `Saved (ends ${sec.last4 || '••••'}). Leave empty to keep it.` : f.placeholder || '')}">`;
     fields.append(h(`<div class="field${f.multiline ? ' hs-wide' : ''}"><label for="${id}">${esc(f.label)}${f.required ? '' : ' <span class="hint">optional</span>'}</label>${input}<span class="hint">${esc(f.help || '')}</span></div>`));
+  }
+  box.querySelector('[data-connect]').textContent = connectText;
+  if (cf && cf.connected) {
+    fields.replaceWith(accountField(cf, saved && saved.fields.account));
+    box.querySelector('[data-connect] + a')?.remove();         // how to make a token
+    if (saved && !saved.signIn) box.querySelector('.hs-lede').textContent = 'The pasted Cloudflare tokens are removed here once the sign-in works for the same domains. They stay valid in Cloudflare until you delete them there.';
+    if (cf.mode === 'own') box.append(signInAgain(cf, use));
+  } else if (cf) {
+    const rest = pasteInstead([...box.children].slice(1).filter(n => !n.matches('.hs-pick')));
+    rest.open = !!saved;
+    box.append(cf.mode === 'own' ? signIn(cf, use)
+      : h(`<p class="hint">To use a sign-in, ask the owner of <a href="${esc(cf.main)}/admin/settings/domain">the main site</a> to share its Cloudflare connection.</p>`), rest);
   }
   const projectHint = () => {
     const el = box.querySelector('[data-project-hint]');
@@ -157,6 +190,7 @@ function connectForm(ui) {
     const values = {};
     box.querySelectorAll('[data-field]').forEach(i => { values[i.dataset.field] = i.value.trim(); });
     const body = { provider: pid, pick: ui.pickId, fields: values };
+    if (cf && cf.connected) { body.signIn = true; body.fields = { account: box.querySelector('[data-account]').value }; }
     const pr = box.querySelector('[data-project]');
     if (pr) body.project = pr.value.trim();
     btn.disabled = true; btn.textContent = 'Checking the connection…'; msg.innerHTML = '';
@@ -167,7 +201,7 @@ function connectForm(ui) {
       draw(ui);
     } catch (err) {
       msg.innerHTML = `<div class="error hs-msg" role="alert">${esc(err.message)}</div>`;
-      btn.disabled = false; btn.textContent = 'Connect and deploy';
+      btn.disabled = false; btn.textContent = connectText;
     }
   };
   return box;
@@ -179,6 +213,7 @@ function connected(ui) {
   const { s } = ui;
   const prov = s.providers.find(x => x.id === s.active);
   const c = s.connections[s.active];
+  const cf = s.cloudflare;
   const keys = Object.entries(c.secrets).filter(([, v]) => v.set).map(([k, v]) => {
     const f = prov.fields.find(x => x.key === k);
     return `<span class="hs-key">${esc(f ? f.label : k)} <code>••••${esc(v.last4 || '')}</code>${v.unreadable ? ' <span class="badge badge-warn" title="It was saved with an encryption key this server no longer has. Edit the connection and paste it again.">Enter again</span>' : ''}</span>`;
@@ -188,11 +223,12 @@ function connected(ui) {
         <span class="badge ${c.ok ? 'badge-ok' : 'badge-danger'}">${c.ok ? 'Connected' : 'Connection problem'}</span>
         <strong>${esc(prov.name)}</strong>${c.account ? `<span class="hint">as ${esc(c.account)}</span>` : ''}
       </div>
-      <div class="hs-conn__meta hint">${keys}<span>Project name <code>${esc(s.project)}</code></span>${c.checked ? `<span>Checked ${esc(ago(c.checked))}</span>` : ''}</div>
-      ${c.ok ? '' : `<div class="error hs-msg" role="alert">${esc(c.error || 'The host refused the connection.')} Replace the token, then check again.</div>`}
+      <div class="hs-conn__meta hint">${c.signIn ? `<span>${cf.mode === 'shared' ? `Connection of ${esc(cf.from || 'the main site')}` : 'Signed in with Cloudflare'}</span>` : keys}<span>Project name <code>${esc(s.project)}</code></span>${c.checked ? `<span>Checked ${esc(ago(c.checked))}</span>` : ''}</div>
+      ${c.ok ? '' : `<div class="error hs-msg" role="alert">${esc(c.error || 'The host refused the connection.')}${c.signIn ? '' : ' Replace the token, then check again.'}</div>`}
+      ${c.ok && c.signIn && cf.error ? `<div class="error hs-msg" role="alert">${esc(cf.error)}</div>` : ''}
       ${s.canManage ? `<div class="row hs-conn__actions">
         <button type="button" class="btn btn-sm" data-check>Check connection</button>
-        <button type="button" class="btn btn-sm" data-replace>Replace token</button>
+        ${c.signIn && cf.mode === 'shared' ? '' : `<button type="button" class="btn btn-sm" data-replace>${c.signIn ? 'Sign in again' : s.active === 'cloudflare' ? 'Sign in or replace token' : 'Replace token'}</button>`}
         <button type="button" class="btn btn-sm" data-rename>Change project name</button>
         <button type="button" class="btn btn-sm btn-danger" data-remove>Remove</button></div>` : ''}
       <label class="check hs-auto"><input type="checkbox" data-auto${s.auto ? ' checked' : ''}${s.canManage ? '' : ' disabled'}> Deploy after every publish</label>
@@ -207,7 +243,12 @@ function connected(ui) {
     } catch (err) { fail(err); }
     draw(ui);
   };
-  head.querySelector('[data-replace]').onclick = () => { ui.replacing = true; draw(ui); };
+  const use = x => { ui.s = x; draw(ui); };
+  if (c.signIn) head.append(shareBox(cf, use));
+  const replace = head.querySelector('[data-replace]');
+  if (replace) replace.onclick = () => {
+    if (!c.signIn) { ui.replacing = true; draw(ui); } else if (!head.querySelector('.hs-cf')) head.append(signIn({ ...cf, error: '' }, use, 'Go to Cloudflare'));
+  };
   head.querySelector('[data-rename]').onclick = async () => {
     const box = h(`<div class="field"><label for="hs-rename">Project name</label><input id="hs-rename" type="text" value="${esc(s.project)}" spellcheck="false">
       <span class="hint">New projects are made on ${esc(prov.name)} with this name, and every environment is deployed to them. The old projects stay there, untouched; delete them on ${esc(prov.name)} if you no longer want them.</span></div>`);
@@ -222,13 +263,25 @@ function connected(ui) {
     };
   };
   head.querySelector('[data-remove]').onclick = async () => {
-    if (!await confirmBox(`Remove the connection to ${prov.name}?`, `Publishing stops going up to ${esc(prov.name)}. Nothing is deleted there: the site that is live stays live, and its projects stay in your ${esc(prov.name)} account. The saved token is deleted here.`, { ok: 'Remove', danger: true })) return;
+    if (!await confirmBox(`Remove the connection to ${prov.name}?`, `Publishing stops going up to ${esc(prov.name)}. Nothing is deleted there: the site that is live stays live, and its projects stay in your ${esc(prov.name)} account. ${!c.signIn ? 'The saved token is deleted here.' : cf.mode === 'shared' ? '' : `You are signed out of Cloudflare here${cf.shared ? ', also for the other sites that use this connection' : ''}. DNS records are then no longer added for you.`}`, { ok: 'Remove', danger: true })) return;
     try { ui.s = await api('deploy/disconnect', { method: 'POST', json: { provider: s.active } }); toast('Removed', 'ok'); draw(ui); } catch (err) { fail(err); }
   };
   head.querySelector('[data-auto]').onchange = async e => {
     try { ui.s = await api('deploy/settings', { method: 'POST', json: { auto: e.target.checked } }); toast(e.target.checked ? 'Every publish deploys by itself' : 'Publishing no longer deploys by itself', 'ok'); } catch (err) { fail(err); e.target.checked = !e.target.checked; }
   };
   return out;
+}
+
+function pasteInstead(nodes) {
+  const el = h('<details class="sw-more hs-paste"><summary>Paste a token instead</summary></details>');
+  el.append(...nodes);
+  return el;
+}
+
+function signInAgain(cf, use) {
+  const row = h('<div class="row"><span class="hint">Another account?</span><button type="button" class="btn btn-xs">Sign in again</button></div>');
+  row.querySelector('button').onclick = () => row.replaceWith(signIn(cf, use, 'Go to Cloudflare'));
+  return row;
 }
 
 function cancelReplace(ui) {
@@ -362,10 +415,10 @@ function dnsBlock(ui) {
   const box = h('<div class="hs-dns" data-dns></div>');
   if (!anyDomain || !s.canManage) return box;
   if (s.dns.connected) {
-    box.append(h(`<div class="hs-dns__on"><span class="badge badge-ok">Cloudflare DNS connected</span><span class="hint">Token <code>••••${esc(s.dns.last4 || '')}</code>. The records each host asks for are added for you; records this CMS did not make are never changed without asking.</span>
+    box.append(h(`<div class="hs-dns__on"><span class="badge badge-ok">Cloudflare DNS connected</span><span class="hint">${s.dns.signIn ? 'Through the Cloudflare sign-in.' : `Token <code>••••${esc(s.dns.last4 || '')}</code>.`} The records each host asks for are added for you; records this CMS did not make are never changed without asking.</span>
       <button type="button" class="btn btn-sm btn-ghost row-end" data-dns-off>Remove</button></div>`));
     box.querySelector('[data-dns-off]').onclick = async () => {
-      if (!await confirmBox('Remove the Cloudflare DNS connection?', 'No DNS record is deleted. New records will have to be added by hand.', { ok: 'Remove', danger: true })) return;
+      if (!await confirmBox('Remove the Cloudflare DNS connection?', 'No DNS record is deleted. New records will have to be added by hand.' + (s.dns.signIn && s.cloudflare.mode === 'own' && !(s.connections.cloudflare || {}).signIn ? ' You are signed out of Cloudflare here.' : ''), { ok: 'Remove', danger: true })) return;
       try { ui.s = await api('deploy/dns/disconnect', { method: 'POST', json: {} }); draw(ui); } catch (err) { fail(err); }
     };
     return box;
@@ -378,7 +431,19 @@ function dnsBlock(ui) {
     <div class="row"><button type="button" class="btn btn-sm" data-dns-on>Connect Cloudflare DNS</button></div><div data-msg></div></div>`);
   if (s.dns.onCloudflare) box.append(inner);
   else { const det = h('<details class="sw-more"><summary>My DNS is on Cloudflare</summary></details>'); det.append(inner); box.append(det); }
-  const input = inner.querySelector('input');
+  const cf = s.cloudflare, use = x => { ui.s = x; draw(ui); };
+  if (cf.connected || cf.mode === 'own') {
+    const rest = pasteInstead([...inner.children].slice(1));
+    let first;
+    if (cf.connected) {
+      first = h('<div class="row"><button type="button" class="btn btn-sm">Use the Cloudflare sign-in</button></div>');
+      first.firstElementChild.onclick = async () => {
+        try { use(await api('deploy/dns/connect', { method: 'POST', json: { signIn: true } })); toast('Cloudflare DNS connected', 'ok'); } catch (err) { fail(err); }
+      };
+    } else first = signIn(cf, use);
+    inner.append(first, rest);
+  }
+  const input = inner.querySelector('#hs-dns-token');
   input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); inner.querySelector('[data-dns-on]').click(); } };
   inner.querySelector('[data-dns-on]').onclick = async ev => {
     const b = ev.currentTarget; b.disabled = true;

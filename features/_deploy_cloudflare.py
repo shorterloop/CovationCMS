@@ -54,6 +54,8 @@ def _api(conn):
 
 
 def _call(conn, method, path, body=None, *, token=None, headers=None, **kw):
+    if conn.get('_error'):
+        raise DeployError(conn['_error'])
     h = {'Authorization': f'Bearer {token or conn.get("token", "")}'}
     h.update(headers or {})
     r = request(method, _api(conn) + path, h, body, **kw)
@@ -93,10 +95,15 @@ def _target(conn, p):
 def ensure_target(conn, env):
     acct, name = _acct(conn), target_name(conn, env)
     try:
-        return _target(conn, _call(conn, 'GET', f'/accounts/{acct}/pages/projects/{name}'))
+        there = _call(conn, 'GET', f'/accounts/{acct}/pages/projects/{name}')
     except DeployError as e:
         if e.status != 404:
             raise
+        there = None
+    if there and conn.get('_shared'):               # the account is the main site's: this one may be another site, live
+        raise DeployError(f'There is already a project called {name} in this Cloudflare account. Choose another project name.', 409)
+    if there:
+        return _target(conn, there)
     try:
         p = _call(conn, 'POST', f'/accounts/{acct}/pages/projects', {'name': name, 'production_branch': 'main'})
     except DeployError as e:
