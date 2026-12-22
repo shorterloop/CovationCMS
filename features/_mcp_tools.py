@@ -26,6 +26,7 @@ from features import _mcp_auth as auth
 CTX = None
 PAGE_CHARS = 60_000
 MAX_DOWNLOAD = 20 * 1024 * 1024
+MAX_UPLOAD = 15 * 1024 * 1024     # one file sent to /_mcp/upload
 PUBLISH_WAIT = 45                # seconds before a publish answers "still running"
 COLLS = ['posts', 'resources', 'glossary']
 
@@ -240,10 +241,11 @@ NOTE = {**STR, 'description': 'What changed, for the publishing history.'}
 SITE = {**STR, 'description': 'The site to work on, an id from list_sites. Default: the first.'}
 
 
-def tool(name, title, description, props=None, required=(), scope='read', perm='site.view', destructive=False, open_world=False, when=None):
-    """when: a function that says whether the tool is there at all now."""
+def tool(name, title, description, props=None, required=(), scope='read', perm='site.view', destructive=False, open_world=False, when=None, here=False):
+    """when: a function that says whether the tool is there at all now. here: answered by the CMS the app is connected to,
+    also when it is about another site, which it gets as "site"."""
     def add(fn):
-        TOOLS[name] = {'fn': fn, 'scope': scope, 'perm': perm, 'when': when, 'spec': {
+        TOOLS[name] = {'fn': fn, 'scope': scope, 'perm': perm, 'when': when, 'here': here, 'spec': {
             'name': name, 'title': title, 'description': description,
             'inputSchema': {'type': 'object', 'properties': props or {}, 'required': list(required), 'additionalProperties': False},
             'annotations': {'title': title, 'readOnlyHint': name.startswith(('get_', 'list_', 'search_', 'validate_', 'export_')), 'destructiveHint': destructive,
@@ -722,6 +724,8 @@ def check_args(schema, v, where='arguments'):
             if k not in v:
                 raise ToolError(f'{where}: {k} is missing')
         for k, x in v.items():
+            if k not in props and schema.get('additionalProperties') is True:
+                continue
             if k not in props:
                 raise ToolError(f'{where}: there is no "{k}". It takes {", ".join(props) or "nothing"}.')
             check_args(props[k], x, k)
@@ -741,7 +745,9 @@ def run(name, args, conn, origin):
             raise ToolError('Several sites are switched off in this CMS. The person can switch them on in the admin, under Settings, Advanced.')
         if t['scope'] not in conn['scopes']:
             raise ToolError(f'This connection may not do this ({t["scope"]}). The person can allow it in the admin, under AI apps, if their role can do it.')
-        if far and t['scope'] != 'sites' and 'site' in args:
+        if far and t['here']:
+            t = with_site(t)
+        elif far and t['scope'] != 'sites' and 'site' in args:
             args = dict(args)
             check_args(SITE, args['site'], 'site')
             got = auth.SITES.call(conn, args.pop('site'), name, args)
@@ -754,7 +760,7 @@ def run(name, args, conn, origin):
     except (ToolError, ValueError) as e:
         return {'content': [{'type': 'text', 'text': str(e) or 'That did not work'}], 'isError': True}
     facts, text = got if isinstance(got, tuple) else (got, None)
-    if (far or conn.get('far')) and t['scope'] != 'sites':
+    if (far or conn.get('far')) and t['scope'] != 'sites' and not t['here']:
         facts = {'on_site': CTX.settings()['siteName'], **facts}
     content = [{'type': 'text', 'text': json.dumps(facts, ensure_ascii=False)}]
     if text is not None:

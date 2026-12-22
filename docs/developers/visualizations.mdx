@@ -103,6 +103,10 @@ Every field has a `key` (letters, numbers and `_`), and can have a `label`, a `h
 
 In the HTML, `{{key}}` becomes the value as text, and a table field becomes a table. To use a field as an address, such as in `href`, give it the type `link` or `image`.
 
+## Let an AI app make it
+
+An [AI app](/settings/ai-apps) with **Edit code** can write the files and upload them itself. For a React component it needs to be able to run the build first, as Claude Code can. It can also upload a `.zip` or `.html` file that is on your computer.
+
 ## Limits
 
 A zip can be up to 15 MB, with 200 files that are 30 MB together. The HTML can be up to 600 KB. Files a site doesn't serve, such as source maps and Markdown, are left out, and the CMS names them after the upload.
