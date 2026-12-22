@@ -39,6 +39,8 @@ BAD_SCHEMES = {'javascript', 'data', 'vbscript', 'file', 'blob', 'about', 'view-
 _lock = threading.RLock()
 SITES = None                                        # the other sites of this CMS (ee/sites/mcptools.py), when it can run several
 _codes = {}                                         # sha256(code) -> what was allowed
+UPLOAD_SECONDS = 900
+_uploads = {}                                       # sha256(key) -> the upload it is for
 
 
 class OAuthError(Exception):
@@ -379,6 +381,37 @@ def authenticate(header):
                 save(fresh)
     # what was allowed, within what the person's role allows today
     return {**conn, 'scopes': [s for s in conn['scopes'] if s in allowed_scopes(conn['user'])]}
+
+
+def allow_upload(conn, name, args):
+    """A key to send one file with, for a tool that takes it as data. Good for that tool with these arguments, once."""
+    key = 'cms_up_' + secrets.token_urlsafe(32)
+    with _lock:
+        for k in [k for k, v in _uploads.items() if v['until'] < time.time()]:
+            _uploads.pop(k)
+        mine = [k for k, v in _uploads.items() if v['conn'] == conn['id']]
+        for k in mine[:max(0, len(mine) - 19)]:
+            _uploads.pop(k)
+        _uploads[sha(key)] = {'until': time.time() + UPLOAD_SECONDS, 'conn': conn['id'], 'tool': name, 'args': args}
+    return key
+
+
+def take_upload(header):
+    """(connection, what the key is for, give it back) or None. Given back when the file was refused, so it can be sent again."""
+    kind, _, key = str(header or '').partition(' ')
+    if kind.lower() != 'bearer':
+        return None
+    h = sha(key.strip())
+    with _lock:
+        up = _uploads.pop(h, None)
+    conn = load(up['conn']) if up and up['until'] > time.time() else None
+    if not conn or not alive(conn):
+        return None
+
+    def give_back():
+        with _lock:
+            _uploads[h] = up
+    return {**conn, 'scopes': [s for s in conn['scopes'] if s in allowed_scopes(conn['user'])]}, up, give_back
 
 
 def rename(old, new):

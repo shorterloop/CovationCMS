@@ -67,7 +67,7 @@ class Running:
     def ask(self, method, path, body=None, host='localhost', cookie='', **headers):
         c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=60)
         try:
-            c.request(method, path, json.dumps(body).encode() if body is not None else None,
+            c.request(method, path, body if body is None or isinstance(body, bytes) else json.dumps(body).encode(),
                       {'Host': f'{host}:{self.port}', 'X-CMS': '1', 'Cookie': cookie, **{k.replace('_', '-'): v for k, v in headers.items()}})
             r = c.getresponse()
             raw = r.read()
@@ -325,6 +325,20 @@ class WithFiles(Base, unittest.TestCase):
         for sid in (site, restored['id']):
             self.assertEqual(use('get_page', site=sid, path='/')['title'], 'Panel')
         self.assertNotEqual(use('get_page', site='0', path='/')['title'], 'Panel')
+
+    def test_visualizations_of_another_site(self):
+        self.me.api('mcp/switch', {'on': True})
+        self.on()
+        site = str(self.create('Drawn'))
+        use = self.app(self.me, 'write', 'sites', 'code')
+        files = [{'path': 'a.js', 'content': '1'}, {'path': 'a.html', 'content': '<p>Hi</p>'}]
+        self.assertEqual(use('upload_visualization', site=site, name='Theirs', files=files)['on_site'], 'Drawn')
+        key = use('start_visualization_upload', site=site, name='Sent there')['key']
+        s, raw = self.cms.ask('POST', '/_mcp/upload', b'<!doctype html><html><body>x</body></html>', Authorization='Bearer ' + key)
+        self.assertEqual((s, json.loads(raw)['on_site']), (200, 'Drawn'))
+        names = lambda sid: {v['name'] for v in use('list_visualizations', site=sid)['visualizations']}
+        self.assertTrue({'Theirs', 'Sent there'} <= names(site))
+        self.assertFalse({'Theirs', 'Sent there'} & names('0'))
 
     def test_an_ai_app_makes_a_site_and_works_on_it(self):
         cms, me = self.cms, self.me

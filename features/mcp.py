@@ -18,6 +18,7 @@ import urllib.parse
 from features import _mcp_auth as auth
 from features import _mcp_tools as tools
 from features import _mcp_recovery  # registers site transfer and validation tools
+from features import _mcp_visuals  # registers visualization tools
 from features import guidelines
 
 CTX = None
@@ -31,7 +32,7 @@ MAX_BODY = 8 * 1024 * 1024
 SCOPE_INFO = {
     'read': ('Read the site', 'Pages, posts and media, drafts included. Never people, settings, keys or form messages.'),
     'write': ('Edit drafts', 'Pages, posts, media and search details. Visitors see nothing until it is published.'),
-    'code': ('Edit code', 'Stylesheets, scripts and other files, scripts in pages, theme imports and switches, and static ZIP exports.'),
+    'code': ('Edit code', 'Stylesheets, scripts and other files, scripts in pages, uploaded visualizations, theme imports and switches, and static ZIP exports.'),
     'publish': ('Publish', 'Put drafts on your environments and the live site, as far as your role allows.'),
     'sites': ('Other sites', 'All of the above on every other site of this CMS you can open, and site creation, backups and recovery into new sites for site managers.'),
 }
@@ -213,6 +214,25 @@ def answer(h, msg, conn):
         return error(rid, RpcError(-32603, 'Something went wrong on the site. The details are in its log.')), 200
 
 
+def upload(h):
+    """One file for a tool, at the address the tool gave the app (_mcp_visuals.py): no app writes out a zip as text well."""
+    if foreign_page(h):
+        return plain(h, {'error': 'Web pages of other sites cannot use this address'}, 403)
+    got = auth.take_upload(h.headers.get('Authorization'))
+    raw = body(h, tools.MAX_UPLOAD if got else 1024 * 1024)
+    if raw is None or not got:
+        if got:
+            got[2]()
+        return raw is not None and plain(h, {'error': 'This upload key was used already, or is older than 15 minutes. Ask the tool for a new one.'}, 401)
+    conn, up, give_back = got
+    CTX.store.set_actor(conn['user'])
+    out = tools.run(up['tool'], {**up['args'], 'data': base64.b64encode(raw).decode()}, conn, h)
+    if out['isError']:
+        give_back()
+        return plain(h, {'error': out['content'][0]['text']}, 400)
+    plain(h, json.loads(out['content'][0]['text']))
+
+
 def header(h, name):
     v = h.headers.get(name)
     if v and v.startswith('=?base64?') and v.endswith('?='):
@@ -301,6 +321,7 @@ def no_stream(h):
 _RESOURCE = public(resource_metadata)
 PUBLIC = {
     ('POST', ENDPOINT): public(post), ('GET', ENDPOINT): public(no_stream), ('DELETE', ENDPOINT): public(no_stream),
+    ('POST', ENDPOINT + '/upload'): public(upload),
     ('GET', ENDPOINT + '/authorize'): public(authorize), ('POST', ENDPOINT + '/token'): public(token),
     ('POST', ENDPOINT + '/register'): public(register), ('POST', ENDPOINT + '/revoke'): public(revoke),
     ('GET', '/.well-known/oauth-protected-resource'): _RESOURCE, ('GET', '/.well-known/oauth-protected-resource' + ENDPOINT): _RESOURCE,
