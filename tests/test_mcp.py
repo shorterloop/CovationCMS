@@ -300,6 +300,14 @@ class C_Protocol(unittest.TestCase):
         app.ok('set_audience', path='index.html', audience='Journalists', purpose='')
         self.assertIn('Journalists', json.dumps(app.ok('get_guidelines', path='/')))
         self.assertIn('call get_guidelines', json.dumps(self.app.rpc('server/discover')[1]))
+        owner.post('guidelines/voice', {'on': True, 'guide': 'Explain how it works.'})
+        app.ok('set_audience', path='index.html', audience='', purpose='', type='docs')
+        got = json.dumps(app.ok('get_guidelines', path='/'))
+        self.assertIn('Explain how it works.', got)
+        self.assertIn('Documentation', got)
+        owner.post('guidelines/voice', {'on': False})
+        got = app.ok('check_page', path='index.html')                            # no key here: it says so, and does not pass
+        self.assertIn('Claude', got['not_checked'])
 
     def test_modern_headers_must_match(self):
         for h in ({'Mcp-Method': None}, {'Mcp-Method': 'tools/call'}, {'MCP-Protocol-Version': None}, {'MCP-Protocol-Version': '2025-11-25'}):
