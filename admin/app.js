@@ -1161,7 +1161,7 @@ async function settingsPage(main) {
   // ---- search engines and crawlers
   const env = h(`<section class="card"><div class="card__head"><h2>Search engines and crawlers</h2></div><form class="card__body">
     <div class="field"><label class="check" style="font-weight:600"><input type="checkbox" name="liveIndexing"> Let search engines list the live site</label>
-      <span class="hint">Off: every live page gets a noindex tag, <code>robots.txt</code> turns crawlers away and no sitemap is written. Use it while the site is not ready.</span></div>
+      <span class="hint">Off: every live page gets a noindex tag, <code>robots.txt</code> turns crawlers away. Use it while the site is not ready.</span></div>
     <div class="field"><label class="check" style="font-weight:600"><input type="checkbox" name="blockAiBots"> Block AI training crawlers</label>
       <span class="hint">Adds them to <code>robots.txt</code>, and this server refuses them: ${s.aiBots.map(esc).join(', ')}. Search engines and answer engines that cite pages (ChatGPT search, Perplexity, Claude search) can still read the site.</span></div>
     <p class="hint">These reach the live site when you next publish to it.</p>

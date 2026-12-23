@@ -8,7 +8,7 @@ icon: "magnifying-glass"
 
 In **Settings → Search engines and crawlers**:
 
-- **Let search engines list the live site.** When this is off, every live page gets a `noindex` tag, `robots.txt` disallows everything, no sitemap is written, and the CMS's server sends `X-Robots-Tag: noindex`.
+- **Let search engines list the live site.** When this is off, every live page gets a `noindex` tag, `robots.txt` disallows everything, and the CMS's server sends `X-Robots-Tag: noindex`. `sitemap.xml` is still written, so you can check it, but it isn't sent to any search engine.
 - **Block AI training crawlers.** GPTBot, CCBot, Google-Extended and other training crawlers are added to `robots.txt`, and the CMS's server answers them with 403. Answer engines that fetch a page to cite it (ChatGPT search, Perplexity and Claude search) are still allowed.
 
 Changes reach the live site at the next publish. Until then, the Publish screen lists `robots.txt` as a change.

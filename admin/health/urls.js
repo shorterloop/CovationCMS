@@ -39,7 +39,7 @@ export async function view(body, ctx) {
         <span class="hint">${data.livePublished ? 'Last production publish ' + esc(ago(data.livePublished)) + '.' : 'Not published to production yet.'}</span></div>
     </div>
     <p class="ul-note">${esc(data.hostNote)}</p>
-    ${data.liveIndexing ? '' : '<p class="notice notice-warn">Search engines are asked to stay away from the whole site (Settings › General). The sitemap is not published.</p>'}
+    ${data.liveIndexing ? '' : '<p class="notice notice-warn">Search engines are asked to stay away from the whole site (Settings › General). The sitemap is still written, so you can check it.</p>'}
   </section>`);
   wrap.append(head);
   const stats = h(`<div class="stats ul-stats">

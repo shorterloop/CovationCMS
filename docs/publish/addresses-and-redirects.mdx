@@ -16,7 +16,7 @@ Each page, blog post, resource and glossary term has a stable ID in a URL regist
 - **Changing an address** shows everything that will change first. The old address answers 301 to the new one (chains are shortened), links on other pages follow, the sitemap swaps them, and IndexNow is told about both.
 - **Deleting or unpublishing** takes the page out of the sitemap and answers 410 Gone. Nothing is sent to the home page; give a replacement address if there is one. Restoring the page undoes all of this.
 - **Changing the primary domain** recomputes canonicals, the sitemap, structured data and links to the old domain.
-- **Trailing slash:** `/about/` (default) or `/about`, with a preview first; the other form redirects.
+- **Trailing slash:** `/about/` (default) or `/about`, with a preview first; the other form redirects. On Netlify, GitHub Pages and S3, pages stored as a folder (`blog/index.html`) keep their slash, because those hosts always add one.
 - **Your own redirects:** add, change or remove them. Loops are refused and chains shortened.
 
 Every change is written to the activity log, can be rolled back from the URLs tab, and is safe to run twice.

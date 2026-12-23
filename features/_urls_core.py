@@ -29,7 +29,8 @@ CTX = None
 lock = threading.RLock()
 REG, RULES, MIGS, LIVE, LIVE_PREV, QUEUE = ('urls/registry', 'urls/redirects', 'urls/migrations', 'urls/published',
                                             'urls/published-previous', 'urls/indexnow')
-FOLDER_SLASH_HOSTS = ('netlify', 'cloudflare', 'github', 'aws', 'other')   # these hosts add a slash to folder pages
+FOLDER_SLASH_HOSTS = ('netlify', 'github', 'aws', 'other')   # these hosts add a slash to folder pages
+FLAT_HOSTS = ('cloudflare',)                                  # about.html is served at /about, also next to a folder about/: folder pages go flat
 STUB_HOSTS = ('aws', 'github', 'other')                                      # no redirect rules: meta-refresh pages
 HOST_NAMES = {'cms': 'This server', 'cloudflare': 'Cloudflare Pages', 'firebase': 'Firebase Hosting', 'vercel': 'Vercel',
               'netlify': 'Netlify', 'aws': 'AWS S3 + CloudFront', 'github': 'GitHub Pages', 'other': 'Another host'}
@@ -508,9 +509,9 @@ def sync(publishing=False, user='', rewrite=False, rollback=False):
         for pid, r in pages.items():
             r['status'] = status_of(r)
             r['url'] = abs_url(r.get('path', ''), prim) if r.get('path') else ''
-            r['indexable'] = bool(served(r) and not r.get('noindex') and r.get('file') not in unlisted and s.get('liveIndexing', True)
-                                  and not CTX.shadowed_by_app(r.get('file', '')))
-            r['inSitemap'] = bool(r['indexable'] and r.get('liveKey') and r.get('liveKey') == r.get('key') and not r.get('canonicalOverride') and prim)
+            listable = served(r) and not r.get('noindex') and r.get('file') not in unlisted and not CTX.shadowed_by_app(r.get('file', ''))
+            r['indexable'] = bool(listable and s.get('liveIndexing', True))
+            r['inSitemap'] = bool(listable and r.get('liveKey') and r.get('liveKey') == r.get('key') and not r.get('canonicalOverride') and prim)
         save(REG, reg)
         save(RULES, rd)
         return reg, rd
