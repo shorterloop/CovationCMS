@@ -27,6 +27,41 @@ export function showLook(d, sel, look) {
   else if (cls) { el.classList.toggle(cls[1], dark); el.classList.toggle(cls[1].replace('dark', 'light'), !dark); }
 }
 
+// ---- where a colour shows on the page in the preview
+const SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+const coloursOf = (e, w) => {
+  const c = w.getComputedStyle(e), out = [c.backgroundColor, c.backgroundImage, c.boxShadow];
+  for (const s of SIDES) out.push(parseFloat(c[`border${s}Width`]) ? c[`border${s}Color`] : '');
+  if ([...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) out.push(c.color);          // its own words, not its children's
+  if (e.ownerSVGElement) out.push(c.fill, c.stroke);
+  return out.join('|');
+};
+/** The elements drawn with any of these variables, top to bottom: the variables get a colour nothing else has for a
+    moment, and whatever changes uses them. All in one go, so nothing is seen of it. */
+export function findUses(d, names) {
+  if (!d || !d.body || !names.length) return [];
+  const w = d.defaultView, still = d.createElement('style'), roots = [d.documentElement, d.body];
+  still.textContent = '*, *::before, *::after { transition: none !important }';
+  d.head.append(still);
+  const all = [d.body, ...d.body.querySelectorAll('*')].filter(e => !e.closest('.cmsc') && e.getClientRects().length && w.getComputedStyle(e).visibility !== 'hidden');
+  const before = all.map(e => coloursOf(e, w));
+  const was = roots.map(r => names.map(n => [r.style.getPropertyValue(n), r.style.getPropertyPriority(n)]));
+  roots.forEach(r => names.forEach(n => r.style.setProperty(n, '#010203', 'important')));
+  const found = all.filter((e, i) => coloursOf(e, w) !== before[i]);
+  roots.forEach((r, i) => names.forEach((n, j) => { const [v, p] = was[i][j]; if (v) r.style.setProperty(n, v, p); else r.style.removeProperty(n); }));
+  roots.forEach(r => { if (!r.getAttribute('style')) r.removeAttribute('style'); });
+  w.getComputedStyle(d.body).color;                          // settled before transitions come back
+  still.remove();
+  const top = new Map(found.map(e => [e, e.getBoundingClientRect().top]));
+  return found.sort((a, b) => top.get(a) - top.get(b));
+}
+/** Brings an element into the preview and marks it for a moment. */
+export function pointAt(e) {
+  const w = e.ownerDocument.defaultView, r = e.getBoundingClientRect();
+  if (r.top < 90 || r.bottom > w.innerHeight) e.scrollIntoView({ block: r.height > w.innerHeight * .7 ? 'start' : 'center', behavior: 'instant' });
+  if (e !== e.ownerDocument.body) e.animate([{ outline: '3px solid #d6336c', outlineOffset: '3px' }, { outline: '3px solid #d6336c', outlineOffset: '3px', offset: .75 }, { outline: '3px solid transparent', outlineOffset: '3px' }], 2200);
+}
+
 // ---- how well text reads (WCAG contrast)
 const lum = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
   .reduce((t, x, i) => t + x * [.2126, .7152, .0722][i], 0);
@@ -34,7 +69,7 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
 const READS_ON = { heading: ['page', 'section', 'card', 'soft'], body: ['page', 'section', 'card', 'soft'], quiet: ['page', 'section', 'card', 'soft'],
   link: ['page', 'section', 'card'], onBrand: ['brandFill'], good: ['goodBg'], warn: ['warnBg'], danger: ['dangerBg'] };
 
-export function colourThemes({ pals, look, twoLooks, editable, canAI, card, setLook, get, set, isSaved, wasSaved }) {
+export function colourThemes({ pals, look, twoLooks, editable, canAI, card, setLook, get, set, isSaved, wasSaved, page }) {
   const cur = pals.current, picked = get();
   const full = (p, t) => ({ ...cur[t], ...((p || {})[t] || {}) });
   const same = p => ['light', 'dark'].every(t => JSON.stringify(full(p, t)) === JSON.stringify(full(picked, t)));
@@ -113,6 +148,26 @@ export function colourThemes({ pals, look, twoLooks, editable, canAI, card, setL
       row.querySelector('.ct-row__warn').textContent = bad.length ? `Hard to read on ${labels[bad[0]].toLowerCase()} (${ratio(c[role], c[bad[0]]).toFixed(1)} to 1; 4.5 is the least)` : '';
     }
   };
+  // A colour may be used only further down the page: go there, or say that this page does not have it.
+  const showUse = (row, step = 0) => {
+    rows.querySelectorAll('.ct-row__use').forEach(x => { if (x.parentNode !== row) x.remove(); });
+    const d = page(), found = findUses(d, ((pals.uses || {})[look] || {})[row.dataset.role] || []);
+    let note = row.querySelector('.ct-row__use');
+    if (!note) { note = h('<div class="ct-row__use"><span role="status"></span><button type="button" class="btn btn-sm">Show next</button></div>'); row.append(note); }
+    const next = note.querySelector('button'), n = found.length;
+    next.hidden = n < 2;
+    note.querySelector('span').textContent = n ? `Used in ${n} place${n === 1 ? '' : 's'} on this page` : 'Not seen on this page. It may show on another page, or when something is pointed at.';
+    if (!n) return;
+    const tall = d.defaultView.innerHeight, seen = e => { const b = e.getBoundingClientRect(); return b.top >= 90 && b.bottom <= tall; };
+    let at = Math.max(0, found.findIndex(seen));              // one already on screen, else the first
+    if (step) {                                              // the next one that is not on screen yet
+      const from = +note.dataset.at || 0, order = found.map((_, i) => (from + 1 + i) % n);
+      at = order.find(i => !seen(found[i])) ?? order[0];
+    }
+    note.dataset.at = at;
+    pointAt(found[at]);
+    next.onclick = () => showUse(row, 1);
+  };
   let group = '';
   for (const r of pals.roles) {
     if (!cur[look][r.id]) continue;
@@ -122,8 +177,9 @@ export function colourThemes({ pals, look, twoLooks, editable, canAI, card, setL
     const [pick, text] = row.querySelectorAll('input'), undo = row.querySelector('.ct-row__undo');
     const use = v => { pick.value = text.value = v; undo.hidden = v === cur[look][r.id]; put(r.id, v); warnings(); };
     pick.oninput = () => use(pick.value);
+    pick.onchange = () => showUse(row);
     text.onchange = () => { let v = text.value.trim().toLowerCase(); if (!v.startsWith('#')) v = '#' + v; if (/^#[0-9a-f]{3}$/.test(v)) v = '#' + [...v.slice(1)].map(c => c + c).join('');
-      if (/^#[0-9a-f]{6}$/.test(v)) use(v); else { toast('Write a colour like #1a2b3c', 'error'); text.value = pick.value; } };
+      if (/^#[0-9a-f]{6}$/.test(v)) { use(v); showUse(row); } else { toast('Write a colour like #1a2b3c', 'error'); text.value = pick.value; } };
     undo.onclick = () => use(cur[look][r.id]);
     if (!editable) row.querySelectorAll('input, button').forEach(x => { x.disabled = true; });
     rows.append(row);

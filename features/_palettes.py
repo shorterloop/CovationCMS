@@ -329,6 +329,17 @@ def current(site):
     return {t: {r: hex_of(c) for r, c in site[t]['flat'].items()} if site[t] else {} for t in ('light', 'dark')}
 
 
+def uses(site):
+    """{look: {role: [--variable, ...]}}: every variable a named colour moves, so the screen can show where it is used."""
+    out = {}
+    for t in ('light', 'dark'):
+        side = site[t]
+        out[t] = {r: [leaf] for r, (leaf, _) in side['roles'].items()} if side else {}
+        for name, (r, _) in (side['near'].items() if side else ()):
+            out[t].setdefault('brandFill' if r == 'brand' else r, []).append(name)
+    return out
+
+
 # ================================================================ a palette on the site's variables
 
 def _css(rgb, a):
