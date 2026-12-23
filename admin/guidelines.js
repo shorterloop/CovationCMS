@@ -31,10 +31,22 @@ export async function runCheck(body, onStep, onStart) {
   }
 }
 
+// The voice scores: one row for each page, the lowest first. A click shows every dimension.
+function scoreList(r) {
+  const el = h(`<section class="gl-page"><div class="gl-page__head"><span class="gl-page__name">Voice score</span><span class="hint row-end">1 to 5, the lowest first</span></div></section>`);
+  for (const s of r.scores) {
+    el.append(h(`<details class="gl-score" ${r.scores.length === 1 ? 'open' : ''}><summary><span class="gl-score__n">${s.mean.toFixed(1)}</span><span class="grow">${esc(s.where)}<span class="hint">${esc(s.typeName)}${s.lowest ? ` · lowest: ${esc(s.lowest)}` : ''}</span></span>
+      ${s.scores.some(x => x.low) ? '<span class="badge badge-danger">Too low</span>' : ''}</summary>
+      <div class="gl-score__all">${s.scores.map(x => `<span class="gl-score__n ${x.low ? 'gl-score__n--low' : ''}">${x.score}</span><span>${esc(x.name)}<span class="hint">${esc(x.why)}</span></span>`).join('')}</div></details>`));
+  }
+  return el;
+}
+
 // What a check found. onChange runs after somebody accepted a finding.
 export function findings(r, onChange) {
   const el = h('<div class="gl-found"></div>');
   if (r.unchecked.length) el.append(h(`<div class="notice notice-warn">${plural(r.unchecked.length, 'page')} could not be checked: ${esc(r.why)}</div>`));
+  if ((r.scores || []).length) el.append(scoreList(r));
   const groups = new Map();
   for (const f of r.findings.filter(x => !x.accepted)) groups.set(f.where, [...(groups.get(f.where) || []), f]);
   for (const [where, list] of groups) {
@@ -43,7 +55,7 @@ export function findings(r, onChange) {
       ${url ? `<a class="btn btn-sm row-end" href="${esc(url)}" target="_blank" rel="noopener">Open it</a>` : ''}</div></section>`);
     for (const f of list) {
       const row = h(`<div class="gl-item"><div class="gl-item__top"><span class="badge ${f.must ? 'badge-danger' : ''}">${f.must ? 'Has to change' : 'Suggestion'}</span><span class="hint">${esc(f.title)}${f.rule ? `: ${esc(f.rule)}` : ''}</span></div>
-        ${f.quote && f.topic !== 'words' ? `<p class="gl-item__quote">“${esc(f.quote)}”</p>` : ''}<p>${esc(f.problem)} ${esc(f.fix)}</p></div>`);
+        ${f.quote && !['words', 'pattern'].includes(f.topic) ? `<p class="gl-item__quote">“${esc(f.quote)}”</p>` : ''}<p>${esc(f.problem)} ${esc(f.fix)}</p></div>`);
       if (f.must && r.canAccept) {
         const b = h('<button type="button" class="btn btn-sm btn-ghost">Accept as it is…</button>');
         b.onclick = async () => {
@@ -113,9 +125,10 @@ export async function showCheck(box, body) {
 export async function audienceBox(where, name) {
   const d = await api('guidelines/page?' + new URLSearchParams(where)).catch(fail);
   if (!d) return;
-  const v = await formBox('Audience and purpose', [
+  const v = await formBox(d.types.length ? 'Audience, purpose and type' : 'Audience and purpose', [
     { name: 'audience', label: 'Who it is for', type: 'textarea', value: d.audience, placeholder: d.site.audience },
     { name: 'purpose', label: 'What it should do', type: 'textarea', value: d.purpose, placeholder: d.site.purpose },
+    ...(d.types.length ? [{ name: 'type', label: 'Type of page', type: 'select', value: d.type, options: [['', `From its address: ${d.guess}`], ...d.types], hint: 'Its voice is scored as this type.' }] : []),
   ], { intro: `For ${esc(name)} only. Leave a field empty to use the site's.`, onSave: x => api('guidelines/page', { method: 'POST', json: { ...where, ...x } }) });
   if (v) toast('Saved', 'ok');
 }

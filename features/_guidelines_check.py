@@ -150,10 +150,11 @@ def has(words, phrase):
 def exact(g, rel, url, words):
     out, low = [], plain(words)
     for w in g.get('words') or []:
-        m = has(low, w['avoid'])
-        if m:
+        m, may = has(low, w['avoid']), w.get('times') or 0
+        n = len(re.findall(r'(?<!\w)' + re.escape(plain(w['avoid'])) + r'(?!\w)', low)) if m and may else 1
+        if m and n > may:
             out.append({'topic': 'words', 'must': True, 'quote': w['avoid'], 'around': low[max(0, m.start() - 50):m.end() + 50].strip(),
-                        'problem': f'"{w["avoid"]}" is on the list of words to avoid.', 'fix': f'Write "{w["use"]}".' if w.get('use') else 'Say it another way.'})
+                        'problem': f'"{w["avoid"]}" is on the page {n} times; {may} is the most.' if may else f'"{w["avoid"]}" is on the list of words to avoid.', 'fix': f'Write "{w["use"]}".' if w.get('use') else 'Say it another way.'})
     for r in g.get('required') or []:
         at = (r.get('pages') or '').strip()
         if at and not (url.rstrip('/') + '/').startswith('/' + at.strip('/') + '/'):

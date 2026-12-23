@@ -17,11 +17,13 @@ import json
 import pathlib
 import re
 import threading
+import time
 import urllib.parse
 from html.parser import HTMLParser
 
 from features import _health_net as net
 from features import _mcp_auth as auth
+from features import _guidelines_voice
 
 CTX = None
 PAGE_CHARS = 60_000
@@ -29,6 +31,8 @@ MAX_DOWNLOAD = 20 * 1024 * 1024
 MAX_UPLOAD = 15 * 1024 * 1024     # one file sent to /_mcp/upload
 PUBLISH_WAIT = 45                # seconds before a publish answers "still running"
 COLLS = ['posts', 'resources', 'glossary']
+PAGE_TYPES = list(_guidelines_voice.NAMES)
+_checks = {}                     # checks of a page that ran on after the answer: asking again waits for the same one
 
 
 class ToolError(Exception):
@@ -421,7 +425,9 @@ def get_guidelines(s, a):
     key = f'{a.get("collection") or "posts"}/{a["id"]}' if a.get('id') else G.key_of(CTX.rel_of(page_file(a['path']))) if a.get('path') else ''
     g = G.site()
     st = G.settings()
-    return {'guidelines': G.as_text(g, G.for_whom(key, g)) or 'This site has no guidelines yet.',
+    v = G.voice.get(CTX.store)
+    text = '\n\n'.join(x for x in (G.as_text(g, G.for_whom(key, g)), G.voice.for_writing(v, G.type_of(key) if key else '')) if x)
+    return {'guidelines': text or 'This site has no guidelines yet.',
             'before_publishing': {'off': 'Nothing is checked.', 'warn': 'People see what does not follow them before they publish.',
                                   'block': 'A publish is held until every changed page follows them.'}[st['mode']]}
 
@@ -493,11 +499,33 @@ def discard_changes(s, a):
     return s.api('POST', 'discard', body={'path': a['path']})
 
 
-@tool('set_audience', 'Set who a page is for', 'Give one page or post an audience and a purpose of its own, instead of the site\'s. Empty ones go back to the site\'s.',
-      {'path': PATH, 'collection': COLL, 'id': STR, 'audience': STR, 'purpose': STR}, ['audience', 'purpose'], 'write')
+@tool('check_page', 'Check a page against the guidelines', 'What a publish would say about one page of the drafts: what has to change, what is a suggestion and, when the site has a voice guide, its score from 1 to 5 on each dimension. '
+      'Use it before you publish. It reads the page with Claude on the site\'s own key; a page that did not change is not read again.', {'path': PATH}, ['path'], 'write', 'ai.use')
+def check_page(s, a):
+    p = page_file(a['path'])
+    this = (str(p), p.stat().st_mtime_ns if p.is_file() else 0, s.login)
+    job, until = CTX.jobs.get(_checks.pop(this, '')), time.time() + PUBLISH_WAIT
+    if not job:
+        job = CTX.jobs.get(s.api('POST', 'guidelines/check', body={'path': CTX.rel_of(p)})['job'])
+    while job.state == 'running' and time.time() < until:
+        time.sleep(.3)
+    if job.state == 'running':
+        _checks[this] = job.id
+        return {'running': True, 'note': 'Claude is still reading. Call check_page again in half a minute.'}
+    if job.state != 'done':
+        raise ToolError(job.error or 'The check did not finish')
+    r = job.result
+    return {'findings': [{'has_to_change': f['must'] and not f.get('accepted'), 'about': f['title'], **{k: f[k] for k in ('rule', 'quote', 'problem', 'fix') if f.get(k)}}
+                         for f in r['findings'] if not f.get('accepted')],
+            'scores': [{'page': x['where'], 'type': x['typeName'], 'average': x['mean'], 'dimensions': {d['name']: d['score'] for d in x['scores']}} for x in r['scores']],
+            **({'not_checked': r['why']} if r['unchecked'] else {})}
+
+
+@tool('set_audience', 'Set who a page is for', 'Give one page or post an audience and a purpose of its own, instead of the site\'s. Empty ones go back to the site\'s. type is the type of page its voice is scored as; leave it out to keep it.',
+      {'path': PATH, 'collection': COLL, 'id': STR, 'audience': STR, 'purpose': STR, 'type': {**STR, 'enum': PAGE_TYPES}}, ['audience', 'purpose'], 'write')
 def set_audience(s, a):
     where = {'coll': a.get('collection') or 'posts', 'id': a['id']} if a.get('id') else {'path': CTX.rel_of(page_file(a.get('path')))}
-    s.api('POST', 'guidelines/page', body={**where, 'audience': a['audience'], 'purpose': a['purpose']})
+    s.api('POST', 'guidelines/page', body={**where, 'audience': a['audience'], 'purpose': a['purpose'], **({'type': a['type']} if 'type' in a else {})})
     return {'saved': True}
 
 

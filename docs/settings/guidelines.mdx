@@ -20,7 +20,7 @@ Owners and admins change them. Everyone else can read them.
 
 **Exact rules** are checked word for word, without AI:
 
-- **Words to avoid**, with what to write instead. Whole words only, upper or lower case.
+- **Words to avoid**, with what to write instead. Whole words only, upper or lower case. For a word that is fine now and then, say how many times it may be on a page.
 - **Text a page must have**, for every page, for pages under an address such as `/blog`, or for pages that mention certain words. Use it for disclosures that have to be there word for word.
 
 **Draft from my pages** lets Claude read your pages and fill in the fields that are still empty. Nothing is saved until you save it.
@@ -38,6 +38,32 @@ In the check before publishing, text outside a limit is a suggestion. Mark a lim
 <Note>
 Words are counted by the spaces between them, so the limits don't suit languages written without spaces, such as Japanese or Chinese. Buttons, cards and intros are recognised by their place on the page and by common class names such as `btn`, `card` and `lead`. If your theme uses other names, add a limit with the class.
 </Note>
+
+## Voice score
+
+If you have a written voice guide, switch on **Voice score** and paste it, up to 60,000 characters. Claude then follows it when it writes, and scores each changed page against it from 1 to 5 on up to eleven dimensions, such as directness, mechanism and explanatory clarity. Under **Dimensions** you change what 1 and 5 look like, leave some out, and choose which are core.
+
+**Facts** are your prices, counts, statuses and terms, one on each line.
+
+| What Claude finds | What happens |
+|---|---|
+| A core dimension at 2 or lower | **Has to change.** You choose the score, or never. |
+| A wording pattern your guide warns about, 3 times or more | **Has to change.** You choose how often, or never. Fewer is a suggestion. |
+| Something that contradicts your facts | **Has to change.** |
+| An average under the one you set | **Has to change.** Off unless you choose one. |
+| Any other score of 1 or 2, or a number about you that is not in your facts | Suggestion. |
+
+Each comes with the words it is about and what to do. "Has to change" holds a publish only when the check below is set to **Hold until it passes**.
+
+Two readings are never quite the same. A page that would be held for a score or a pattern is read a second time: the better score counts, and a pattern counts only the examples both readings point at. A page is scored again only when its words, type or audience, or your guide, facts or dimensions change.
+
+### Types of pages
+
+A comparison is not judged like a homepage, so each page has a type. The CMS guesses it from the address; choose another under **Audience and purpose** in the page's menu. Documentation is not scored on humor, endings and urgency, and articles not on urgency. Legal pages and pages with fewer than 40 words get no score.
+
+<Tip>
+Start with **Check every page** and compare the scores with your own judgment. Then use **Show what it finds** for a while before you choose **Hold until it passes**.
+</Tip>
 
 ## A page with its own audience
 

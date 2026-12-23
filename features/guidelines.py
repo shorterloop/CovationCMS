@@ -5,15 +5,15 @@
 - the check before publishing, when it is switched on: what is about to go out is read, whoever wrote it, and a publish waits
   until it passes (before_publish, called by server.py for a publish and for moving an environment on).
 
-The check has two parts. Exact rules (words to avoid, texts a page has to carry, and length limits: features/_guidelines_limits.py)
-need no AI. The rest is judged by Claude
-(features/_guidelines_check.py). An answer is kept by the content, the guidelines and the audience it was given for, so a
+The check has three parts. Exact rules (words to avoid, texts a page has to carry, and length limits: features/_guidelines_limits.py)
+need no AI. The principles are judged by Claude
+(features/_guidelines_check.py), and with a voice guide Claude also scores each page (features/_guidelines_voice.py). An answer is kept by the content, the guidelines and the audience it was given for, so a
 page that did not change is not read again, and one that did can never go out on an old answer.
 
 When the check cannot be done (no key, Claude out of reach), the publish waits too: it never counts as passed.
 
 Kept in the store: guidelines/site, guidelines/settings, guidelines/pages (own audiences), guidelines/accepted, guidelines/results,
-guidelines/limits.
+guidelines/limits, guidelines/voice.
 """
 import contextlib
 import threading
@@ -21,12 +21,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import _guidelines_check as check
 from . import _guidelines_limits as limits
+from . import _guidelines_voice as voice
 
 PERMS = {'guidelines.manage': 'Change the site guidelines and the check before publishing, and accept what it finds'}
 
 TEXTS = {'audience': 1500, 'purpose': 1500, 'voice': 8000, 'content': 8000, 'design': 8000, 'layout': 8000, 'disclosures': 8000}
 TITLES = {'audience': 'Audience', 'purpose': 'Purpose', 'voice': 'Voice', 'content': 'Content', 'design': 'Design', 'layout': 'Layout',
-          'disclosures': 'Disclosures', 'words': 'Words to avoid', 'required': 'Required text', 'length': 'Length'}
+          'disclosures': 'Disclosures', 'words': 'Words to avoid', 'required': 'Required text', 'length': 'Length',
+          'score': 'Voice score', 'pattern': 'Repeated pattern', 'facts': 'Facts'}
+VOICE = ('score', 'pattern', 'facts')
 SETTINGS = {'mode': 'off',            # off; warn: shown before publishing; block: a publish waits until the check passes
             'where': 'production',    # production, or all: test environments too
             'ai': True,               # Claude judges the written guidelines; without it only the exact rules count
@@ -45,7 +48,7 @@ class Held(ValueError):
     def __init__(self, findings, unchecked=(), why=''):
         self.findings, self.unchecked = findings, list(unchecked)
         self.pages = sorted({p for f in findings for p in f['pages']} | set(self.unchecked))
-        lines = [f'{f["where"]}: {f["problem"]} {f["fix"]}'.strip() for f in findings[:6]]
+        lines = [f'{f["where"]}: {f["rule"] + ": " if f.get("topic") in VOICE and f.get("rule") else ""}{f["problem"]} {f["fix"]}'.strip() for f in findings[:6]]
         if len(findings) > 6:
             lines.append(f'And {len(findings) - 6} more.')
         if self.unchecked:
@@ -134,10 +137,17 @@ def for_whom(key, g=None, mine=None):
     return {'audience': o.get('audience') or g['audience'], 'purpose': o.get('purpose') or g['purpose']}
 
 
+def type_of(key, url='', mine=None):
+    """The type of a page, for its voice score: the one somebody chose, or a guess from its address."""
+    coll, _, iid = key.partition('/')
+    chosen = ((mine if mine is not None else own()).get(key) or {}).get('type')
+    return chosen if chosen in voice.NAMES else voice.guess(url or (CTX.page_url(key) if key else '/'), coll if coll in ('posts', 'resources', 'glossary') and '.' not in iid else '')
+
+
 def as_text(g, whom, exact_rules=True):
     rows = [('audience', whom['audience']), ('purpose', whom['purpose'])] + [(k, g[k]) for k in ('voice', 'content', 'design', 'layout', 'disclosures')]
     if exact_rules:
-        rows.append(('words', '\n'.join(f'- "{w["avoid"]}"' + (f': write "{w["use"]}"' if w.get('use') else '') for w in g['words'])))
+        rows.append(('words', '\n'.join(f'- "{w["avoid"]}"' + (f': write "{w["use"]}"' if w.get('use') else '') + (f' (at most {w["times"]} times on a page)' if w.get('times') else '') for w in g['words'])))
         rows.append(('required', '\n'.join(f'- "{r["text"]}"' + (f', on pages under {r["pages"]}' if r.get('pages') else '')
                                            + (f', on pages that mention: {r["when"]}' if r.get('when') else '') for r in g['required'])))
         rows.append(('length', limits.as_text()))
@@ -163,8 +173,8 @@ def for_ai(key=None):
     """What every request that writes or designs gets on top of its own instructions; empty without guidelines."""
     if CTX is None:
         return ''
-    g = site()
-    text = as_text(g, for_whom(key if key is not None else getattr(_tls, 'key', ''), g))
+    g, key = site(), key if key is not None else getattr(_tls, 'key', '')
+    text = '\n\n'.join(x for x in (as_text(g, for_whom(key, g)), voice.for_writing(voice.get(CTX.store), type_of(key) if key else '')) if x)
     return ('The site\'s guidelines. Everything you write or design for this site follows them, also where the request or a skill says otherwise. '
             'They never allow inventing facts. The audience and purpose are background: do not repeat them on the page.\n\n' + text) if text else ''
 
@@ -174,7 +184,7 @@ def for_ai(key=None):
 def things(files, g, s):
     """files: {path: {'text', 'made', 'old'}}. Returns the exact findings and what Claude has to read, each thing once."""
     from . import ai
-    mine, exact, ask, parts = own(), [], {}, limits.active()
+    mine, exact, ask, parts, v = own(), [], {}, limits.active(), voice.get(CTX.store)
     judged = s['ai'] and any(g[k] for k in TEXTS)
 
     def add(kind, text, whom, key, rel):
@@ -200,9 +210,15 @@ def things(files, g, s):
             exact.append({**x, 'key': 'shared' if shared else key, 'pages': [rel], 'where': 'Header, menu or footer' if shared else url})
         add('page', page['main'] + (f'\nStyles in the page:\n{page["style"]}' if page['style'] and (g['design'] or g['layout']) else ''),
             for_whom(key, g, mine), key, rel)
+        kind, said = type_of(key, url, mine), voice.outline(page['main'])
+        if s['ai'] and v['on'] and voice.counts(v, kind) and voice.enough(said):
+            rules = voice.rules(v, kind, for_whom(key, g, mine))
+            ident = check.digest('voice', voice.VERSION, said, rules, v['guide'], v['facts'])
+            t = ask.setdefault(ident, {'id': ident, 'kind': 'voice', 'text': said, 'rules': rules, 'key': key, 'pages': [], 'where': '', 'type': kind})
+            t['pages'].append(rel)
         add('shared', page['shared'], {'audience': g['audience'], 'purpose': g['purpose']}, 'shared', rel)
     for t in ask.values():
-        t['where'] = {'page': ', '.join(CTX.page_url(r) for r in t['pages'][:3]), 'shared': 'Header, menu or footer',
+        t['where'] = {**dict.fromkeys(('page', 'voice'), ', '.join(CTX.page_url(r) for r in t['pages'][:3])), 'shared': 'Header, menu or footer',
                       'css': t['pages'][0]}[t['kind']]
     return exact, list(ask.values()), ai.configured()
 
@@ -240,22 +256,26 @@ def results():
     return CTX.store.get('guidelines/results', {}) or {}
 
 
-def _keep(ident, found):
+def _keep(ident, answer):
     with _lock:
         r = results()
         r.pop(ident, None)
-        r[ident] = {'time': CTX.stamp(), 'findings': found}
+        r[ident] = {'time': CTX.stamp(), **answer}
         CTX.store.backend.put('guidelines/results', dict(list(r.items())[-KEEP:]))      # not an edit: stays out of the activity log
 
 
 def review(files, ask=True, progress=None):
     """{'findings', 'unchecked': [paths], 'why', 'read'}: findings with must hold a publish unless they were accepted.
     ask False: only answers there are already count, and nothing is sent to Claude."""
-    g, s = site(), settings()
+    g, s, v = site(), settings(), voice.get(CTX.store)
     exact, todo, has_key = things(files, g, s)
     ok = CTX.store.get('guidelines/accepted', {}) or {}
     done, why = results(), ''
-    unread = [t for t in todo if t['id'] not in done]
+
+    def read(t):
+        a = done.get(t['id'])
+        return bool(a) and not (t['kind'] == 'voice' and voice.unsure(a['voice'], v))
+    unread = [t for t in todo if not read(t)]
     if unread and ask and has_key:
         n, stop = [0], threading.Event()
 
@@ -263,8 +283,11 @@ def review(files, ask=True, progress=None):
             if stop.is_set():
                 return ''
             try:
-                found = check.ask(t['kind'], t['text'], t['rules'], [a['quote'] or a['problem'] for a in ok.values() if a.get('key') == t['key']], _claude)
-                _keep(t['id'], found)
+                if t['kind'] == 'voice':
+                    _keep(t['id'], {'voice': voice.ask(t['text'], t['rules'], v, t['type'], _claude, (done.get(t['id']) or {}).get('voice'))})
+                    return ''
+                found = check.ask(t['kind'], t['text'], t['rules'], [a['quote'] or a['problem'] for a in ok.values() if a.get('key') == t['key'] and a.get('topic') not in VOICE], _claude)
+                _keep(t['id'], {'findings': found})
                 return ''
             except Exception as e:
                 if getattr(e, 'status', 0) in (400, 502, 503):
@@ -280,13 +303,18 @@ def review(files, ask=True, progress=None):
         done = results()
     elif unread:
         why = 'Claude is not set up. Add a key in Settings › Advanced, or check the exact rules only.' if not has_key else 'it changed after it was checked. Check it again.'
-    found = [dict(x) for x in exact]
+    found, scores = [dict(x) for x in exact], []
     for t in todo:
+        r = (done.get(t['id']) or {}).get('voice')
+        if r:
+            for x in voice.findings(r, v, t['key'], t['text'], ok):
+                found.append({**x, 'key': t['key'], 'pages': t['pages'], 'where': t['where']})
+            scores.append({**voice.summary(r, v, t['type']), 'where': t['where'], 'key': t['key'], 'page': t['pages'][0], 'time': done[t['id']]['time']})
         for x in (done.get(t['id']) or {}).get('findings') or []:
             found.append({**x, 'key': t['key'], 'pages': t['pages'], 'where': t['where']})
     out = {}
     for x in found:
-        x['id'] = check.finding_id(x['key'], x['topic'], x['quote'], x['problem'])
+        x['id'] = x.get('id') or check.finding_id(x['key'], x['topic'], x['quote'], x['problem'])
         x['title'] = TITLES[x['topic']]
         if x['id'] in ok:
             x['accepted'] = {k: ok[x['id']].get(k, '') for k in ('by', 'reason', 'time')}
@@ -295,13 +323,13 @@ def review(files, ask=True, progress=None):
         else:
             out[x['id']] = x
     rows = sorted(out.values(), key=lambda x: (bool(x.get('accepted')), not x['must'], x['where']))
-    return {'findings': rows, 'unchecked': sorted({p for t in todo if t['id'] not in done for p in t['pages']}), 'why': why,
-            'read': len(files)}
+    return {'findings': rows, 'unchecked': sorted({p for t in todo if not read(t) for p in t['pages']}), 'why': why,
+            'scores': sorted(scores, key=lambda x: (x['mean'], x['where'])), 'read': len(files)}
 
 
-def _claude(prompt, schema):
+def _claude(prompt, schema, system=None):
     from . import ai, _ai_skills
-    return ai.unfence(_ai_skills.run(prompt, task='guidelines', effort='medium', max_tokens=8000, schema=schema, system_text=check.SYSTEM), 'json')
+    return ai.unfence(_ai_skills.run(prompt, task='guidelines', effort='medium', max_tokens=8000, schema=schema, system_text=system or check.SYSTEM), 'json')
 
 
 def holding(r):
@@ -358,7 +386,7 @@ def save_site(b, login):
     g = {k: _text(b.get(k), n) for k, n in TEXTS.items()}
     if not g['audience'] or not g['purpose']:
         raise ValueError('Say who the site is for and what it is for')
-    g['words'] = [{'avoid': _text(w.get('avoid'), 100), 'use': _text(w.get('use'), 200)} for w in b.get('words') or [] if isinstance(w, dict) and _text(w.get('avoid'), 100)][:300]
+    g['words'] = [{'avoid': _text(w.get('avoid'), 100), 'use': _text(w.get('use'), 200), 'times': limits.number(w.get('times'))} for w in b.get('words') or [] if isinstance(w, dict) and _text(w.get('avoid'), 100)][:300]
     g['required'] = [{'text': check.squash(r.get('text'))[:1000], 'when': _text(r.get('when'), 300), 'pages': _text(r.get('pages'), 200)}
                      for r in b.get('required') or [] if isinstance(r, dict) and check.squash(r.get('text'))][:100]
     CTX.store.put('guidelines/site', {**g, 'by': login, 'updatedAt': CTX.stamp()}, note='Site guidelines')
@@ -413,6 +441,15 @@ def post_limits(h, login):
     h.json({'ok': True, **limits.get()})
 
 
+def get_voice(h, login):
+    h.json({**voice.get(CTX.store), 'types': [[t, n] for t, n, _ in voice.TYPES], 'canManage': CTX.can(login, 'guidelines.manage')})
+
+
+def post_voice(h, login):
+    voice.save(CTX.store, h.body_json(), login, CTX.stamp())
+    h.json({'ok': True, **voice.get(CTX.store)})
+
+
 def _page_key(b, login, change=False):
     from . import blog
     coll, iid = str(b.get('coll') or ''), str(b.get('id') or '')
@@ -433,7 +470,9 @@ def _page_key(b, login, change=False):
 def get_page(h, login):
     g, key = site(), _page_key(h.query(), login)
     o = own().get(key) or {}
-    h.json({'audience': o.get('audience', ''), 'purpose': o.get('purpose', ''), 'site': {'audience': g['audience'], 'purpose': g['purpose']}})
+    v = voice.get(CTX.store)
+    h.json({'audience': o.get('audience', ''), 'purpose': o.get('purpose', ''), 'site': {'audience': g['audience'], 'purpose': g['purpose']},
+            'type': o.get('type', ''), 'guess': voice.NAMES[type_of(key, mine={})], 'types': [[t, n] for t, n, _ in voice.TYPES] if v['on'] else []})
 
 
 def post_page(h, login):
@@ -442,7 +481,12 @@ def post_page(h, login):
     v = {k: _text(b.get(k), 1500) for k in ('audience', 'purpose')}
     with _lock:
         o = own()
+        kind = b['type'] if 'type' in b else (o.pop(key, None) or {}).get('type')       # who only sets the audience keeps the type
+        if kind and kind not in voice.NAMES:
+            raise ValueError('There is no such type of page')
         o.pop(key, None)
+        if kind:
+            v['type'] = kind
         if any(v.values()):
             o[key] = v
         CTX.store.put('guidelines/pages', o, note=f'Audience and purpose of {key if "/" in key and key.split("/")[0] in ("posts", "resources", "glossary") else CTX.page_url(key)}')
@@ -556,6 +600,8 @@ ROUTES = {
     ('POST', 'guidelines/settings'): ('guidelines.manage', post_settings),
     ('GET', 'guidelines/limits'): ('site.view', get_limits),
     ('POST', 'guidelines/limits'): ('guidelines.manage', post_limits),
+    ('GET', 'guidelines/voice'): ('site.view', get_voice),
+    ('POST', 'guidelines/voice'): ('guidelines.manage', post_voice),
     ('GET', 'guidelines/page'): ('site.view', get_page),
     ('POST', 'guidelines/page'): ('site.view', post_page),
     ('POST', 'guidelines/check'): ('site.view', post_check),
