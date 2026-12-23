@@ -38,8 +38,11 @@ GUESS = [('none', r'privacy|terms|cookies?|legal|dpa|gdpr|subprocessors?|sitemap
          ('technical', r'security|api|integrations?|developers?|technical|trust'), ('solution', r'solutions?|use-cases?|industries|roles|for'),
          ('capability', r'capabilit(?:y|ies)|features?|product|platform')]
 
-# id, name, what 1 and 5 look like, core, the groups it counts for
+# The dimensions a site starts with: id, name, what 1 and 5 look like, core, the groups it counts for. The site can change, add
+# and remove them; then its own list counts.
 ALL, NOT_DOCS, SELLING = 'all', 'not_docs', 'marketing'
+FOR = [(ALL, 'Every page'), (NOT_DOCS, 'All but documentation'), (SELLING, 'Marketing pages'), ('article', 'Articles'), ('docs', 'Documentation')]
+MANY = 20
 START = [
     ('specificity', 'Specificity', 'Could be about any company.', 'Concrete roles, behavior, evidence, product objects and consequences, particular to this company.', True, ALL),
     ('earned_pov', 'Earned point of view', 'Generic advice or claims with no visible reasoning.', 'A clear point of view grounded in experience, evidence or argument.', False, ALL),
@@ -102,10 +105,39 @@ def _within(v, low, high, other):
 
 def get(store):
     v = {**SETTINGS, **(store.get('guidelines/voice', {}) or {})}
-    mine = v.get('dimensions') or {}
-    v['dimensions'] = [{'id': i, 'name': n, 'low': low, 'high': high, 'core': core, 'for': who, 'on': True, **(mine.get(i) or {})}
-                       for i, n, low, high, core, who in START]
+    if not isinstance(v.get('dimensions'), list):
+        v['dimensions'] = start()
     return v
+
+
+def start():
+    return [{'id': i, 'name': n, 'low': low, 'high': high, 'core': core, 'for': who, 'on': True} for i, n, low, high, core, who in START]
+
+
+def _dimensions(rows, old):
+    """The list as somebody saved it. A dimension keeps its id when it gets another name, so what was accepted stays accepted."""
+    known, out, ids, names = {d['id'] for d in old} | {s[0] for s in START}, [], set(), set()
+    for d in rows if isinstance(rows, list) else []:
+        if not isinstance(d, dict):
+            continue
+        name, low, high = (check.squash(d.get(k))[:n] for k, n in (('name', 60), ('low', 400), ('high', 400)))
+        if not (name or low or high):
+            continue                                        # a line that was added and left empty
+        if not (name and low and high):
+            raise ValueError(f'Give {name or "each dimension"} a name, and say what 1 and 5 look like')
+        if name.lower() in names:
+            raise ValueError(f'There are two dimensions called {name}')
+        i = d.get('id') if d.get('id') in known and d.get('id') not in ids else ''
+        if not i:
+            base = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')[:40] or 'dimension'
+            i = next(x for x in [base] + [f'{base}_{n}' for n in range(2, 99)] if x not in known | ids)
+        ids.add(i)
+        names.add(name.lower())
+        out.append({'id': i, 'name': name, 'low': low, 'high': high, 'core': bool(d.get('core')), 'on': d.get('on') is not False,
+                    'for': d['for'] if d.get('for') in dict(FOR) else ALL})
+    if len(out) > MANY:
+        raise ValueError(f'{MANY} dimensions is the most')
+    return out
 
 
 def save(store, b, login, stamp):
@@ -117,12 +149,8 @@ def save(store, b, login, stamp):
         raise ValueError(f'The guide can have {GUIDE:,} characters and the facts {FACTS:,}. Shorten them and save again.')
     if v['on'] and not v['guide']:
         raise ValueError('Put in your voice guide first')
-    given, dims = {d.get('id'): d for d in b.get('dimensions') or [] if isinstance(d, dict)}, {}
-    for d in old['dimensions']:
-        n = given.get(d['id'], d)
-        dims[d['id']] = {'low': check.squash(n.get('low', d['low']))[:400] or d['low'], 'high': check.squash(n.get('high', d['high']))[:400] or d['high'],
-                         'core': bool(n.get('core', d['core'])), 'on': bool(n.get('on', d['on']))}
-    if v['on'] and not any(d['on'] for d in dims.values()):
+    dims = _dimensions(b['dimensions'], old['dimensions']) if 'dimensions' in b else old['dimensions']
+    if v['on'] and not any(d['on'] for d in dims):
         raise ValueError('Leave at least one dimension on')
     store.put('guidelines/voice', {**v, 'dimensions': dims, 'by': login, 'updatedAt': stamp}, note='Voice score ' + ('and guide' if v['on'] else 'switched off'))
 

@@ -621,6 +621,25 @@ class VoiceScore(unittest.TestCase):
         self.assertEqual(([f['must'] for f in r['findings']], len(r['scores'][0]['scores'])), ([False], 10))
         self.voice(dimensions=[{**d, 'core': d['id'] in ('mechanism', 'specificity', 'directness', 'intellectual_honesty', 'explanatory_clarity', 'buyer_urgency'), 'on': True} for d in dims])
 
+    def test_dimensions_are_the_sites_own(self):
+        start = owner.get('guidelines/voice')['start']
+        self.addCleanup(lambda: self.voice(dimensions=start))
+        mine = [{**d, 'name': 'How it works'} if d['id'] == 'mechanism' else d for d in start if d['id'] != 'ending']
+        new = {'name': 'Kindness', 'low': 'Cold.', 'high': 'Warm.', 'core': True, 'for': 'article'}
+        got = self.voice(dimensions=[*mine, new, {'name': '', 'low': '', 'high': ''}])['dimensions']
+        self.assertEqual((len(got), got[-1]['id'], got[-1]['for']), (11, 'kindness', 'article'))
+        page('t-o.html', 'Vague words. ' + self.LONG)
+        self.held('How it works, 2 of 5')                                        # renamed, and still the same dimension
+        self.assertEqual(len(self.check('t-o.html')['scores'][0]['scores']), 10)  # the new one is for articles
+        owner.post('guidelines/page', {'path': 't-o.html', 'audience': '', 'purpose': '', 'type': 'article'})
+        self.assertIn('Kindness', [x['name'] for x in self.check('t-o.html')['scores'][0]['scores']])
+        self.assertIn('Cold.', self.scored()[-1]['prompt'])
+        owner.post('guidelines/page', {'path': 't-o.html', 'audience': '', 'purpose': '', 'type': ''})
+        self.assertEqual(len(self.voice()['dimensions']), 11)                    # saving without them keeps them
+        for bad in ([{**new, 'low': ''}], [new, {**new, 'name': 'kindness'}], [{**new, 'name': f'N{n}'} for n in range(21)], []):
+            s, out = owner.call('POST', 'guidelines/voice', {'on': True, 'guide': 'x', 'dimensions': bad})
+            self.assertEqual(s, 400, out)
+
     def test_words_to_use_sparingly(self):
         owner.post('guidelines', {**RULES, 'voice': '', 'design': '', 'words': [{'avoid': 'theater', 'times': 2}], 'required': []})
         page('t-l.html', 'Theater, theater. ' + self.LONG)

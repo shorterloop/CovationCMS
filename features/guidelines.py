@@ -442,7 +442,7 @@ def post_limits(h, login):
 
 
 def get_voice(h, login):
-    h.json({**voice.get(CTX.store), 'types': [[t, n] for t, n, _ in voice.TYPES], 'canManage': CTX.can(login, 'guidelines.manage')})
+    h.json({**voice.get(CTX.store), 'start': voice.start(), 'for': voice.FOR, 'types': [[t, n] for t, n, _ in voice.TYPES], 'canManage': CTX.can(login, 'guidelines.manage')})
 
 
 def post_voice(h, login):

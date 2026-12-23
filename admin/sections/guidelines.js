@@ -104,16 +104,33 @@ function voiceCard(d, claude, onEdit) {
       <p class="hint">This holds a publish only when the check below is set to hold. A page that would be held for a score or a pattern is read twice: the better score counts, and only the examples both readings point at.</p>
       <details class="gl-dims"><summary>Dimensions</summary>
         <div class="gl-dim gl-dim--head" aria-hidden="true"><span>Dimension</span><span>What 1 looks like</span><span>What 5 looks like</span><span>Core</span></div>
-        ${d.dimensions.map(x => `<div class="gl-dim" data-id="${esc(x.id)}"><label class="check"><input type="checkbox" data-k="on" ${x.on ? 'checked' : ''} ${dis}> <span>${esc(x.name)}${x.for === 'all' ? '' : `<span class="hint">${x.for === 'marketing' ? 'Marketing pages only' : 'Not for documentation'}</span>`}</span></label>
-          <textarea class="input" rows="3" data-k="low" aria-label="${esc(x.name)}: what 1 looks like" ${dis}>${esc(x.low)}</textarea><textarea class="input" rows="3" data-k="high" aria-label="${esc(x.name)}: what 5 looks like" ${dis}>${esc(x.high)}</textarea>
-          <input type="checkbox" data-k="core" aria-label="${esc(x.name)}: core" ${x.core ? 'checked' : ''} ${dis}></div>`).join('')}</details>
+        <div data-dims></div>
+        ${ro ? '' : '<div class="gl-dims__foot"><button type="button" class="btn btn-sm" data-add>Add a dimension</button><button type="button" class="btn btn-sm btn-ghost" data-reset>Back to the starting list</button></div>'}</details>
     </div></div>
     ${ro ? '' : '<div class="card__foot"><button class="btn btn-primary">Save voice score</button></div>'}</form>`);
   const f = card.elements, see = () => { card.querySelector('[data-voice]').hidden = !f.on.checked; };
   f.guide.value = d.guide; f.facts.value = d.facts;
+  const dims = card.querySelector('[data-dims]');
+  const dim = x => {
+    const n = esc(x.name || 'New dimension');
+    const r = h(`<div class="gl-dim" data-id="${esc(x.id || '')}"><div class="gl-dim__name"><label class="check"><input type="checkbox" data-k="on" ${x.on === false ? '' : 'checked'} ${dis}> Use it</label>
+        <input type="text" class="input" data-k="name" maxlength="60" placeholder="Name" aria-label="Name" value="${esc(x.name || '')}" ${dis}>
+        <select class="input" data-k="for" aria-label="${n}: which pages" ${dis}>${d.for.map(([v, l]) => `<option value="${v}" ${x.for === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <textarea class="input" rows="4" maxlength="400" data-k="low" placeholder="What 1 looks like" aria-label="${n}: what 1 looks like" ${dis}>${esc(x.low || '')}</textarea>
+      <textarea class="input" rows="4" maxlength="400" data-k="high" placeholder="What 5 looks like" aria-label="${n}: what 5 looks like" ${dis}>${esc(x.high || '')}</textarea>
+      <div class="gl-dim__end"><input type="checkbox" data-k="core" aria-label="${n}: core" ${x.core ? 'checked' : ''} ${dis}>${ro ? '' : '<button type="button" class="btn btn-sm btn-ghost">Remove</button>'}</div></div>`);
+    if (!ro) r.querySelector('button').onclick = () => { r.remove(); onEdit(true); };
+    return r;
+  };
+  dims.append(...d.dimensions.map(dim));
   see();
   if (ro) return card;
   card.addEventListener('input', () => { onEdit(true); see(); });
+  card.querySelector('[data-add]').onclick = () => { const r = dim({}); dims.append(r); r.querySelector('[data-k=name]').focus(); onEdit(true); };
+  card.querySelector('[data-reset]').onclick = () => {
+    if (!confirm('Replace your dimensions with the starting list? Nothing is saved until you save.')) return;
+    dims.replaceChildren(...d.start.map(dim)); onEdit(true);
+  };
   const file = card.querySelector('input[type=file]');
   card.querySelector('[data-file]').onclick = () => file.click();
   file.onchange = async () => {
@@ -126,8 +143,9 @@ function voiceCard(d, claude, onEdit) {
   card.onsubmit = async e => {
     e.preventDefault();
     try {
-      await api('guidelines/voice', { method: 'POST', json: { on: f.on.checked, guide: f.guide.value, facts: f.facts.value, floor: f.floor.value, repeats: f.repeats.value, least: f.least.value,
-        dimensions: [...card.querySelectorAll('[data-id]')].map(r => ({ id: r.dataset.id, ...Object.fromEntries([...r.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.type === 'checkbox' ? i.checked : i.value.trim()])) })) } });
+      const now = await api('guidelines/voice', { method: 'POST', json: { on: f.on.checked, guide: f.guide.value, facts: f.facts.value, floor: f.floor.value, repeats: f.repeats.value, least: f.least.value,
+        dimensions: [...dims.children].map(r => ({ id: r.dataset.id, ...Object.fromEntries([...r.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.type === 'checkbox' ? i.checked : i.value.trim()])) })) } });
+      dims.replaceChildren(...now.dimensions.map(dim));                    // new ones have an id now
       onEdit(false); toast('Saved', 'ok');
     } catch (err) { fail(err); }
   };
