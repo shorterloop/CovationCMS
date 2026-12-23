@@ -475,6 +475,7 @@ class VoiceScore(unittest.TestCase):
 
     def setUp(self):
         Claude.asked, Claude.down, Claude.garbled = [], False, False
+        self.LONG = f'{VoiceScore.LONG} {self._testMethodName}'       # answers are kept by the words: no test may meet another's
         owner.post('guidelines', {**RULES, 'voice': '', 'design': '', 'words': [], 'required': []})
         self.voice()
         self.mode('block')
