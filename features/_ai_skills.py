@@ -86,6 +86,7 @@ TASKS = {
     'ping': ([], []),                    # connection tests
     'optimize': ([], ['seo']),           # Search & AI › Optimize with Claude: one page or the site, structured output, no skills
     'guidelines': ([], []),              # the site guidelines: checking pages, drafting them (features/guidelines.py)
+    'palette': ([], []),                 # colour themes from a description (features/palettes.py): structured output
     'skill': ([], []),                   # an SEO skill run: the skills are named by the run (features/seoskills.py)
 }
 # The router: a task always gets its own skills (TASKS); EXTRAS are added only when the request is about them, so a request

@@ -110,7 +110,7 @@ def colors_css(c):
     elif col.get('accentText'):
         css += '.cmsc .cmsc__btn--main{color:var(--cmsc-accent-text)}'
     if col.get('text'):
-        css += '.cmsc .cmsc__btn--choose{color:var(--cmsc-text)}'
+        css += '.cmsc .cmsc__btn--choose{color:var(--cmsc-text);background:transparent}'
     return css
 
 
