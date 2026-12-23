@@ -13,6 +13,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import _palettes as pal
+
 HERE = pathlib.Path(__file__).resolve().parent
 LIBRARY = HERE.parent / 'admin' / 'design'
 CSS_FILE = 'cms-design.css'
@@ -37,7 +39,9 @@ SIZES = {'sm': ('8px 16px', '.875rem'), 'md': ('12px 22px', '1rem'), 'lg': ('16p
 SHAPES = {'square': '0', 'rounded': '10px', 'pill': '999px'}
 
 DEFAULTS = {
-    'vars': {},                       # the theme's own CSS variables, changed: {'--accent': '#c00'}
+    'vars': {},                       # the theme's own CSS variables, changed: {'--accent': '#c00'}, in light and dark alike
+    'varsLight': {}, 'varsDark': {},  # the same, for one look of a site that has both
+    'palette': {},                    # the colour theme (features/_palettes.py): {id, name, light: {role: hex}, dark: {...}}
     'brand': '', 'brand2': '', 'onBrand': '', 'ink': '', 'muted': '', 'dark': '', 'onDark': '',
     'fontBody': '', 'fontHeading': '', 'fontButtons': '', 'fontNav': '', 'headingWeight': '', 'headingScale': '', 'headingTracking': '',
     'fontFaces': [],                  # [{family, url}] for .woff2 files in the site
@@ -51,7 +55,9 @@ def load(ctx):
     data = ctx.store.get('design/settings', {}) or {}
     out = json.loads(json.dumps(DEFAULTS))
     for k, v in data.items():
-        if isinstance(out.get(k), dict) and isinstance(v, dict):
+        if k == 'palette':
+            out[k] = v if isinstance(v, dict) else {}
+        elif isinstance(out.get(k), dict) and isinstance(v, dict):
             out[k].update(v)
         elif k in out:
             out[k] = v
@@ -68,16 +74,18 @@ def clean(b):
             raise ValueError(f'{name}: "{v}" is not a colour')
         return v
 
-    out_vars = {}
-    for k, v in (b.get('vars') or {}).items():
-        v = str(v or '').strip()
-        if not VAR.match(str(k)):
-            raise ValueError(f'{k} is not a CSS variable name')
-        if v and not SAFE.match(v):
-            raise ValueError(f'{k}: that value cannot be used')
-        if v:
-            out_vars[k] = v
-    s['vars'] = out_vars
+    for group in ('vars', 'varsLight', 'varsDark'):
+        out_vars = {}
+        for k, v in (b.get(group) or {}).items():
+            v = str(v or '').strip()
+            if not VAR.match(str(k)):
+                raise ValueError(f'{k} is not a CSS variable name')
+            if v and not SAFE.match(v):
+                raise ValueError(f'{k}: that value cannot be used')
+            if v:
+                out_vars[k] = v
+        s[group] = out_vars
+    s['palette'] = pal.clean(b.get('palette'))
     for k in ('brand', 'brand2', 'onBrand', 'ink', 'muted', 'dark', 'onDark'):
         s[k] = color(k, b.get(k))
     for k in ('fontBody', 'fontHeading', 'fontButtons', 'fontNav'):
@@ -115,9 +123,20 @@ def clean(b):
     return s
 
 
-def css_of(s, fonts=()):
-    """The stylesheet for the settings and the site's fonts: CSS variables first, then the few rules that need them."""
+def colours_of(s, site):
+    """The colour theme and the variables changed for one look. A variable changed by hand wins over the theme."""
+    if not site or not (s['palette'] or s['varsLight'] or s['varsDark']):
+        return ''
+    v = pal.variables(site, s['palette'] if pal.usable(site) else {})
+    light, dark = {**v['light'], **s['varsLight']}, {**pal.keep_dark(site, s['varsLight']), **v['dark'], **s['varsDark']}
+    return pal.stylesheet(site, light, dark if site['dark'] else {})
+
+
+def css_of(s, fonts=(), site=None):
+    """The stylesheet for the settings and the site's fonts: CSS variables first, then the few rules that need them.
+    site: the site's own variables (_palettes.read_site), for its colour theme."""
     root, rules = [], []
+    colours = colours_of(s, site)
     for k, v in s['vars'].items():
         root.append(f'{k}: {v};')
     lib = {'--lib-brand': s['brand'], '--lib-brand-2': s['brand2'], '--lib-on-brand': s['onBrand'], '--lib-ink': s['ink'],
@@ -185,9 +204,9 @@ def css_of(s, fonts=()):
     if hover:
         rules.append(f'{target} {{ transition: transform .18s ease, box-shadow .18s ease, filter .18s ease; }}')
         rules.append(f'{hover_target} {{ {hover} }}')
-    if not root and not rules:
+    if not root and not rules and not colours:
         return ''
-    return HEADER + (':root { ' + ' '.join(root) + ' }\n' if root else '') + '\n'.join(rules) + ('\n' if rules else '')
+    return HEADER + colours + (':root { ' + ' '.join(root) + ' }\n' if root else '') + '\n'.join(rules) + ('\n' if rules else '')
 
 
 # ---- the library files, published while some page uses them
@@ -377,7 +396,7 @@ def put_font(ctx, font, note):
 
 def write_css(ctx, login, s=None):
     s = s or load(ctx)
-    css = css_of(s, fonts_of(ctx))
+    css = css_of(s, fonts_of(ctx), pal.read_site(ctx))
     f = ctx.SITE / CSS_FILE
     with ctx.lock:
         if css:
@@ -544,7 +563,7 @@ def get_settings(handler, login):
 
 
 def post_css(handler, login):
-    handler.json({'css': css_of(clean(handler.body_json().get('settings') or {}), fonts_of(CTX['m']))})
+    handler.json({'css': css_of(clean(handler.body_json().get('settings') or {}), fonts_of(CTX['m']), pal.read_site(CTX['m']))})
 
 
 def post_settings(handler, login):

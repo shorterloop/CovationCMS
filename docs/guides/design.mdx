@@ -8,6 +8,16 @@ icon: "swatchbook"
 
 Saving the design writes a draft stylesheet, `cms-design.css`. Like any other draft, it shows as a change and moves through your [environments](/publish/environments) with the pages. Each page gets its contents inlined in a `<style>` tag, so there is no extra request.
 
+## Colour themes
+
+A colour theme is about twenty named colours (page, card, headings, buttons, links and so on), each with a light and a dark value. **Colours** has ready-made themes, the ones you kept, and **Make a theme with AI**: describe what you want and Claude makes three. Tick **Start from the theme on screen** to ask for a change to the one you see, such as "the same, but warmer".
+
+Pick a theme to see it in the preview, and switch the preview between **Light** and **Dark**. **Save** puts it in the drafts, and it reaches the site when you publish. **Your site's colours** takes you back to the template's own.
+
+Below the themes, change single colours for light or dark. Changing one leaves the other as it is, and a line of text warns you when words would be hard to read. Shades that belong to a colour follow it. Logos, pictures and the status colours keep their own.
+
+Themes work on templates that keep their colours in CSS variables. The dark side appears when the template has a dark look of its own.
+
 ## The block library
 
 Besides the theme's own blocks, **+ Add** offers a library of ready-made sections. Pages that use library blocks also get a small shared stylesheet, and a small script when they hold a menu, tabs, a dropdown or another block that needs one. Both are published only while some page uses them.

@@ -575,7 +575,7 @@ function coloursCss(col) {
   let css = own ? `.cmsc,.cmsc-reopen{${own}}` : '';
   if (col.accent) css += '.cmsc .cmsc__btn--main{background:var(--cmsc-accent);border-color:var(--cmsc-accent);color:var(--cmsc-accent-text)}.cmsc .cmsc__btn--choose{border-color:var(--cmsc-accent)}';
   else if (col.accentText) css += '.cmsc .cmsc__btn--main{color:var(--cmsc-accent-text)}';
-  if (col.text) css += '.cmsc .cmsc__btn--choose{color:var(--cmsc-text)}';
+  if (col.text) css += '.cmsc .cmsc__btn--choose{color:var(--cmsc-text);background:transparent}';
   return css;
 }
 

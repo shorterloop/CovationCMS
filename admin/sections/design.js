@@ -2,6 +2,7 @@
 // Saved as site/cms-design.css (a draft like any page change) and added to every page when it is built.
 import { api, upload, esc, h, toast, fail, confirmBox, pageAddress } from '../common.js';
 import { btnClasses, inputClasses, colourChoice, forgetKit, siteHead } from '../design/themekit.js';
+import { colourThemes, showLook } from '../design/palettes.js';
 
 const ICON = '<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-.6-.3-1-.6-1.4-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/>';
 const TABS = [['template', 'From your template'], ['colours', 'Colours'], ['fonts', 'Fonts'], ['buttons', 'Buttons and links'], ['type', 'Headings and spacing']];
@@ -25,14 +26,20 @@ async function view(main, ctx) {
   const editable = can('design.edit');
   header(main, 'Design', 'Colours, fonts, buttons and spacing for the whole site. Changes show in the preview at once and reach the site when you publish.',
     editable ? '<button class="btn" data-reset>Back to the theme</button> <button class="btn btn-primary" data-save disabled>Save</button>' : '');
-  let data, fonts, kit;
-  try { [data, fonts, kit] = await Promise.all([api('design/settings'), api('design/fonts'), api('design/themekit').catch(() => null)]); } catch (err) { fail(err); return; }
+  let data, fonts, kit, pals;
+  try { [data, fonts, kit, pals] = await Promise.all([api('design/settings'), api('design/fonts'), api('design/themekit').catch(() => null), api('design/palettes').catch(() => null)]); } catch (err) { fail(err); return; }
   const tpl = role => ((kit && kit.resolved) || {})[role] || '';
-  let s = data.settings, saved = JSON.stringify(s), themeVars = [];
+  let s = data.settings, themeVars = [], look = 'light';
+  const twoLooks = !!(pals && pals.dark);
+  if (twoLooks && Object.keys(s.vars || {}).length) {        // changed before light and dark were apart: the same in both
+    s.varsLight = { ...s.vars, ...s.varsLight }; s.varsDark = { ...s.vars, ...s.varsDark }; s.vars = {};
+  }
+  let saved = JSON.stringify(s);
 
   const tabs = h(`<div class="tabs" role="tablist">${TABS.map(([id, l]) => `<button class="tab" role="tab" data-tab="${id}">${l}</button>`).join('')}</div>`);
   const layout = h(`<div class="ds"><div class="ds__controls"></div><div class="ds__preview">
     <div class="ds__preview-bar"><select class="input grow" data-page aria-label="Page shown in the preview"></select>
+      ${twoLooks ? '<div class="row" role="group" aria-label="Preview in light or dark"><button class="btn btn-sm on" data-look="light" aria-pressed="true">Light</button><button class="btn btn-sm" data-look="dark" aria-pressed="false">Dark</button></div>' : ''}
       <div class="row" role="group" aria-label="Preview width"><button class="btn btn-sm on" data-w="1280">Desktop</button><button class="btn btn-sm" data-w="820">Tablet</button><button class="btn btn-sm" data-w="390">Phone</button></div></div>
     <div class="ds__stage"><iframe class="ds__frame" title="Preview of the site with these settings"></iframe></div></div></div>`);
   main.append(tabs, layout);
@@ -71,7 +78,15 @@ async function view(main, ctx) {
     let st = d.getElementById('cms-design');
     if (!st) { st = d.createElement('style'); st.id = 'cms-design'; d.head.append(st); }
     st.textContent = previewCss(liveCss);
+    if (twoLooks) showLook(d, pals.dark, look);
   };
+  const setLook = v => {
+    look = v;
+    layout.querySelectorAll('[data-look]').forEach(b => { b.classList.toggle('on', b.dataset.look === v); b.setAttribute('aria-pressed', b.dataset.look === v); });
+    paint();
+    if (current === 'colours') show('colours');
+  };
+  layout.querySelectorAll('[data-look]').forEach(b => b.onclick = () => setLook(b.dataset.look));
   frame.addEventListener('load', () => { readThemeVars(); paint(); if (current === 'colours') show('colours'); });
   load();
 
@@ -90,8 +105,12 @@ async function view(main, ctx) {
   if (ctx.leaveGuard) ctx.leaveGuard(() => !unsaved() || confirm('You have unsaved changes to the design. Leave without saving?'));
   if (saveBtn) saveBtn.onclick = async () => {
     try {
+      if (/^ai-/.test((s.palette || {}).id || '')) {          // a theme Claude made and the person uses is kept in their list
+        const r = await api('design/palettes/save', { method: 'POST', json: s.palette });
+        s.palette = r.palette; pals.saved = r.saved;
+      }
       const r = await api('design/settings', { method: 'POST', json: { settings: s } });
-      s = r.settings; saved = JSON.stringify(s); liveCss = r.css; paint(); saveBtn.disabled = true;
+      s = r.settings; saved = JSON.stringify(s); liveCss = r.css; paint(); saveBtn.disabled = true; if (current === 'colours') show('colours');
       toast('Saved. It is in the drafts now; publish to put it on the site.', 'ok');
       ctx.refreshChangeCount && ctx.refreshChangeCount();
     } catch (err) { fail(err); }
@@ -99,7 +118,7 @@ async function view(main, ctx) {
   const reset = main.querySelector('[data-reset]');
   if (reset) reset.onclick = async () => {
     if (!await confirmBox('Back to the theme?', 'Every colour, font and button setting here goes back to what the theme has. Uploaded fonts stay in the list. You can still undo it in Activity.', { ok: 'Use the theme as it is', danger: true })) return;
-    s = { buttons: {}, links: {}, vars: {} };
+    s = { buttons: {}, links: {}, vars: {}, palette: {} };
     try { const r = await api('design/settings', { method: 'POST', json: { settings: s } }); s = r.settings; saved = JSON.stringify(s); liveCss = r.css; paint(); show(current); toast('Back to the theme', 'ok'); }
     catch (err) { fail(err); }
   };
@@ -126,7 +145,7 @@ async function view(main, ctx) {
   }
 
   // ---- controls
-  let current = 'colours';
+  let current = 'colours', moreOpen = false;
   const set = (path, v) => { const k = path.split('.'); let o = s; for (const x of k.slice(0, -1)) o = o[x] ||= {}; o[k.at(-1)] = v; changed(); };
   const get = path => path.split('.').reduce((o, k) => (o || {})[k], s) ?? '';
   const card = (title, intro, ...kids) => { const c = h(`<section class="card"><div class="card__head"><h2>${esc(title)}</h2></div><div class="card__body ds-fields">${intro ? `<p class="hint">${intro}</p>` : ''}</div></section>`); c.querySelector('.card__body').append(...kids.filter(Boolean)); return c; };
@@ -164,6 +183,18 @@ async function view(main, ctx) {
   tabs.onclick = e => { const t = e.target.closest('[data-tab]'); if (t) show(t.dataset.tab); };
 
   function colours() {
+    let more = controls;
+    if (pals && pals.usable) {
+      const themes = colourThemes({
+        pals, look, twoLooks, editable, canAI: can('ai.use') && editable, card, setLook,
+        get: () => s.palette || {}, isSaved: () => JSON.stringify(s) === saved, wasSaved: () => JSON.parse(saved).palette || {},
+        set: (p, redraw = true) => { s.palette = p; changed(); if (redraw) show('colours'); },
+      });
+      const d = h('<details class="ds-more"><summary>More: library blocks and single variables</summary><div class="ds__controls"></div></details>');
+      d.open = moreOpen; d.ontoggle = () => { moreOpen = d.open; };
+      controls.append(...themes, d);
+      more = d.querySelector('.ds__controls');
+    }
     const presets = h('<div class="ds-presets"></div>');
     if (kit) {
       const on = !s.brand && !s.brand2, a = tpl('accent') || '#888', a2 = tpl('link') || a;
@@ -180,26 +211,27 @@ async function view(main, ctx) {
     }
     const sw = h('<div class="ds-swatches"></div>');
     sw.append(color('Brand', 'brand', '', 'accent'), color('Second brand colour', 'brand2'), color('Text on brand', 'onBrand', '', 'onAccent'), color('Text', 'ink', '', 'text'), color('Quiet text', 'muted', '', 'muted'), color('Dark sections', 'dark'), color('Text on dark', 'onDark'));
-    controls.append(card('Brand colours', 'Library blocks, forms, the cookie banner and the blog use your template\'s colours. Pick a set or your own colours only to change them; empty means the template\'s.', presets, sw));
+    more.append(card('Brand colours', 'Library blocks, forms, the cookie banner and the blog use your template\'s colours. Pick a set or your own colours only to change them; empty means the template\'s.', presets, sw));
 
     const vars = h('<div class="ds-vars"></div>');
     const colourVars = themeVars.filter(v => v.kind === 'color');
     if (!colourVars.length) vars.append(h('<p class="hint">This theme has no colour variables to change here. Use the Style panel in the editor to change colours of one part, or Code for the theme\'s CSS.</p>'));
+    const group = twoLooks ? (look === 'dark' ? 'varsDark' : 'varsLight') : 'vars';
     for (const v of colourVars) {
-      const cur = (s.vars || {})[v.name] || '';
+      const cur = (s[group] || {})[v.name] || '';
       const row = h(`<div class="ds-var${cur ? ' changed' : ''}"><span class="ds-var__sw"></span><span class="ds-var__name" title="${esc(v.name)}">${esc(v.name)}</span><input class="input" type="text" spellcheck="false" placeholder="${esc(v.value)}" aria-label="${esc(v.name)}"><input type="color" aria-label="Pick ${esc(v.name)}"></div>`);
       const [text, pick] = row.querySelectorAll('input');
       const swatch = row.querySelector('.ds-var__sw');
       const paintRow = () => { swatch.style.background = text.value || v.value; row.classList.toggle('changed', !!text.value); };
       text.value = cur; paintRow();
       try { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = cur || v.now || v.value; pick.value = /^#[0-9a-f]{6}$/i.test(c.fillStyle) ? c.fillStyle : '#888888'; } catch (e) { /* keep default */ }
-      const put = val => { s.vars = { ...(s.vars || {}) }; if (val) s.vars[v.name] = val; else delete s.vars[v.name]; changed(); paintRow(); };
+      const put = val => { s[group] = { ...(s[group] || {}) }; if (val) s[group][v.name] = val; else delete s[group][v.name]; changed(); paintRow(); };
       pick.oninput = () => { text.value = pick.value; put(pick.value); };
-      text.onchange = () => { const val = text.value.trim(); if (val && !CSS.supports('color', val)) { toast('That is not a colour', 'error'); text.value = (s.vars || {})[v.name] || ''; return; } put(val); };
+      text.onchange = () => { const val = text.value.trim(); if (val && !CSS.supports('color', val)) { toast('That is not a colour', 'error'); text.value = (s[group] || {})[v.name] || ''; return; } put(val); };
       if (!editable) [text, pick].forEach(i => i.disabled = true);
       vars.append(row);
     }
-    controls.append(card("The theme's colours", `${colourVars.length ? `${colourVars.length} colours the theme defines. Change one and every place that uses it follows, dark sections included. Empty means the theme's value.` : ''}`, vars));
+    more.append(card("The theme's colours", `${colourVars.length ? `${colourVars.length} colours the theme defines. Change one and every place that uses it follows${twoLooks ? `, in the ${look} look only` : ', dark sections included'}. Empty means the theme's value.` : ''}`, vars));
   }
 
   // ---- From your template: what the theme kit found, shown with the template's own CSS, and changed by picking
