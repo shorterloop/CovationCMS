@@ -520,6 +520,8 @@ SITEMAP_IMAGES = 1000             # Google reads up to 1,000 images for one addr
 IMG_SRC = re.compile(r'<img\b[^>]*?\ssrc\s*=\s*["\']([^"\'<>]+)["\']', re.I)
 OG_IMAGE = re.compile(r'<meta\b[^>]*?property\s*=\s*["\']og:image["\'][^>]*?content\s*=\s*["\']([^"\'<>]+)["\']'
                       r'|<meta\b[^>]*?content\s*=\s*["\']([^"\'<>]+)["\'][^>]*?property\s*=\s*["\']og:image["\']', re.I)
+NOT_PHOTO = re.compile(r'\.(svg|ico|gif)(\?|$)|/(logos?|icons?|favicons?)/|[/_-](logo|icon|favicon)s?([._-][^/]*)?$', re.I)
+PIC_STEM = re.compile(r'(\.[0-9a-f]{10})?\.\w+(\?.*)?$')      # what follows a picture's name: the cache version and the extension
 HREFLANG = re.compile(r'<link\b[^>]*?rel\s*=\s*["\']alternate["\'][^>]*>', re.I)
 SITEMAP_XSL = '''<?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by Covation Labs CMS: shows sitemap.xml as a table in a browser. Search engines read the XML and ignore this. -->
@@ -565,19 +567,23 @@ def _built_page(folder, rel):
 
 
 def _page_extras(text, url):
-    """(image addresses, hreflang alternates) of a built page, for the image and language extensions of the sitemap."""
-    imgs, seen = [], set()
-    for m in list(OG_IMAGE.finditer(text)) + list(IMG_SRC.finditer(text)):
+    """(share pictures, other pictures, hreflang alternates) of a built page, for the image and language extensions of the
+    sitemap. Header, menu and footer pictures, logos and icons are left out, and so is the dark twin of a picture
+    (photo-dark.webp next to photo.webp)."""
+    main = re.search(r'<main\b[^>]*>(.*)</main>', text, re.I | re.S)
+    body = main.group(1) if main else re.sub(r'<(header|nav|footer)\b.*?</\1\s*>', ' ', text, flags=re.I | re.S)
+    share, imgs, seen = [], [], set()
+    for m in list(OG_IMAGE.finditer(text)) + list(IMG_SRC.finditer(body)):
         src = htmllib.unescape((m.group(1) or (m.group(2) if m.re is OG_IMAGE else '') or '').strip())
         if not src or src.startswith('data:'):
             continue
         a = re.sub(r'\?v=[0-9a-f]{10}$', '', urllib.parse.urljoin(url, src))      # the browser-cache version is not part of the picture
-        if not a.startswith(('http://', 'https://')) or a in seen or re.search(r'\.(svg|ico|gif)(\?|$)', a, re.I):
+        if not a.startswith(('http://', 'https://')) or a in seen or NOT_PHOTO.search(urllib.parse.urlsplit(a).path):
             continue                                # logos, icons and spacers are not pictures people search for
         seen.add(a)
-        imgs.append(a)
-        if len(imgs) >= SITEMAP_IMAGES:
-            break
+        (share if m.re is OG_IMAGE else imgs).append(a)
+    stems = {PIC_STEM.sub('', a) for a in seen}
+    imgs = [a for a in imgs if not (re.search(r'[-_]dark$', PIC_STEM.sub('', a), re.I) and PIC_STEM.sub('', a)[:-5] in stems)]
     langs = []
     for m in HREFLANG.finditer(text[:200000]):
         tag = m.group(0)
@@ -585,25 +591,33 @@ def _page_extras(text, url):
         hr = re.search(r'href\s*=\s*["\']([^"\']+)', tag, re.I)
         if hl and hr:
             langs.append((hl.group(1).strip(), urllib.parse.urljoin(url, htmllib.unescape(hr.group(1).strip()))))
-    return imgs, langs
+    return share, imgs, langs
 
 
 def sitemap_files(reg, folder=None):
     """sitemap.xml (an index of sitemap-N.xml past 50,000 addresses or 50 MB): every address search engines may list,
-    with its last real change, its pictures (Google's image extension) and its language versions (hreflang), and
+    with its last real change, its pictures (Google's image extension; each picture once) and its language versions (hreflang), and
     sitemap.xsl, which shows it as a table in a browser. No changefreq or priority: Google and Bing ignore them."""
     prim = core.primary()
     if not prim or CTX.noindex(CTX.PROD):
         return {}
-    seen, rows = set(), []
+    seen, pages, rows = set(), [], []
     any_img = any_lang = False
     for r in sorted(reg['pages'].values(), key=lambda r: (r.get('path') != '/', r.get('path') or '')):
         url = r.get('url')
         if not r.get('inSitemap') or not url or url in seen:
             continue
         seen.add(url)
+        pages.append((r, url, _page_extras(_built_page(folder, r.get('file')), url) if folder else ([], [], [])))
+    # A picture that several pages show is listed once: on the page that shares it, else on the first page that shows it.
+    owner = {}
+    for which in (0, 1):
+        for r, url, extras in pages:
+            for i in extras[which]:
+                owner.setdefault(i, url)
+    for r, url, (share, imgs, langs) in pages:
         lm = core.stamp_tz(r.get('lastmod') or r.get('published') or '')
-        imgs, langs = _page_extras(_built_page(folder, r.get('file')), url) if folder else ([], [])
+        imgs = [i for i in share + imgs if owner[i] == url][:SITEMAP_IMAGES]
         any_img, any_lang = any_img or bool(imgs), any_lang or bool(langs)
         row = f'  <url>\n    <loc>{htmllib.escape(url)}</loc>' + (f'\n    <lastmod>{lm}</lastmod>' if lm else '')
         row += ''.join(f'\n    <xhtml:link rel="alternate" hreflang="{htmllib.escape(hl)}" href="{htmllib.escape(hr)}"/>' for hl, hr in langs)

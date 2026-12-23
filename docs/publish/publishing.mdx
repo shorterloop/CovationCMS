@@ -39,7 +39,7 @@ Publishing to production copies the built site to `published/` and adds:
 
 - `sitemap.xml` and `robots.txt`, when the site's address is set in Settings. The sitemap lists every page search engines may list:
   - `lastmod`: when the page's own content last changed. A change to the header, footer or scripts that every page shares does not count, so search engines can trust the date.
-  - Pictures (Google's image extension): the page's share picture and the photos on the page, up to 1,000 per page. Logos and icons are left out.
+  - Pictures (Google's image extension): the page's share picture and the pictures in its content, up to 1,000 per page. A picture that several pages show is listed once. Logos, icons, header and footer pictures, and the dark-mode copy of a picture (`photo-dark.webp` next to `photo.webp`) are left out.
   - Language versions (`hreflang`), when the page links them.
   - No `changefreq` or `priority`: Google and Bing ignore them.
 
