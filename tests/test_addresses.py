@@ -122,6 +122,12 @@ class WithoutASlash(unittest.TestCase):
             s, h, _ = request('GET', path + '/')
             self.assertEqual((s, h.get('location')), (301, path))
 
+    def test_an_address_cannot_leave_the_site(self):
+        (home / 'published.html').write_text('outside', encoding='utf-8')
+        (home / 'outside.html').write_text('outside', encoding='utf-8')
+        for path in ('/../published', '/%2e%2e/published', '/../outside', '/..%2foutside', '/pricing/../../outside', '/../outside.html', '/..%5coutside'):
+            self.assertNotIn('outside', request('GET', path)[2], path)
+
     def test_a_sitemap_is_written_while_the_site_is_hidden(self):
         locs = re.findall(r'<loc>(.*?)</loc>', built('sitemap.xml'))
         for path in ('/', '/pricing', '/docs', '/docs/start', '/plain'):
