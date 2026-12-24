@@ -57,7 +57,7 @@ def saved(ctx):
 def get_palettes(handler, login):
     ctx = CTX['m']
     site = pal.read_site(ctx)
-    handler.json({'usable': pal.usable(site), 'roles': [dict(zip(('id', 'group', 'label', 'hint'), r)) for r in pal.ROLES], 'current': pal.current(site),
+    handler.json({'usable': pal.usable(site), 'roles': [dict(zip(('id', 'group', 'label', 'hint'), r)) for r in pal.ROLES], 'current': pal.current(site), 'uses': pal.uses(site),
                   'dark': site['sel'], 'ready': pal.ready_made(), 'saved': saved(ctx)})
 
 

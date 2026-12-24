@@ -145,6 +145,8 @@
 .ct-row__undo { width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 15px; cursor: pointer; }
 .ct-row__warn { grid-column: 2 / -1; font-size: 12px; color: var(--danger, #b42318); }
 .ct-row__warn:empty { display: none; }
+.ct-row__use { grid-column: 2 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
+.ct-row__use .btn { flex: none; }
 .ct-keep { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--border); }
 .ds-more > summary { padding: 6px 2px; color: var(--muted); font-size: 13px; cursor: pointer; }
 .ds-more[open] > summary { margin-bottom: 10px; }

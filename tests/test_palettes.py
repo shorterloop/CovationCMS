@@ -108,6 +108,16 @@ class Reading(unittest.TestCase):
         s = site_of(CSS)
         self.assertEqual(pal.variables(s, pal.current(s)), {'light': {}, 'dark': {}})
 
+    def test_says_which_variables_a_colour_moves(self):
+        s = site_of(CSS)
+        u, now = pal.uses(s), pal.current(s)
+        for look in ('light', 'dark'):
+            for role in now[look]:
+                moved = set(pal.variables(s, {look: {role: '#ff0000'}})[look])
+                if look == 'dark':                          # dark also repeats what light changes; nothing changed there
+                    self.assertFalse(pal.variables(s, {look: {role: '#ff0000'}})['light'])
+                self.assertEqual(moved, set(u[look][role]), (look, role))
+
     def test_relatives_follow_and_logos_do_not(self):
         s = site_of(CSS)
         v = pal.variables(s, {'light': {'brandFill': '#17653c', 'border': '#ddd0c0'}})['light']

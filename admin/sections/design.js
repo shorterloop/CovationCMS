@@ -188,6 +188,7 @@ async function view(main, ctx) {
       const themes = colourThemes({
         pals, look, twoLooks, editable, canAI: can('ai.use') && editable, card, setLook,
         get: () => s.palette || {}, isSaved: () => JSON.stringify(s) === saved, wasSaved: () => JSON.parse(saved).palette || {},
+        page: () => frame.contentDocument,
         set: (p, redraw = true) => { s.palette = p; changed(); if (redraw) show('colours'); },
       });
       const d = h('<details class="ds-more"><summary>More: library blocks and single variables</summary><div class="ds__controls"></div></details>');
