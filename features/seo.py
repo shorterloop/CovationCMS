@@ -784,8 +784,7 @@ def finish_build(folder, env, ctx):
         mrel = md_rel(rel)
         if mrel in own:
             continue
-        u = '/' + rel
-        u = u[:-len('index.html')] if u.endswith('/index.html') else u
+        u = CTX.page_url(rel)
         try:
             md = MDX.markdown(text, base + u if base else '', time.strftime('%Y-%m-%d', time.gmtime(f.stat().st_mtime)))
         except Exception:

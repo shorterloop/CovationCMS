@@ -431,6 +431,13 @@ class Build:
         except OSError:
             return None
 
+    def url(self, rel):
+        """The address a built file is served at: about.html without an about/index.html is /about."""
+        u = url_of(rel)
+        if u.endswith('.html') and rel != '404.html' and not (self.folder / rel[:-5] / 'index.html').is_file():
+            return u[:-5]
+        return u
+
     def serve(self, path):
         """(status, location or file rel). Status 200, 301, 302, 404, or 'stub' for a page that refreshes to another."""
         rel = urllib.parse.unquote(path.split('?')[0].split('#')[0]).lstrip('/')
@@ -442,7 +449,9 @@ class Build:
         p = (self.folder / rel).resolve()
         if p != base and base not in p.parents:
             return 404, None
-        if p.is_dir():
+        if p.is_dir() and rel and not (p / 'index.html').is_file() and (self.folder / (rel.rstrip('/') + '.html')).is_file():
+            p = self.folder / (rel.rstrip('/') + '.html')        # blog.html next to the folder blog/
+        elif p.is_dir():
             if rel and not path.split('?')[0].endswith('/'):
                 return 302, '/' + rel.rstrip('/') + '/'
             p = p / 'index.html'
@@ -857,7 +866,7 @@ def page_checks(res, page, site):
             res.record('seo.canonical-target', url, [{'label': f'{href} — ' + ('not found' if f['status'] == 404 else 'redirects to ' + f['final'] if f['hops'] else str(f['status'])), 'key': 'canonical'}] if bad else [])
     if noindex and site['indexing']:
         res.record('seo.noindex', url, [{'label': 'meta robots: noindex'}])
-    if site['sitemap'] is not None and url in site['sitemap_paths']:
+    if site['indexing'] and site['sitemap'] is not None and url in site['sitemap_paths']:
         why = []
         if noindex:
             why.append({'label': 'The page says noindex'})
@@ -905,7 +914,7 @@ def page_checks(res, page, site):
             if len(f['hops']) > 1:
                 chains.append({'label': f'{href} — {len(f["hops"])} redirects', 'key': f'chain:{p}'})
         if f['status'] == 200 and f['rel'] and (f['rel'].endswith(('.html', '.htm'))):
-            site['inbound'].setdefault(url_of(f['rel']), set()).add(url)
+            site['inbound'].setdefault(site['build'].url(f['rel']), set()).add(url)
     res.record('technical.link-broken', url, broken)
     res.record('seo.link-redirect', url, redirects)
     res.record('technical.redirect-chain', url, chains)
@@ -1091,7 +1100,7 @@ def site_checks(res, site):
     for rel in site['css_files']:
         t = build.text(rel)
         if t:
-            sources.append((url_of(rel), t))
+            sources.append((build.url(rel), t))
     for p in site['pages'].values():
         for i, css in enumerate(p['doc'].styles):
             if css.strip():
@@ -1162,11 +1171,11 @@ def discover(build, live_url='', only=None, cancelled=lambda: False):
     sitemap_paths = {e['path'] for e in sitemap or [] if e['path']}
     pages, queue, seen = {}, [], set()
     for rel in files:
-        st, target = build.serve(url_of(rel))
+        st, target = build.serve(build.url(rel))
         if st == 'stub' or (st == 301):
-            redirects.append({'from': url_of(rel), 'to': target})
+            redirects.append({'from': build.url(rel), 'to': target})
             continue
-        queue.append(url_of(rel))
+        queue.append(build.url(rel))
     queue = ['/'] + sorted(sitemap_paths) + queue
     while queue:
         if cancelled():
@@ -1178,7 +1187,7 @@ def discover(build, live_url='', only=None, cancelled=lambda: False):
         f = build.follow(u)
         if f['status'] != 200 or not f['rel'] or not f['rel'].endswith(('.html', '.htm')):
             continue
-        url = url_of(f['rel'])
+        url = build.url(f['rel'])
         if url in pages:
             continue
         if f['rel'] == '404.html':

@@ -189,7 +189,7 @@ def run():
                 if core.key_of_rel(rel) == k:
                     rel_text = text
                     break
-            record('urls.sitemap-noindex', k, bool(rel_text) and core.robots_noindex(rel_text))
+            record('urls.sitemap-noindex', k, CTX.settings().get('liveIndexing', True) and bool(rel_text) and core.robots_noindex(rel_text))
         else:
             record('urls.sitemap-redirect', k, True, f'{u} ' + ('redirects.' if k in rules_live else 'has no page.'))
     for k, us in seen.items():

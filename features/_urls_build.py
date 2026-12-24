@@ -317,7 +317,11 @@ def built_pages(folder):
 
 
 def flatten(folder):
-    """Without a trailing slash, about/index.html goes back to about.html (served at /about on every host)."""
+    """Without a trailing slash, about/index.html goes back to about.html (served at /about on every host). On Cloudflare
+    Pages the site's own folder pages (pricing/index.html) become pricing.html too: it adds a slash to every folder."""
+    if core.host() in core.FLAT_HOSTS:
+        flatten_folders(folder)
+        return
     prefix = CTX.STUB.split('{url}')[0][:60]
     for rel, p in list(built_pages(folder).items()):
         stem = rel.rsplit('.', 1)[0]
@@ -338,6 +342,35 @@ def flatten(folder):
             d.rmdir()
         except OSError:
             pass
+
+
+def flatten_folders(folder):
+    pages = {rel: p for rel, p in built_pages(folder).items() if rel.endswith('/index.html') and not CTX.page_url(rel).endswith('/')}
+    todo = []
+    for rel, p in pages.items():
+        flat = folder / (posixpath.dirname(rel) + '.html')
+        try:
+            if flat.is_file() and not core.is_stub(flat.read_text(encoding='utf-8', errors='replace')[:4000]):
+                continue                                # a page of its own lives there
+            text = p.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        todo.append((rel, p, flat, text))
+    st = state()
+    for rel, p, flat, text in todo:                     # every address first, while all the files are still where the links say
+        base = posixpath.dirname(rel)
+        new = CTX.themes.absolutize(text, rel, folder)
+        new = CTX.CSS_URL.sub(lambda m: f'url({m.group(1)}/{posixpath.normpath(posixpath.join(base, m.group(2)))}{m.group(1)})', new)
+        if new != text:
+            new = fix_links(new, rel, st)
+            drop(p)                                     # with its compressed copies, made from the old text
+            p.write_text(new, encoding='utf-8')
+    for rel, p, flat, text in todo:
+        move_page(p, flat)
+        try:
+            p.parent.rmdir()
+        except OSError:
+            pass                                        # blog/ keeps its posts
 
 
 def rewrite_stubs(folder, st):
@@ -597,10 +630,10 @@ def _page_extras(text, url):
 def sitemap_files(reg, folder=None):
     """sitemap.xml (an index of sitemap-N.xml past 50,000 addresses or 50 MB): every address search engines may list,
     with its last real change, its pictures (Google's image extension; each picture once) and its language versions (hreflang), and
-    sitemap.xsl, which shows it as a table in a browser. No changefreq or priority: Google and Bing ignore them."""
+    sitemap.xsl, which shows it as a table in a browser. No changefreq or priority: Google and Bing ignore them. Every
+    publish writes it, also with no page to list and while the whole site is hidden from search engines (robots.txt and
+    the noindex tags still keep them away): without one, a host can go on answering with an old copy."""
     prim = core.primary()
-    if not prim or CTX.noindex(CTX.PROD):
-        return {}
     seen, pages, rows = set(), [], []
     any_img = any_lang = False
     for r in sorted(reg['pages'].values(), key=lambda r: (r.get('path') != '/', r.get('path') or '')):

@@ -1428,7 +1428,7 @@ def generated_files(src, env=PROD, sitemap=True):
     out = {}
     if env == PROD and s.get('customDomain'):
         out['CNAME'] = s['customDomain'] + '\n'       # GitHub Pages, Surge and others read the domain from this file
-    if sitemap and env == PROD and url and not noindex(env):
+    if sitemap and env == PROD and url:
         rows, unlisted = [], features.unlisted(sys.modules[__name__])
         for p in walk(src, PAGE_EXT):
             t = read(p)
@@ -2718,16 +2718,13 @@ class Handler(SimpleHTTPRequestHandler):
         rel = urllib.parse.unquote(path).lstrip('/')
         if hidden(rel):
             return None
-        p = (base / rel).resolve()
-        if p != base and base not in p.parents:
-            return None
-        if p.is_dir() and (p / 'index.html').is_file():
-            p = p / 'index.html'
-        elif not p.exists() and (base / (rel + '.html')).is_file():
-            p = base / (rel + '.html')
-        elif not p.exists() and rel.endswith('/') and (base / (rel.rstrip('/') + '.html')).is_file():
-            p = base / (rel.rstrip('/') + '.html')        # /about/ in the drafts is about.html
-        return p if p.is_file() else None
+        root = os.path.realpath(base) + os.sep
+        flat = rel.rstrip('/') + '.html'                  # /blog is blog.html, also next to the folder blog/; /about/ in the drafts is about.html
+        for name in (rel, rel.rstrip('/') + '/index.html', flat) if rel else ('index.html',):
+            full = os.path.realpath(os.path.join(root, name))
+            if full.startswith(root) and os.path.isfile(full):      # every guess has to be inside base
+                return pathlib.Path(full)
+        return None
 
     def is_ai_bot(self):
         agent = (self.headers.get('User-Agent') or '').lower()
@@ -2789,7 +2786,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not p:
             nf = PUBLISHED / '404.html'
             return self.send(nf.read_bytes() if nf.is_file() else b'Not found', 'text/html; charset=utf-8', 404)
-        if p.is_dir() is False and path.endswith('/') is False and (PUBLISHED / urllib.parse.unquote(path).lstrip('/')).is_dir():
+        if p.name == 'index.html' and not path.endswith('/') and urllib.parse.unquote(path).rsplit('/', 1)[-1] != 'index.html':
             return self.redirect(path + '/')
         self.path = '/' + rel_of(p, PUBLISHED)
         self.extra = [('Cache-Control', 'no-cache')]
