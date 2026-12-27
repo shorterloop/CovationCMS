@@ -170,8 +170,8 @@ def where(facts):
         for start, end, *_ in reversed(here):
             text = text[:start] + ' ' + text[end:]
         text = re.sub(r'<!--.*?-->', ' ', text, flags=re.S)
-        body = re.sub(r'<head\b.*?</head\s*>|<(script|style|template)\b.*?</\1\s*>', ' ', text, flags=re.S | re.I)
-        rest = ' '.join(m[0] for m in re.finditer(r'<title\b.*?</title\s*>|<meta\b[^>]*>|<script\b.*?</script\s*>', text, re.S | re.I))
+        body = re.sub(r'<head\b.*?</head\b[^>]*>|<(script|style|template)\b.*?</\1\b[^>]*>', ' ', text, flags=re.S | re.I)
+        rest = ' '.join(m[0] for m in re.finditer(r'<title\b.*?</title\b[^>]*>|<meta\b[^>]*>|<script\b.*?</script\b[^>]*>', text, re.S | re.I))
         said, unseen = kit.text_of(body), kit.htmllib.unescape(rest)
         for i, pat in look.items():
             if pat and pat.search(said):

@@ -426,9 +426,10 @@ def site_path(rel, exts=None, base=None):
         rel = page_rel(rel, base)
     if not rel or '\x00' in rel or hidden(rel):
         return None
-    p = (base / rel).resolve()
-    if base not in p.parents:
+    full = os.path.realpath(os.path.join(base, rel))
+    if not full.startswith(os.path.join(os.path.realpath(base), '')):       # in this form code scanning sees the check too
         return None
+    p = pathlib.Path(full)
     if exts and p.suffix.lower() not in exts:
         return None
     return p

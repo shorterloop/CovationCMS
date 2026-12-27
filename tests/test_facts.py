@@ -159,6 +159,12 @@ class Site(unittest.TestCase):
 
 
 class Pages(Site):
+    def test_a_script_closed_with_an_odd_tag_is_not_words(self):
+        fid = self.add('Odd price', '$731')
+        page = self.new('odd', '<p>Hello</p><script>var price = "$731"</script\t\n x>')
+        at = next(f for f in self.owner.get('facts?where=1')['facts'] if f['id'] == fid)
+        self.assertEqual(([p['path'] for p in at['typed']], [p['path'] for p in at['hidden']]), ([], [page]))
+
     def test_a_change_reaches_every_page_and_is_a_change_to_publish(self):
         fid = self.add('Plan price', '$500')
         a, b = self.new('fa', f'<p>From <span data-cms-fact="{fid}"></span></p>'), self.new('fb', f'<h1>Only <span data-cms-fact="{fid}">old</span></h1>')
