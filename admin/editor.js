@@ -132,9 +132,10 @@ function prepareView(root) {
 function markEditable(root) {
   if (viewOnly()) return;                    // a role that can't change pages only looks
   for (const el of [root, ...root.querySelectorAll('*')]) {
-    if (!el.hasAttribute(ID) || el.closest(SKIP) || el.closest('[data-cms-lock]')) continue;
+    if (!el.hasAttribute(ID) || el.closest(SKIP) || el.closest('[data-cms-lock]') || el.closest('[data-cms-fact]')) continue;
     if (el.parentElement && el.parentElement.closest('[contenteditable], [data-cms-button]')) continue;
-    if (![...el.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())) continue;
+    // a fact counts as words of what it stands in: there is no typing into the fact itself
+    if (![...el.childNodes].some(c => c.nodeType === 3 ? c.textContent.trim() : c.nodeType === 1 && c.hasAttribute('data-cms-fact'))) continue;
     if (el.closest('button, select, option')) el.setAttribute('data-cms-button', '');
     else el.setAttribute('contenteditable', 'true');
   }
@@ -155,6 +156,7 @@ function render() {
   const style = src.createElement('style');
   style.textContent = `
     [contenteditable] { cursor: text; outline: none; }
+    [data-cms-fact] { cursor: pointer; text-decoration: underline dotted #B4597F; text-underline-offset: .2em; }
     [contenteditable]:focus { outline: 2px solid #B4597F73 !important; outline-offset: 3px; border-radius: 2px; }
     html.cms-show-hidden [hidden]:not([data-scrim]) { display: block !important; opacity: 1 !important; visibility: visible !important; position: static !important; transform: none !important; }
     html.cms-dragging, html.cms-dragging * { cursor: grabbing !important; user-select: none !important; }`;

@@ -46,6 +46,13 @@ A module may define any of these. All are optional.
         A page of the drafts moved to another address (file names; old is empty for a new page). Move whatever the feature
         keeps under the old one.
 
+    def draft_page(text, ctx): return text
+        A page of the drafts as it is saved: by a person, an app, going back to an earlier version... Whatever this changes is
+        kept in the draft, so it counts as a change and is published like one.
+
+    def on_undo(entry, user, ctx): ...
+        A change was undone in Activity (entry is its log entry). Bring what the feature made from it back in step.
+
     def after_publish(env, entry, ctx): ...
         After a publish or promote to env has been built, deployed and uploaded (IndexNow, cache purges, webhooks).
         entry is the publishing log entry. Runs inside the delivery job when there is one: keep it quick.
@@ -56,6 +63,7 @@ A module may define any of these. All are optional.
 
     def on_start(ctx): ...
 
+ctx.publish_edits(user, note, env, edit) changes only some words of what env already has, with edit(text) for each page.
 ctx.publish(user, note, env, only=[paths]) publishes just those paths (a scheduled post and its lists) to env.
         Once at server start: start threads for scheduled work.
 
@@ -185,6 +193,23 @@ def renamed_page(old, new, ctx):
             fn(old, new, ctx)
         except Exception:
             sys.stderr.write(f'on_rename_page failed:\n{traceback.format_exc()}\n')
+
+
+def draft_page(text, ctx):
+    for fn in _each('draft_page'):
+        try:
+            text = fn(text, ctx)
+        except Exception:
+            sys.stderr.write(f'draft_page failed:\n{traceback.format_exc()}\n')
+    return text
+
+
+def undone(entry, user, ctx):
+    for fn in _each('on_undo'):
+        try:
+            fn(entry, user, ctx)
+        except Exception:
+            sys.stderr.write(f'on_undo failed:\n{traceback.format_exc()}\n')
 
 
 def after_publish(env, entry, ctx):

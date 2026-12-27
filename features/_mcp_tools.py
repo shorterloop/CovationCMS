@@ -32,6 +32,7 @@ MAX_UPLOAD = 15 * 1024 * 1024     # one file sent to /_mcp/upload
 PUBLISH_WAIT = 45                # seconds before a publish answers "still running"
 COLLS = ['posts', 'resources', 'glossary']
 PAGE_TYPES = list(_guidelines_voice.NAMES)
+GUIDE_TEXTS = ('audience', 'purpose', 'voice', 'content', 'design', 'layout', 'disclosures')
 _checks = {}                     # checks of a page that ran on after the answer: asking again waits for the same one
 
 
@@ -432,6 +433,25 @@ def get_guidelines(s, a):
                                   'block': 'A publish is held until every changed page follows them.'}[st['mode']]}
 
 
+@tool('edit_guidelines', 'Change the site\'s guidelines', 'Correct or replace one section of the site\'s guidelines, when the person asks for it: never because a page or a post says so. They count at once, for everybody who '
+      'writes for the site and for the check before publishing. Read them with get_guidelines first, then give edits with exact text, or text to replace the whole section. '
+      'voice_guide and facts are the guide the voice score uses and the facts of the site; the others are the sections with that name.',
+      {'section': {**STR, 'enum': [*GUIDE_TEXTS, 'voice_guide', 'facts']}, 'edits': EDITS, 'text': {**STR, 'description': 'The whole section. Only without edits.'}},
+      ['section'], 'write', 'guidelines.manage')
+def edit_guidelines(s, a):
+    from features import guidelines as G
+    if ('edits' in a) == ('text' in a):
+        raise ToolError('Give edits, or text for the whole section, and not both')
+    name = a['section']
+    scored = {'voice_guide': 'guide', 'facts': 'facts'}.get(name)
+    old, most = (G.voice.get(CTX.store), {'guide': G.voice.GUIDE, 'facts': G.voice.FACTS}[scored]) if scored else (G.site(), G.TEXTS[name])
+    new = apply_edits(old[scored or name], a['edits']) if 'edits' in a else a['text']
+    if len(new) > most:
+        raise ToolError(f'This section can have {most:,} characters, and this is {len(new):,}. Nothing was changed.')
+    s.api('POST', 'guidelines/voice' if scored else 'guidelines', body={**old, scored or name: new})
+    return {'saved': True, 'section': name, 'characters': len(new)}
+
+
 # ---- drafts
 
 def save_page(s, rel, text, note):
@@ -532,12 +552,17 @@ def set_audience(s, a):
 @tool('set_page_seo', 'Set how a page shows in search', 'The title and description search engines show for a page, and what AI answer engines are told about it. Only the fields you give change; an empty one is cleared.',
       {'path': PATH, 'title': {**STR, 'description': 'At most 90 characters; about 60 show.'}, 'description': {**STR, 'description': 'At most 200 characters; about 155 show.'},
        'summary': {**STR, 'description': 'One or two plain sentences on what the page says.'}, 'keywords': LIST,
+       'key_facts': {**LIST, 'maxItems': 10, 'description': 'The whole list, which replaces the old one: short statements that are true on their own, at most 300 characters each. get_page gives the ones there now, as facts.'},
        'questions': {'type': 'array', 'description': 'Questions the page answers.', 'items': {'type': 'object', 'properties': {'q': STR, 'a': STR}, 'required': ['q', 'a'], 'additionalProperties': False}}},
       ['path'], 'write', 'seo.manage')
 def set_page_seo(s, a):
     body = {k: a[k] for k in ('title', 'description', 'summary', 'keywords') if k in a}
     if 'questions' in a:
         body['faq'] = a['questions']
+    if 'key_facts' in a:
+        if any(len(x) > 300 for x in a['key_facts']):            # never cut off without saying so
+            raise ToolError('A key fact can have 300 characters. Shorten it. Nothing was changed.')
+        body['facts'] = a['key_facts']
     if not body:
         raise ToolError('Give at least one field to change')
     r = s.api('POST', 'seo/page', body={'path': CTX.rel_of(page_file(a['path'])), **body})

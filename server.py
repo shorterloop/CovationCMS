@@ -426,9 +426,10 @@ def site_path(rel, exts=None, base=None):
         rel = page_rel(rel, base)
     if not rel or '\x00' in rel or hidden(rel):
         return None
-    p = (base / rel).resolve()
-    if base not in p.parents:
+    full = os.path.realpath(os.path.join(base, rel))
+    if not full.startswith(os.path.join(os.path.realpath(base), '')):       # in this form code scanning sees the check too
         return None
+    p = pathlib.Path(full)
     if exts and p.suffix.lower() not in exts:
         return None
     return p
@@ -628,6 +629,8 @@ def keep_version(p, user, note=''):
 
 
 def write_text(p, text, user, note=''):
+    if p.suffix.lower() in PAGE_EXT:
+        text = features.draft_page(text, sys.modules[__name__])
     with lock:
         existed = p.exists()
         if existed and read(p) == text:
@@ -1967,6 +1970,49 @@ def _publish(user, note, target, only):
     write_made(tmp, made)
     put_on(target, tmp)
     return release(user, note, target, changed, only=sorted(only))
+
+
+def publish_edits(user, note, target, edit):
+    """Change only some words of the pages target already has: edit(text) gives a page as it should be. Whatever else waits in
+    the drafts, of these pages too, stays there. Returns the log entry, or None when nothing had to change."""
+    if target not in env_ids():
+        raise ValueError(f'There is no environment called {target}')
+    me, current = sys.modules[__name__], env_src(target)
+
+    def files():
+        if not current.exists():
+            return {}
+        out, made = {}, made_in(current)
+        for p in walk(current, PAGE_EXT):
+            old = read(p)
+            new = edit(old)
+            if new != old:
+                rel = rel_of(p, current)
+                out[rel] = {'text': new, 'old': old, 'made': rel in made}
+        return out
+    if not files():
+        return None
+    features.before_publish(target, files, me)              # may take a while: before the lock
+    entry, err = None, ''
+    with lock:
+        features.before_publish(target, files, me, final=True)
+        out = files()
+        if not out:
+            return None
+        pub_begin(target, 'Copying the pages')
+        try:
+            tmp = fresh_copy(current, current)
+            for rel, f in out.items():
+                (tmp / rel).write_text(f['text'], encoding='utf-8')
+            write_made(tmp, made_in(current))               # fresh_copy leaves hidden files out
+            put_on(target, tmp)
+            entry = release(user, note, target, [{'path': rel, 'change': 'changed'} for rel in sorted(out)], only=sorted(out))
+        except Exception as e:
+            err = str(e) or e.__class__.__name__
+            raise
+        finally:
+            pub_end(entry, err)
+    return entry
 
 
 def put_on(env, snapshot):
@@ -3542,6 +3588,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not can(login, self.undo_need(e['target'])):
             return self.fail('Your role does not allow undoing this change', 403)
         store.revert(e['id'], login)
+        features.undone(e, login, sys.modules[__name__])
         self.json({'ok': True})
 
     def post_integrations_test(self, login):
@@ -3580,8 +3627,11 @@ class Handler(SimpleHTTPRequestHandler):
                     keep_version(draft, login, 'discarded')
                 draft.parent.mkdir(parents=True, exist_ok=True)
                 if draft.suffix.lower() in PAGE_EXT:
-                    draft.write_text(unmark(read(live)), encoding='utf-8')
-                    shutil.copystat(live, draft)
+                    old = unmark(read(live))
+                    text = features.draft_page(old, sys.modules[__name__])
+                    draft.write_text(text, encoding='utf-8')
+                    if text == old:
+                        shutil.copystat(live, draft)
                 else:
                     shutil.copy2(live, draft)
             elif draft.exists():
@@ -3615,6 +3665,7 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError('That is not an HTML page')
         if q.get('note') == 'restored':
             text = fill_parts(text)     # an old version brings back the page, not old shared parts for every other page
+        text = features.draft_page(text, sys.modules[__name__])
         if p.read_text(encoding='utf-8', errors='replace') != text:
             write_text(p, text, login, q.get('note', ''))
         self.json({'ok': True, 'updatedPages': sync_parts(rel_of(p), text, login), 'modified': mtime(p),
