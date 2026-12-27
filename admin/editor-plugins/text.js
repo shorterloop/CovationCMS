@@ -7,6 +7,7 @@
 // with a theme colour written as its CSS variable (style="color:var(--brand)"). Spans are merged and never nested.
 // Every change goes through api.editText, so undo, redo and saving work as for typing.
 import { esc, pageAddress } from '../common.js';
+import { FACT, lockFacts, pickFact } from '../facts.js';
 
 const ID = 'data-cms-e';
 const BLOCK_SEL = 'address, article, aside, blockquote, dd, details, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, summary, table, tbody, td, tfoot, th, thead, tr, ul';
@@ -27,6 +28,7 @@ const I = {
   chev: svg('<path d="m6 9 6 6 6-6"/>'), minus: svg('<path d="M6 12h12"/>'), plus: svg('<path d="M12 6v12M6 12h12"/>'),
   colour: svg('<path d="m6 17 6-13 6 13M8.5 12h7"/>'), marker: svg('<path d="m9 11-5 5v3h3l5-5"/><path d="m14 6 4 4-6 6-4-4 6-6Z"/>'),
   link: svg('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'),
+  fact: svg('<path d="M9 4H8a3 3 0 0 0-3 3v2a3 3 0 0 1-2 3 3 3 0 0 1 2 3v2a3 3 0 0 0 3 3h1M15 4h1a3 3 0 0 1 3 3v2a3 3 0 0 0 2 3 3 3 0 0 0-2 3v2a3 3 0 0 1-3 3h-1"/>'),
   left: svg('<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>'), center: svg('<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>'),
   right: svg('<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>'), justify: svg('<path d="M4 6h16M4 10h16M4 14h16M4 18h16"/>'),
   ul: svg('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'),
@@ -381,6 +383,31 @@ export default function setup(api) {
     refocus(); selectOffsets(el, offs); refresh();
   }
 
+  // A fact goes in place of the selected words, or where the cursor is.
+  function putFact(fact) {
+    if (!host || !range || !host.contains(range.commonAncestorContainer)) { toast('Click into the text where the fact goes first'); return; }
+    const el = host, r = range.cloneRange();
+    const inFact = n => (n.nodeType === 1 ? n : n.parentElement).closest(FACT);
+    const [first, last] = [inFact(r.startContainer), inFact(r.endContainer)];
+    if (first) r.setStartBefore(first);                          // never a fact inside a fact
+    if (last) r.setEndAfter(last);
+    let mark;
+    try {
+      api.editText(el, () => {
+        r.deleteContents();
+        mark = doc.createElement('span');
+        mark.setAttribute('data-cms-fact', fact.id);
+        mark.textContent = fact.value;
+        r.insertNode(mark);
+        lockFacts(doc);
+      });
+    } catch (err) { fail(err); return; }
+    const after = doc.createRange();
+    after.setStartAfter(mark); after.collapse(true);
+    range = after;
+    refocus(); show(true);
+  }
+
   // ---------------------------------------------------------------- what the selection looks like now
   // The page in the frame changes after undo and redraws: always work on the one that is there now.
   function sync() { if (doc !== api.doc) { doc = api.doc; theme = null; host = null; range = null; } return !!(doc && doc.defaultView); }
@@ -425,6 +452,7 @@ export default function setup(api) {
     <button type="button" class="ed-tt__colour" data-pop="highlight" aria-haspopup="true" aria-expanded="false" title="Highlight" aria-label="Highlight colour">${I.marker}<span class="ed-tt__bar" data-v="highlight"></span></button>
     <span class="ed-tt__sep"></span>
     <button type="button" data-pop="link" aria-haspopup="true" aria-expanded="false" title="Link (⌘K)" aria-label="Link">${I.link}</button>
+    <button type="button" data-pop="fact" aria-haspopup="true" aria-expanded="false" title="Fact: a value kept in one place, such as a price" aria-label="Fact">${I.fact}</button>
     <button type="button" data-pop="align" aria-haspopup="true" aria-expanded="false" title="Alignment" aria-label="Alignment"><span data-v="align">${I.left}</span></button>
     <button type="button" data-act="ul" aria-pressed="false" title="Bulleted list" aria-label="Bulleted list">${I.ul}</button>
     <button type="button" data-act="ol" aria-pressed="false" title="Numbered list" aria-label="Numbered list">${I.ol}</button>
@@ -537,7 +565,7 @@ export default function setup(api) {
     closePop();
     if (!host) return;
     popKind = kind; popAnchor = anchor;
-    pop = h(`<div class="ed-pop" role="dialog" aria-label="${esc({ type: 'Paragraph or heading', font: 'Font', size: 'Text size', colour: 'Text colour', highlight: 'Highlight', link: 'Link', align: 'Alignment' }[kind])}"></div>`);
+    pop = h(`<div class="ed-pop" role="dialog" aria-label="${esc({ type: 'Paragraph or heading', font: 'Font', size: 'Text size', colour: 'Text colour', highlight: 'Highlight', link: 'Link', fact: 'Fact', align: 'Alignment' }[kind])}"></div>`);
     pop.addEventListener('mousedown', e => { if (!e.target.closest('input, textarea, select, label')) e.preventDefault(); });
     pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(true); } });
     document.body.append(pop);
@@ -645,6 +673,11 @@ export default function setup(api) {
       const def = option('Theme default', { hint: 'Remove' });
       def.onclick = () => setAlign(null);
       pop.append(def);
+    } else if (popKind === 'fact') {
+      const box = h('<div></div>'), words = range && !range.collapsed ? range.toString().trim() : '';
+      pop.append(box);
+      const at = [host, range && range.cloneRange()];                 // the box for a new fact takes the focus away from the page
+      pickFact(api, box, words, () => { closePop(); show(false); }, fact => { closePop(); if (at[0].isConnected) [host, range] = at; putFact(fact); }).then(placePop);
     } else if (popKind === 'link') {
       const a = c.link;
       const box = h(`<form><div class="field"><label for="tt-url">Link goes to</label><input id="tt-url" class="input" type="text" placeholder="/pricing or https://…" autocomplete="off"></div>

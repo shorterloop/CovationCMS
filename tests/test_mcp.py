@@ -27,7 +27,7 @@ MODERN = '2026-07-28'
 BACK = 'http://127.0.0.1:4711/callback'
 
 
-def setUpModule():
+def setUpModule(extra=None):
     global home, port, proc, owner
     home = tempfile.mkdtemp(prefix='cms-mcp-test-')
     with socket.socket() as s:
@@ -36,7 +36,7 @@ def setUpModule():
     env = {k: v for k, v in os.environ.items() if not k.startswith(('CMS_', 'MYSQL', 'DOCS_', 'ADMIN_PATH', 'R2_'))}
     log = open(os.path.join(home, 'server.log'), 'w')
     proc = subprocess.Popen([sys.executable, str(CMS / 'server.py'), '--port', str(port), '--no-browser'], cwd=home, stdout=log, stderr=log,
-                            env={**env, 'CMS_HOME': home, 'CMS_ALLOW_FILES': '1'})
+                            env={**env, 'CMS_HOME': home, 'CMS_ALLOW_FILES': '1', **(extra or {})})
     log.close()
     for _ in range(150):
         try:

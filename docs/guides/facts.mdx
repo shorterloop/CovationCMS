@@ -1,0 +1,60 @@
+---
+title: "Facts"
+description: "Keep a value such as your price in one place and show it on any page. Change it once and every page follows."
+icon: "tag"
+---
+
+A fact is a short value with a name: **Plan price, yearly** is `$500`. Put it on as many pages as you like. When the price changes, you change the fact, not the pages.
+
+## Add a fact
+
+Open **Content → Facts** and choose **New fact**. Give it a name for your team, the value visitors read, and, if it helps, a note on where the value comes from or when to check it.
+
+## Show it on a page
+
+In the page editor, select the words the fact should replace, or click where it should go. Choose the **{ }** button in the text toolbar and pick the fact. Facts have a dotted underline in the editor; visitors see ordinary text.
+
+Click a fact on the page to change it everywhere, or to turn it into plain text that no longer follows the fact.
+
+## Change it
+
+Change the value in **Facts**. The new value goes into the drafts of every page that shows it, and those pages are listed under **Publish** like any other change. Visitors see it after you publish. Test environments keep the value they were published with until then.
+
+Undoing the change in [Activity](/people/activity) puts the old value back on the pages too.
+
+Or choose **Publish the value** on the fact. Only the value changes on the pages that are already published, and everything else that waits in their drafts stays there.
+
+## Follow a price in Stripe
+
+First connect Stripe, once. In Stripe, create a restricted key with **Read** for Products and Prices and nothing else. Then choose **Connect Stripe** in **Facts** and paste it. Only owners and admins can do this.
+
+Now add or change a fact, and under **Where the value comes from** choose **A price in Stripe**. You can show the amount as it is billed, or what it comes to per month or per year: $5,000 a year is $417 a month, rounded.
+
+An amount can't be changed in Stripe: you add a new price and archive the old one. The fact follows the active price for the same product, currency and billing period. If there are two, it follows the product's default price. If neither is the default, the fact keeps its value and tells you.
+
+## Follow a spreadsheet
+
+Choose **A cell of a spreadsheet**, paste the link and name the cell, such as `B2`. In Google Sheets, share the sheet as **Anyone with the link: Viewer**. So keep only values you are happy to make public in it. A link to any CSV file works too.
+
+## When the source changes
+
+The CMS looks at the sources every 15 minutes, or when you choose **Check sources**. A new value goes into the drafts, and you get a notification.
+
+Turn on **Publish by itself when the source changes** to send it out without you, to every environment. This changes only the value, on pages that were already published with the fact. A change to more than double or less than half always waits for you. Only people who may publish to every environment can turn this on.
+
+If a source can't be read, the fact keeps the value it has, and says why. To type the value yourself again, change the fact and choose **I type it here**.
+
+## Find copies typed by hand
+
+Each fact lists the pages that don't follow it:
+
+- **Typed by hand**: the page says the same words without using the fact. Check that it means the same thing, then swap it for the fact in the editor.
+- **In the search details or code**: the value is in a title, a description, structured data or a script. Facts can't be shown there, so change these yourself.
+- **An old value**: after you change a fact, the pages that still say one of its last five values.
+
+## Good to know
+
+- Facts work in the words of pages. Blog posts, resources and glossary terms can't show them yet.
+- Deleting a fact leaves its value on the pages as ordinary words.
+- Owners, admins, designers and editors can change facts.
+- [AI apps](/settings/ai-apps) with **Edit drafts** can list, add and change facts, and check their sources. With **Publish** they can publish only the value. Connecting a fact to a source is done here.
