@@ -309,6 +309,27 @@ class C_Protocol(unittest.TestCase):
         got = app.ok('check_page', path='index.html')                            # no key here: it says so, and does not pass
         self.assertIn('Claude', got['not_checked'])
 
+    def test_edit_guidelines(self):
+        owner.post('guidelines', {'audience': 'Bakers', 'purpose': 'To sell ovens', 'content': '- An oven is $500', 'words': [{'avoid': 'synergy', 'times': 2}]})
+        owner.post('guidelines/voice', {'on': True, 'guide': 'Explain how it works.', 'facts': '- Price: $500 a month.', 'repeats': 5})
+        app = connect(owner, ['read', 'write'])
+        app.ok('edit_guidelines', section='facts', edits=[{'old_text': '$500', 'new_text': '$417'}])
+        app.ok('edit_guidelines', section='content', edits=[{'old_text': '$500', 'new_text': '$417'}])
+        app.ok('edit_guidelines', section='layout', text='- One column')
+        got = app.ok('get_guidelines')['guidelines']
+        for x in ('Price: $417 a month.', 'An oven is $417', 'One column', 'Explain how it works.', 'synergy'):
+            self.assertIn(x, got)
+        self.assertNotIn('$500', got)
+        v, g = owner.get('guidelines/voice'), owner.get('guidelines')['site']           # the rest is as it was
+        self.assertEqual((v['on'], v['repeats'], len(v['dimensions']) > 5), (True, 5, True))
+        self.assertEqual((g['audience'], g['words'][0]['times']), ('Bakers', 2))
+        for wrong in ({'section': 'facts'}, {'section': 'facts', 'text': 'x', 'edits': [{'old_text': '$417', 'new_text': 'x'}]}, {'section': 'words', 'text': 'x'},
+                      {'section': 'facts', 'edits': [{'old_text': 'not there', 'new_text': 'x'}]}, {'section': 'audience', 'text': ''}, {'section': 'layout', 'text': 'x' * 8001}):
+            self.assertFalse(app.use('edit_guidelines', **wrong)[0], wrong)
+        self.assertEqual(app.ok('get_guidelines')['guidelines'], got)
+        self.assertFalse(connect(owner, ['read']).use('edit_guidelines', section='layout', text='x')[0])
+        owner.post('guidelines/voice', {'on': False})
+
     def test_modern_headers_must_match(self):
         for h in ({'Mcp-Method': None}, {'Mcp-Method': 'tools/call'}, {'MCP-Protocol-Version': None}, {'MCP-Protocol-Version': '2025-11-25'}):
             s, out = self.app.rpc('tools/list', headers=h)
@@ -412,6 +433,10 @@ class D_Tools(unittest.TestCase):
         self.assertIn('Consulting &amp; more edited</title>', w.ok('get_page', path=path)[1])
         w.ok('set_page_seo', path=path, description='A description from an app')
         self.assertEqual(w.ok('get_page', path=path)[0]['search_details']['description'], 'A description from an app')
+        w.ok('set_page_seo', path=path, key_facts=['Consulting costs $417 a month.', 'It takes a week.'])
+        seen = w.ok('get_page', path=path)[0]['search_details']
+        self.assertEqual((seen['facts'], seen['description']), (['Consulting costs $417 a month.', 'It takes a week.'], 'A description from an app'))
+        self.assertFalse(w.use('set_page_seo', path=path, key_facts=['x' * 301])[0])
         self.assertIn('A description from an app', owner.page('/admin/preview/services/consulting'))
         self.assertIn(path, [c['path'] for c in w.ok('list_changes')['items']])
         versions = w.ok('list_page_versions', path=path)['items']
