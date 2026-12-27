@@ -59,7 +59,7 @@ def stripe_prices(key, fresh=False):
             _, d, _ = net.call_json('GET', f'{base}/v1/prices?{urllib.parse.urlencode(q)}', headers={'Authorization': 'Bearer ' + key, 'Stripe-Version': VERSION}, timeout=20)
         except net.ApiError as e:
             if e.status == 401:
-                raise SourceError('Stripe does not accept the key any more. Connect Stripe again on the Facts screen.')
+                raise SourceError('Stripe does not accept this key. Connect Stripe on the Facts screen with one that works.')
             if e.status == 403:
                 raise SourceError('The Stripe key may not read prices. Give it Read for both Products and Prices.')
             raise SourceError('Stripe could not be read just now' + (f' (it answered {e.status})' if e.status else ''))
